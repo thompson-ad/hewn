@@ -66,7 +66,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 |---|---|
 | R1 findings | done (2 medium, 8 low; reviewed at fd8ffd1) |
 | F1 fixes | done fb2c9bf (2 fixed: R1 runbook restore under sudo, R2 testing-rule time bullet; 8 low deferred) |
-| R2 / F2 (only if needed) | todo |
+| R2 / F2 (only if needed) | done 602528c (2 fixed: F1 recap {name} under a taken name is conflict, F2 update keeps the stored date and names a date change or removed bodyweight; 3 low deferred) |
 
 ## D2 — final (orchestrator)
 

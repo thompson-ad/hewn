@@ -56,3 +56,4 @@ Things that cost a session once and should not cost another. One line each, newe
 - A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
 - `make check` fails on `go fix -diff` (modernize: embedded fields in composite literals, and more): run `go fix ./...` before it.
+- A planned movement's name must be checked against the user's aliases on every path (`{create}`, import, recap `{name}`), or the commit fails as `internal` (0029).
