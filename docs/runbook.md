@@ -31,7 +31,7 @@ After the first deploy, record the unit's exposure score here:
 ssh -i ~/.ssh/spotr aaron@165.227.236.140 'systemd-analyze security hewn.service | tail -1'
 ```
 
-Security score: _not yet recorded (D1)_.
+Security score: **3.3 OK** (`systemd-analyze security hewn.service`, systemd 255, provisioned 2026-10-12 at D1).
 
 ## Deploy
 
