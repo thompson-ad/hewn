@@ -20,6 +20,7 @@ The full strategy is `docs/system-design.md` §11. These are the rules that appl
 - **Time** is injected: tests pass `now`; expiry and refresh tests run in `synctest` bubbles. Nothing calls `time.Now()`.
 - **Inside a `synctest` bubble nothing listens on a socket** (`httptest.NewServer`): a goroutine blocked on the network stops fake time. Use `authntest.NewInMemoryIssuer` and `httptest.NewRecorder`.
 - **Middleware is tested directly over HTTP** (A38): it runs on every request.
+- **The request log line is written after the response is sent**: a test that reads it must poll the log, not read it once.
 - **Fuzz** seeds found by the fuzzer are committed. `FuzzParse` and `FuzzPrescription` must stay green.
 - **One journey test** (`acceptance/journey_test.go`) mirrors `docs/qa-script.md` and is the top of the pyramid; keep the two in step.
 - **Guards** (`TestMigrationsImmutable`, `TestImportBoundaries`, `TestToolContractsCompatible`) are never skipped or weakened to make a change pass. If one fails, the change is wrong.
