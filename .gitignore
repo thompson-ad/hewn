@@ -1,0 +1,19 @@
+# Build output (make build, make run-dev, make smoke)
+/build/
+
+# Local databases and their WAL files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Editors and OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Test output
+*.test
+*.out
+coverage.*

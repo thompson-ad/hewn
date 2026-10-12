@@ -42,7 +42,7 @@ A handler is thin: load snapshot → pure rule → save → shape output. To add
 
 ```
 make check        gofmt, tidy-diff, vet, go fix diff, go test -race -shuffle=on, govulncheck   ← the definition of done
-make lint         golangci-lint v2.14.0
+make lint         golangci-lint v2.14.0                                    make build   linux/amd64 binary in build/
 make smoke        the real binary: /up, landing page, metadata, 401, tools/list count, CLI, clean SIGTERM
 make golden       regenerate tool snapshots and goldens (review the diff)
 make fuzz         30s per fuzz target
@@ -50,7 +50,7 @@ make run-dev      local server with a dev token, for agent QA through Claude Cod
 make deploy       build, upload, switch, restart, health-check by sha      make rollback SHA=<sha>
 make provision    one-time server setup (orchestrator only)                make user-add SUBJECT=<sub> NAME=<name>
 make logs         journalctl -f over SSH                                   make restore-check
-make baseline     freeze the tool-contract baseline (at a tag)
+make baseline     freeze the tool-contract baseline (at a tag)             make migrate   migrate the local dev database
 ```
 
 ## Gotchas

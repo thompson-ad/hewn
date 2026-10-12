@@ -1,0 +1,23 @@
+# golangci-lint v2.14.0 (make lint). Design §10.7.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - exhaustive
+    - gosec
+    - modernize
+    - noctx
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+    - thelper
+    - usetesting
+    - sloglint
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
