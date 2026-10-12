@@ -29,7 +29,7 @@ Rev 3 cut the build to the **first step** towards the vision and added `docs/roa
 | 2 | Two-phase writes bound by HMAC confirm tokens, a `confirmations` table, replay idempotency | `preview_write` stays, read-only, with no token. Write tools take the same arguments and commit. (§6) | For one user, the manual plus the host prompt already enforce confirm-then-write. Elicitation is the long-term mechanism (roadmap step 4); a bespoke protocol now would be debt. |
 | 3 | Staged import, five resolution statuses, Jaccard-ranked candidates, 24-hour staging table | One `import_program` call with an optional `resolutions` list. Preview shows the plan. (§5.3) | The reference program needs none of it. Staging is roadmap step 2. |
 | 4 | Proposals engine; equipment check with ranked alternatives | Dropped from the app | The agent can do both today with `get_progression` and `search_library`, which is the "app stores, agent interprets" principle. Roadmap step 5. |
-| 5 | `create_movement`, `add_alias`, `merge_movements`, standalone `record_bodyweight`, `get_manual` | Dropped | Import and recap create movements inline; the manual ships in the server instructions and the morning read. Roadmap step 2. |
+| 5 | `create_movement`, `add_alias`, `merge_movements`, standalone `record_bodyweight`, `get_manual` | Dropped | Import and recap create movements inline; the manual ships in the server instructions and the session read. Roadmap step 2. |
 | 6 | Sessions keyed by `(week, day)` everywhere | Sessions keyed by **ordinal**; week and day are optional labels. Tools accept either form. (§4, §7.3) | "Track any program" includes programs without weeks. Changing a composite key later touches four tables. Roadmap step 6. |
 | 7 | Workouts must reference a session | The reference is **nullable** in the schema; step 1 tools still require it (§4) | On-the-fly workouts are the vision. Relaxing NOT NULL later means rebuilding a STRICT table. Roadmap step 3. |
 | 8 | Litestream as a second systemd unit with a hardening drop-in | **Litestream supervises the app**: one unit runs `litestream replicate -exec` (§10.4) | Removes the unit ordering, the root-versus-hewn ownership problem and the start-after-database sequencing. |
@@ -41,7 +41,7 @@ Rev 3 cut the build to the **first step** towards the vision and added `docs/roa
 | 14 | Legacy droplet torn down at go-live, after a confirmation | Wiped at **preflight**, before the build, under the owner's standing authorisation (legacy Hewn has zero users). | The riskiest integration moves from the last hour to the first. |
 | 15 | Rev 3's foundation phase built the whole domain core before anything deployed | **The skeleton has no interesting logic** (rev 4): schema, migrator, CLI, auth, one read tool (`get_profile`), one end-to-end test with nothing stubbed, provision, deploy, sign in from Claude. Features attach afterwards. | A walking skeleton proves the seams; a fat foundation defers that proof while adding code on top of unproven wiring. |
 | 16 | Commits at phase boundaries; first push at go-live | **Every slice ends in a green commit that is pushed, and deployed once the skeleton is live.** The repo is created and pushed at preflight. | Credits can run out at any moment; the repo, not the session, is the checkpoint. |
-| 17 | Decisions collected into a report; rules carried in prompts | **Knowledge lives in the repo**: `CLAUDE.md` agent guide, `docs/decisions/` records, `docs/progress.md` ledger, and guard tests that enforce the roadmap's rules mechanically (§11.3). | Every future agent session starts with an empty head. What is only in a prompt decays; what is in a test or a file does not. |
+| 17 | Decisions collected into a report; rules carried in prompts | **Knowledge lives in the repo, where Claude Code loads it at the right time**: `CLAUDE.md` for what every session needs, `.claude/skills/` for procedures, `.claude/rules/` for path-scoped guidance, `docs/decisions/` records, `docs/progress.md` ledger, and guard tests that enforce the roadmap's rules mechanically (§11.3). Decision 0016. | Every future agent session starts with an empty head. What is only in a prompt decays; what is in a test or a file does not. |
 | 19 | `GET /` returned one line of text; "no UI" read as "no HTML ever" | **The principle is narrower: the tools are the only way data changes.** A static landing page is embedded in the binary and served at `/` (K4). Host-rendered UI and an account page are roadmap steps 8 and 7. Decision record 0014. | A bare domain looks broken; a brochure page is documentation, not a second write path. |
 | 20 | Roadmap: proposals at step 3, on-the-fly workouts at step 5; tool descriptions carried behavioural instructions | **Swapped** (roadmap §6): a workout without a program is what lets an agent offer Hewn right after writing a plan, the recommendation moment on both platforms. **Descriptions describe; the manual instructs** (decision 0015): both directories reject descriptions that steer the model. | Distribution research against the Claude and ChatGPT developer docs, 2026-10-04. |
 | 18 | Acceptance tests hand-built JSON through the SDK client | A **DSL layer** (`internal/hewntest`) of self-verifying fixtures and builders over the protocol driver; acceptance tests written **first**, red, as named scenarios; one **journey test** at the top of the pyramid (§11.1). | The brain's four-layer rig: what reads separately from how; setup that proves its own state cannot green-light a false positive. |
@@ -53,7 +53,7 @@ Rev 3 cut the build to the **first step** towards the vision and added `docs/roa
 | §5.1 Onboarding: profile | In | |
 | §5.1 Program upload, steps 1, 3, 4, 5 | In | |
 | §5.1 step 2: ask only about ambiguous names | In, through preview plus `resolutions` | Ranked candidates: step 2 |
-| §5.2 Morning read | In, without equipment flags and pending proposals | Step 5 |
+| §5.2 Session read | In, without equipment flags and pending proposals | Step 5 |
 | §5.3 Recap write | In, without triggered proposals | Step 5 |
 | §5.4 Corrections | In | |
 | §5.5 Desk time | In | |
@@ -165,7 +165,9 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
 
 ```
 hewn/
-├── CLAUDE.md                            seeded in rev 4; grown every slice — the agent guide (architecture map, add-a-tool checklist, test strategy, rules, commands)
+├── CLAUDE.md                            the agent guide, loaded into every session: index, architecture in a screen, rules, commands, gotchas (under 60 lines)
+├── .claude/skills/add-tool/SKILL.md     the add-or-change-a-tool procedure, loaded on demand
+├── .claude/rules/testing.md             test style, loaded only when a test file or test package is touched
 ├── cmd/hewn/main.go                     K1  main → run(); config; version | migrate | user add|list|remove   (K3 adds serve)
 ├── internal/
 │   ├── training/                        pure domain — imports stdlib only (enforced by internal/arch)
@@ -178,7 +180,7 @@ hewn/
 │   │   ├── programs.go                  A3  import plan, resume point (§5.3)   A4  skip rules (§5.6)
 │   │   ├── recap.go                     W1  recap normalisation (§5.5) — the hot spot: the deepest tables live here
 │   │   ├── profile.go                   W4  replace/append, units, timezone (§5.6)
-│   │   ├── today.go                     T1  morning-read assembly (§7.4)
+│   │   ├── next.go                      T1  session-read assembly (§7.4)
 │   │   └── movements.go                 T2  link rules (§5.6)
 │   ├── programdoc/                      A1  canonical markdown → Document, line-numbered problems (§5.2); golden + fuzz tests
 │   ├── sqlite/                          the only database/sql user
@@ -204,7 +206,7 @@ hewn/
 │   │   ├── profile.go                   K3  get_profile — the skeleton's one tool     W4  update_profile
 │   │   ├── programs.go                  A3  import_program, get_program             A4  skip_session
 │   │   ├── workouts.go                  W2  record_workout, get_workout, list_recent_workouts     W3  update_workout, delete_workout
-│   │   ├── today.go                     T1  get_next_session
+│   │   ├── next.go                      T1  get_next_session
 │   │   ├── history.go                   T2  get_progression
 │   │   ├── movements.go                 T2  list_movements, search_library, link_movement
 │   │   ├── testdata/tools/<name>.json       per-tool contract snapshot        testdata/tools-baseline/   T3  frozen at each tag (§11.3)
@@ -213,7 +215,7 @@ hewn/
 │   ├── arch/                            K3  guard tests only: import boundaries (§11.3)
 │   └── acceptance/                      black-box scenarios through hewntest, own result structs, one file per feature area:
 │                                        edge_test.go K3 · programs_test.go A3–A4 · workouts_test.go W2–W3 · profile_test.go W4
-│                                        today_test.go T1 · movements_test.go T2 · journey_test.go + sweep_test.go T3
+│                                        next_test.go T1 · movements_test.go T2 · journey_test.go + sweep_test.go T3
 ├── testdata/programs/30-training-weeks/       index.md + week-01…30.md
 ├── Makefile, .golangci.yml, .gitignore        K1  `make check` is everyone's definition of done
 ├── deploy/hewn.service, Caddyfile, litestream.yml, hewn.env                K4  (§10.4)
@@ -545,7 +547,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 - `now func() time.Time` is passed explicitly; `nil` means `time.Now`. Handlers call it once per request and pass the result down.
 - Today = `now.In(profileLoc).Format(time.DateOnly)`. Stored timestamps are `now.UTC().Format(time.RFC3339)`.
 - Units come from the profile and default to kg.
-- The latest bodyweight entry (by `measured_on`, then `created_at`) is returned by the morning read; none → null.
+- The latest bodyweight entry (by `measured_on`, then `created_at`) is returned by the session read; none → null.
 
 ### 5.8 Library
 
@@ -684,11 +686,11 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 - **`get_workout`** — Read. In: `{workout_id}`. Out: `WorkoutOut`.
 - **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (default 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
 
-**Today and history (T1, T2)**
+**Session read and history (T1, T2)**
 
 - **`get_next_session`** — Read. Description, verbatim:
 
-  > Morning read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.
+  > Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.
 
   - In: `{session?: SessionRef, history?: 1..5 (default 2)}`
   - Out:
@@ -727,7 +729,7 @@ Hewn stores the user's training program, their movements, and what they actually
 interface: render everything yourself. Hewn returns facts. It never suggests loads or progression.
 
 ## The two moments
-1. Morning read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
+1. Session read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
    link, and the last performance per side with the gym it was done at. If the user says where they're
    training, compare each slot's equipment with that gym's equipment in their profile; for anything the
    gym can't support, call search_library with available_equipment and the slot's family and offer those.
@@ -1004,7 +1006,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | Edge (`mcpserver`) | `mcpservertest.Start` runs the production handler on httptest with the `authntest` issuer and the SDK client over Streamable HTTP. Per-tool contract snapshots, manual golden. The auth middleware is tested directly over HTTP, because it runs on every request (A38). Token expiry and JWKS refresh run in `synctest` bubbles. |
 | DSL (`hewntest`) | The layer that lets a scenario say *what* without *how*. `Start(t)` gives a server; `User(t, name)` an enabled user with a client. **Fixtures go through the real tools, never SQL, and are self-verifying**: `ImportFixtureProgram` imports the 30-week program and asserts the counts and that next is ordinal 1 before returning; `RecordWorkout` previews, commits, asserts the echo equals the stored record, and returns it. **Builders** compose inputs: `Program().Week(1).Day(1, …).Slot("Pull Up", "3 × 5–8")…Markdown()`, `Workout().Session(3, 2).Gym("Home").Done(1, Sets(3, 8, 80)).Dropped(5, "time")…Build()`. `RowCounts(t)` for A24. A fixture is added when a second scenario would otherwise repeat setup, not before. |
 | Acceptance (`acceptance`) | Named scenarios `TestA<NN>_<Behaviour>` with Given / When / Then comments, through `hewntest`, decoding into their own structs. One file per feature area. Readability over DRY: duplication in a test is fine; a helper more complex than the behaviour under test is not. A scenario is written **before** the code it proves and is committed with it. A later slice may extend an earlier scenario when it adds what the scenario needs. |
-| Journey (`acceptance/journey_test.go`, T3) | One multi-step user-journey test mirroring the QA script: import the fixture → morning read → record Week 1 Day 1 with a swap and a drop → correct a set → progression for the swapped movement → skip Day 2 → next is Day 3 → re-import with `resume_at` → history still visible. The top of the pyramid, and the template for `docs/qa-script.md`. |
+| Journey (`acceptance/journey_test.go`, T3) | One multi-step user-journey test mirroring the QA script: import the fixture → session read → record Week 1 Day 1 with a swap and a drop → correct a set → progression for the swapped movement → skip Day 2 → next is Day 3 → re-import with `resume_at` → history still visible. The top of the pyramid, and the template for `docs/qa-script.md`. |
 | Guards (§11.3) | Migration immutability, import boundaries, tool-contract compatibility. They turn roadmap §3 from prose into failing tests. |
 | CLI | `run(ctx, args, getenv, stdout, stderr)` in-process; tests pass `getenv` and never use `t.Setenv`. |
 | Binary smoke | `scripts/smoke.sh`, locally and in CI. |
@@ -1019,11 +1021,11 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A03 | §5.1.4 | `resume_at` Week 3 Day 1 (ordinal 7) marks ordinals 1–6 `before_resume`; next is W3D1. |
 | A04 | §7 | An unresolved name becomes an unlinked movement with `rep_unit` from its slot and `bilateral`, with a warning; `{create:{library_id}}` makes it linked instead; `{create:{laterality:"unilateral"}}` is honoured; `link_movement` afterwards adopts the entry's metadata because there is no history. |
 | A05 | §5.1.2 | A name is `ambiguous` when two linked movements share a library entry: `invalid_input` names both; `{id}` resolution works; the name becomes an alias; re-importing resolves it as `alias`. |
-| A06 | §5.1.5, §1 | History survives a different program: program-1 performances appear in program 2's morning read and in `get_progression`. |
+| A06 | §5.1.5, §1 | History survives a different program: program-1 performances appear in program 2's session read and in `get_progression`. |
 | A07 | §7 | Re-uploading mid-way with `resume_at` marks earlier sessions complete; the old program becomes inactive; its workouts stay visible. |
 | A08 | §9 | `get_program(include_source_document)` returns the submitted markdown byte-for-byte. |
 | A09 | §5.1 | A bad prescription is `invalid_input` with its line number; nothing is stored (row counts unchanged). |
-| A10 | §5.2 | The morning read returns week notes, titles, ordered slots, prescriptions, library brief, profile and manual. |
+| A10 | §5.2 | The session read returns week notes, titles, ordered slots, prescriptions, library brief, profile and manual. |
 | A11 | §5.2, §7 | Last performances: at most `history` per slot movement, newest first, with date, gym and sides. |
 | A12 | §2.2 | No load-target or suggestion field appears in any read output. |
 | A13 | §5.2 | The `session` parameter returns a completed session with `completed: true` and `times_completed`. |
@@ -1033,7 +1035,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A17 | §5.3 | The swapped, dropped and added rules (the §5.5 table). |
 | A18 | §5.3, §7 | A slot missing from the recap is `invalid_input` naming its position and name. |
 | A19 | §5.3, §7 | An unremembered set (`load: null` plus a note) is accepted. |
-| A20 | §5.3 | Recap bodyweight creates an entry, appears in the morning read, and is deleted with the workout. |
+| A20 | §5.3 | Recap bodyweight creates an entry, appears in the session read, and is deleted with the workout. |
 | A21 | §5.3, §7 | `performed_on` defaults to today in the profile timezone (`now` = 23:30 UTC, Pacific/Auckland gives the next day). Backdating works; a future date is invalid. |
 | A22 | §5.3, §6 | Dropped slots still complete the session. A repeat is allowed, with a warning. |
 | A23 | §5.3 | An inline `{create}` movement exists only after the commit; the preview describes it and creates nothing. |
@@ -1047,7 +1049,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A31 | §5.6 | Link, relink and unlink. Metadata is adopted only when the movement has no history; otherwise a warning. |
 | A32 | §5.6, §6 | Skip and unskip. Skipping a session that has a workout, or is `before_resume`, is `conflict`. |
 | A33 | §6 | Recording Day 3 before Day 2 leaves Day 2 as next. |
-| A34 | §5.6 | `update_profile` replace and append work; units and timezone are validated; `get_profile` and the morning read reflect them. |
+| A34 | §5.6 | `update_profile` replace and append work; units and timezone are validated; `get_profile` and the session read reflect them. |
 | A35 | §7 | Negative and zero loads are stored. The load unit is defaulted, and a unit without a load is invalid. |
 | A36 | §7 | A timed hold stores seconds; `unit: "reps"` on a seconds movement is invalid. |
 | A37 | §9 | User B gets `not_found` for user A's ids, and B's lists exclude A's data. |

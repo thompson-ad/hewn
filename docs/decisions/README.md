@@ -36,3 +36,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0013](0013-build-in-pushed-slices-with-a-ledger.md) | Step 1 is built in hour-sized slices, each a pushed green commit, tracked in a ledger |
 | [0014](0014-tools-are-the-only-way-data-changes.md) | The tools are the only way data changes; pages may explain or render |
 | [0015](0015-descriptions-describe-the-manual-instructs.md) | Tool descriptions describe; the manual and the skill instruct |
+| [0016](0016-where-agent-knowledge-lives.md) | `CLAUDE.md` is an index and rules; procedures are skills; scoped guidance is rules |

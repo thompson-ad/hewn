@@ -33,7 +33,7 @@ Two inputs exist and are the canonical examples the design must handle:
 
 1. **The agent is the interface.** The operations and the agent manual *are* the UX. There are no screens.
 2. **The app stores; the agent interprets.** The app never suggests a load, never decides progression, never renders. It returns facts.
-3. **Two hero operations.** The morning read and the post-workout recap. Everything else exists to support them.
+3. **Two hero operations.** The session read and the post-workout recap. Everything else exists to support them.
 4. **Confirm before every write, echo after.** The user sees what will be stored, says yes, then sees what was stored.
 5. **Position comes from completed workouts.** No calendar, no planned-session state, no expectation about pace or when sessions happen.
 6. **Movement identity belongs to the user.** The library supplies metadata; it never owns history.
@@ -65,7 +65,7 @@ Use these terms exactly.
 
 ## 4. The user's workflow
 
-**Morning, at a desk or on a phone.** The user asks their agent for the next session. The agent makes one read, renders the result however it likes, and the user copies it onto paper.
+**Before training, at a desk or on a phone, whenever suits.** The user asks their agent for the next session. The agent makes one read, renders the result however it likes, and the user copies it onto paper.
 
 **Gym.** No phone. The user trains from paper and writes results on paper.
 
@@ -91,7 +91,7 @@ Use these terms exactly.
 
 For the reference 30-week program, every name matches the library exactly, so step 2 asks nothing.
 
-### 5.2 Morning read
+### 5.2 Session read
 
 One operation. Optional parameters: a specific session instead of the next one; the gym the user is going to.
 
@@ -160,7 +160,7 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 - **Out of order**: doing Day 3 before Day 2 leaves Day 2 as next.
 - **Repeats**: a session can have several workouts; the first makes it complete.
 - **Skipping** must be explicit, or an unwanted session stays next forever.
-- **End**: when every session is complete, the morning read says the program is complete. The user uploads the next one.
+- **End**: when every session is complete, the session read says the program is complete. The user uploads the next one.
 
 ---
 
@@ -182,7 +182,7 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 | Extra work not in the program | Added performance in the workout. |
 | Equipment busy or missing | Swapped deviation with reason; agent may offer same-family substitutes from the library using the gym's equipment list. |
 | Same swap recurring | On the third occurrence of the same prescribed → performed swap, the agent proposes promotion. User confirms. |
-| Two gyms | Gym on every workout; gyms and their equipment in the profile. Last performances are labelled with gym so machine loads are interpretable. Morning read can flag equipment mismatches for a stated gym. |
+| Two gyms | Gym on every workout; gyms and their equipment in the profile. Last performances are labelled with gym so machine loads are interpretable. Session read can flag equipment mismatches for a stated gym. |
 | Injury or constraint | A standing rule in the profile. Library caution tags are available to the agent for reasoning about substitutes; the app enforces nothing. |
 | Note that sounds durable ("knee twinge on split squats") | Stays on the workout. The agent asks whether to add it to the profile; if the same note recurs, the agent proposes it unprompted. |
 | Voice note ambiguous | Agent asks before showing the record for confirmation. |
@@ -191,7 +191,7 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 | Accidental double write | Every write returns an identifier; the confirm step is the guard; the fix is an update or a delete of the duplicate. |
 | Re-upload of the same program mid-way | Upload asks where the user is; earlier sessions treated as complete. |
 | Re-upload of a different program | Replaces the active program. History untouched. |
-| Program complete | Morning read says so. |
+| Program complete | Session read says so. |
 | First session for a movement | No progression to show. The user chooses a load in the gym and reports it. No onboarding question about starting loads. |
 | Warm-ups | Ignored. Programs rarely prescribe them; if mentioned in a recap they are discarded. |
 | RPE / RIR | Not recorded. If mentioned, it goes in a note. |
@@ -212,7 +212,7 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - On the third occurrence of the same swap, propose promotion.
 - When a note recurs across workouts, propose adding it to the profile.
 - Ask before skipping a session.
-- The morning read must include, per slot, the last performance per side with its gym, and must flag equipment mismatches for a stated gym.
+- The session read must include, per slot, the last performance per side with its gym, and must flag equipment mismatches for a stated gym.
 - If a voice note is ambiguous, ask before proposing the record.
 
 **Autonomy**

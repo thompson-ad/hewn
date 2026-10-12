@@ -6,7 +6,7 @@ Status: rev 4, 2026-10-04 (step order and §6 added the same day). Companion to 
 
 **Vision.** An agent-first workout tracker that can track *any* program or workout through the user's own agent. People create a workout on the fly in chat, paste or type a program they already have, or upload a PDF, a folder of markdown, a spreadsheet or a CSV. The app stores; the agent interprets; history lives on the user's movements and survives every program change.
 
-**Step 1 (this build).** One user, one active program at a time, fixed-list strength programs in canonical markdown, two hero operations (the morning read and the post-workout recap), corrections, progression history, a profile. Sixteen tools, thirteen tables, one binary, one systemd unit. Design §0.2 maps it to the UX spec line by line.
+**Step 1 (this build).** One user, one active program at a time, fixed-list strength programs in canonical markdown, two hero operations (the session read and the post-workout recap), corrections, progression history, a profile. Sixteen tools, thirteen tables, one binary, one systemd unit. Design §0.2 maps it to the UX spec line by line.
 
 **Why this is the step.** It is the smallest build that lets the author use Hewn every training day with the 30-week program already in `testdata/`, and it exercises every structural decision that would be expensive to get wrong later: movement identity, session identity, the write protocol's shape, the auth boundary, the storage and deploy model. Everything it leaves out is a feature on top, not a change underneath.
 
@@ -28,7 +28,7 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 
 *Vision:* "create a workout on the fly via chat". *Moved ahead of proposals in rev 4 because it is the distribution enabler (§6).*
 
-- **User gets:** a workout that answers no session: a leg day the agent has just composed in chat, a session at a friend's gym with no plan, a one-off test day. History still lands on movements, so progression and the morning read's "last performance" include it. This is what lets the agent say, right after writing a plan, "want me to save this to Hewn so you can log it afterwards and see it next time?" That sentence is the moment a host would recommend Hewn, and today Hewn cannot store what it refers to.
+- **User gets:** a workout that answers no session: a leg day the agent has just composed in chat, a session at a friend's gym with no plan, a one-off test day. History still lands on movements, so progression and the session read's "last performance" include it. This is what lets the agent say, right after writing a plan, "want me to save this to Hewn so you can log it afterwards and see it next time?" That sentence is the moment a host would recommend Hewn, and today Hewn cannot store what it refers to.
 - **Schema:** none. `workouts.program_id` and `workouts.ordinal` are already nullable (design §4). A session-less workout's performances are all status `added` (slot and prescribed are null, as the CHECKs already allow).
 - **Tools, changed:** `record_workout` and `update_workout` make `session` optional. `WorkoutOut.session`, `PastPerformance.session` and `list_recent_workouts` rows are already typed `SessionOut | null` and `program_id: ID | null`; step 1 never returns null there, step 3 does. `get_progression` and `get_next_session` need no change.
 - **Optional:** a `compose_session` read tool that turns a chat description into a validated slot list the agent can show before the workout, so "today's workout from chat" has the same preview shape as a program session, and a saved composed session can be logged against later in the day.
@@ -47,7 +47,7 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 
 *UX refs:* §5.2 equipment flags and pending proposals, §5.3 triggered proposals, §5.6 promote a swap, §7 "Same swap recurring", "Equipment busy or missing", "Note that sounds durable", §8 proposal rules.
 
-- **User gets:** the app counts recurring swaps and surfaces them; one call promotes a swap into every uncompleted session; the morning read flags slots the stated gym can't support and lists same-family alternatives; recurring notes are offered for the profile; declined proposals stay declined.
+- **User gets:** the app counts recurring swaps and surfaces them; one call promotes a swap into every uncompleted session; the session read flags slots the stated gym can't support and lists same-family alternatives; recurring notes are offered for the profile; declined proposals stay declined.
 - **Schema:** new table `proposal_dismissals`.
 - **Tools, new:** `promote_swap`, `dismiss_proposal`.
 - **Tools, changed:** `get_next_session` gains optional input `gym: {name, equipment?}` and optional outputs `proposals` and per-slot `equipment_check`. `record_workout` and `update_workout` gain optional output `triggered_proposals`. `get_program` session rows may gain `swap_counts`.
@@ -82,9 +82,9 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 *Vision:* PDF, markdown folders, CSV, spreadsheets. *Distribution:* §6.
 
 - Today the agent converts any format into canonical markdown (design decision 5), which is why no parser work is needed for new formats. This step adds only what hosts make possible: accepting an attachment reference when hosts pass files to tools; exposing the manual and the active program as MCP **resources**; **elicitation** for confirms (step 4); a `program_sources` table if several source files per program are worth keeping separately (additive).
-- **Host-rendered UI for the dense views.** Agents render text well and charts badly. Where the morning read, a thirty-week progression or a review of a hundred movement links wants a picture or a table, the server returns HTML that the host renders inside the conversation through the MCP Apps extension, which Claude, ChatGPT, Copilot and Cursor support. The agent stays the interface; the data path stays the tools; nothing is built as a separate web app. Legacy Hewn already prototyped this.
+- **Host-rendered UI for the dense views.** Agents render text well and charts badly. Where the session read, a thirty-week progression or a review of a hundred movement links wants a picture or a table, the server returns HTML that the host renders inside the conversation through the MCP Apps extension, which Claude, ChatGPT, Copilot and Cursor support. The agent stays the interface; the data path stays the tools; nothing is built as a separate web app. Legacy Hewn already prototyped this.
 - **Skills over MCP.** The server implements `skills/list`, `skills/get` and `resources/read` for the manual skill (the MCP Skills extension, Final since September 2026). ChatGPT imports a static snapshot of up to five skills at submission; Claude reads skills from plugin bundles today and may read them over MCP later. One source, every path.
-- **ChatGPT plugin extensions** where they earn their keep: a conversation panel for the morning read; `_meta["openai/profile"]: true` on `get_profile` so multi-account users are told apart.
+- **ChatGPT plugin extensions** where they earn their keep: a conversation panel for the session read; `_meta["openai/profile"]: true` on `get_profile` so multi-account users are told apart.
 - **Events.** The MCP Triggers and Events working group has no shipped specification. Hewn stays non-proactive (UX §10) until there is one and a reason.
 - **Check:** new optional inputs, new resources, one optional table, UI payloads and skill resources on existing tools. ✅
 

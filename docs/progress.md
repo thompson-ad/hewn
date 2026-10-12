@@ -51,7 +51,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 | W3 | update_workout, delete_workout | A26 A27 | todo |
 | W4 | update_profile | A34 | todo |
 
-## T — today and desk (one agent)
+## T — session read and desk (one agent)
 
 | Slice | What | Rows | Status |
 |---|---|---|---|

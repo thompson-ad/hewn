@@ -1,0 +1,24 @@
+---
+paths:
+  - "**/*_test.go"
+  - "internal/hewntest/**"
+  - "internal/acceptance/**"
+  - "internal/mcpserver/mcpservertest/**"
+  - "internal/sqlite/sqlitetest/**"
+---
+
+# Test style
+
+The full strategy is `docs/system-design.md` §11. These are the rules that apply whenever a test file is open.
+
+- **Outer loop.** Acceptance scenarios are black-box: through `hewntest`, over the real HTTP edge, with a real signed JWT from `authntest` and a real migrated SQLite file from `sqlitetest`. Named `TestA<NN>_<Behaviour>`, one file per feature area, Given / When / Then in comments, decoding into the test's own structs. They are written before the code they prove and committed with it.
+- **Inner loop.** Pure rules in `training` get table-driven subtests with `t.Parallel()` and `cmp.Diff`, one table per rule. The hot spots get the deepest tables: recap normalisation (every row of the §5.5 table, every error message), the parser, position.
+- **No mocks, no doubles.** Real implementations everywhere. If a test needs a double, the design is wrong, not the test.
+- **Fixtures** (`hewntest`) reach state through the real tools, never SQL, and are self-verifying: they assert the state they created before returning. Add one only when a second scenario would repeat setup. Raw seeders live in `sqlitetest` and are used only by `sqlite`'s own tests.
+- **Builders** compose inputs: `Program()…Markdown()`, `Workout()…Build()`, `Sets()`. Prefer a builder call to a hand-written JSON literal.
+- **Readability over DRY.** Duplication in a test is fine. A helper more complex than the behaviour under test is not. Don't export private functions to test them.
+- **Time** is injected: tests pass `now`; expiry and refresh tests run in `synctest` bubbles. Nothing calls `time.Now()`.
+- **Middleware is tested directly over HTTP** (A38): it runs on every request.
+- **Fuzz** seeds found by the fuzzer are committed. `FuzzParse` and `FuzzPrescription` must stay green.
+- **One journey test** (`acceptance/journey_test.go`) mirrors `docs/qa-script.md` and is the top of the pyramid; keep the two in step.
+- **Guards** (`TestMigrationsImmutable`, `TestImportBoundaries`, `TestToolContractsCompatible`) are never skipped or weakened to make a change pass. If one fails, the change is wrong.
