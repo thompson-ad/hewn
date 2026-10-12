@@ -28,10 +28,10 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Item | Status |
 |---|---|
-| D1-config: issuer + R2 account id committed | todo |
-| D1-provision: `make provision`, security score in runbook | todo |
-| D1-deploy: `/up` by sha, metadata, 401, Litestream replicating, restore-check | todo |
-| D1-signin: owner connected Claude, account enabled, `get_profile` answered | todo |
+| D1-config: issuer + R2 account id committed | done d7569a0 (CI green) |
+| D1-provision: `make provision`, security score in runbook | done bb88891 (Caddy 2.11.7, Litestream 0.5.17 deb checksum ok; systemd-analyze security 3.3 OK) |
+| D1-deploy: `/up` by sha, metadata, 401, Litestream replicating, restore-check | done bb88891 (/up ok bb88891; both metadata exact; 401 + resource_metadata; Litestream snapshot to R2; restore-check integrity ok, counts match) |
+| D1-signin: owner connected Claude, account enabled, `get_profile` answered | deployed, sign-in pending |
 
 ## A — programs (one agent)
 
