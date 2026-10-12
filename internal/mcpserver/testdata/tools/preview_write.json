@@ -21,6 +21,7 @@
           "import_program",
           "record_workout",
           "skip_session",
+          "update_profile",
           "update_workout"
         ],
         "type": "string"

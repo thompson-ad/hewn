@@ -1,0 +1,116 @@
+{
+  "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+  },
+  "description": "Changes the user's profile: replaces its markdown body or appends to it, and sets the units or timezone. The profile holds standing information only (gyms and their equipment, injuries and constraints, standing rules, agent preferences) and is kept condensed; one workout's notes are not profile content. Not for recording workouts. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "body": {
+        "description": "markdown: the whole new body for replace (required, may be empty), or the text to add for append",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "mode": {
+        "description": "replace sets the body to body; append adds body after the current body and a blank line",
+        "enum": [
+          "replace",
+          "append"
+        ],
+        "type": "string"
+      },
+      "timezone": {
+        "description": "an IANA time zone name such as Europe/London; unchanged when omitted",
+        "type": "string"
+      },
+      "units": {
+        "description": "the default unit for loads and bodyweight; unchanged when omitted",
+        "enum": [
+          "kg",
+          "lb"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode"
+    ],
+    "type": "object"
+  },
+  "name": "update_profile",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write did, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always committed: the write was stored",
+        "type": "string"
+      },
+      "record": {
+        "additionalProperties": false,
+        "description": "what was stored",
+        "properties": {
+          "body": {
+            "description": "the user's standing information as markdown: gyms and their equipment, injuries and constraints, standing rules, agent preferences",
+            "type": "string"
+          },
+          "timezone": {
+            "description": "IANA time zone name; today is the current date here",
+            "type": "string"
+          },
+          "units": {
+            "description": "the user's default unit for loads and bodyweight",
+            "enum": [
+              "kg",
+              "lb"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "when the profile last changed, UTC RFC 3339",
+            "type": "string"
+          }
+        },
+        "required": [
+          "units",
+          "timezone",
+          "body",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "warnings": {
+        "description": "things worth telling the user; none of them stopped the write",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "record",
+      "effects",
+      "warnings"
+    ],
+    "type": "object"
+  },
+  "title": "Update profile"
+}

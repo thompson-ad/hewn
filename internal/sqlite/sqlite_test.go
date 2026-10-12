@@ -383,3 +383,35 @@ func assertNoUsers(t *testing.T, db *sqlite.DB) {
 		t.Errorf("users = %+v, want none", users)
 	}
 }
+
+func TestSaveProfile(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+	want := training.Profile{Units: training.LB, Timezone: "Pacific/Auckland", Body: "Home gym.", UpdatedAt: "2026-10-02T09:00:00Z"}
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) error {
+		if err := tx.SaveProfile(a.ID, want); err != nil {
+			return err
+		}
+		if err := tx.SaveProfile("usr_nobody", want); err == nil {
+			t.Error("saved a profile for no user")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		if got, err := tx.Profile(a.ID); err != nil || got != want {
+			t.Errorf("A's profile = %+v, %v", got, err)
+		}
+		if got, err := tx.Profile(b.ID); err != nil || got.Body != "" || got.Units != training.KG {
+			t.Errorf("B's profile = %+v, %v", got, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

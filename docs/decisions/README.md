@@ -44,3 +44,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0021](0021-programs-as-built.md) | Programs as built: the parser's edges, the import rules the design left open, preview_write's tool list |
 | [0022](0022-recaps-as-built.md) | Recaps as built: the normalisation's edges, WorkoutOut's timestamps, the echo read back |
 | [0023](0023-corrections-as-built.md) | Corrections as built: an update stays in its workout's program; a delete previews what goes |
+| [0024](0024-profile-update-as-built.md) | Profile update as built: replace is exact, append trims, and the body has a ceiling |
