@@ -18,6 +18,7 @@ The full strategy is `docs/system-design.md` §11. These are the rules that appl
 - **Builders** compose inputs: `Program()…Markdown()`, `Workout()…Build()`, `Sets()`. Prefer a builder call to a hand-written JSON literal.
 - **Readability over DRY.** Duplication in a test is fine. A helper more complex than the behaviour under test is not. Don't export private functions to test them.
 - **Time** is injected: tests pass `now`; expiry and refresh tests run in `synctest` bubbles. Nothing calls `time.Now()`.
+- **Inside a `synctest` bubble nothing listens on a socket** (`httptest.NewServer`): a goroutine blocked on the network stops fake time. Use `authntest.NewInMemoryIssuer` and `httptest.NewRecorder`.
 - **Middleware is tested directly over HTTP** (A38): it runs on every request.
 - **Fuzz** seeds found by the fuzzer are committed. `FuzzParse` and `FuzzPrescription` must stay green.
 - **One journey test** (`acceptance/journey_test.go`) mirrors `docs/qa-script.md` and is the top of the pyramid; keep the two in step.

@@ -9,8 +9,7 @@ This file is loaded into every session, so it holds only what every session need
 1. `docs/ux-spec.md`: what the product does. Authoritative for behaviour.
 2. `docs/system-design.md`: every technical decision. §0.2 says what is in step 1, §3 the layout, §7.4 the tool contract, §11 the tests.
 3. `docs/roadmap.md`: what comes next, and §3, the three rules nobody breaks.
-4. `docs/build-plan.md`: how step 1 is built, slice by slice. `docs/progress.md`: what is done.
-5. `docs/decisions/`: why things are the way they are.
+4. `docs/build-plan.md`: how step 1 is built, slice by slice. `docs/progress.md`: what is done. `docs/decisions/`: why.
 
 ## Architecture
 
@@ -44,8 +43,7 @@ A handler is thin: load snapshot → pure rule → save → shape output. To add
 make check        gofmt, tidy-diff, vet, go fix diff, go test -race -shuffle=on, govulncheck   ← the definition of done
 make lint         golangci-lint v2.14.0                                    make build   linux/amd64 binary in build/
 make smoke        the real binary: /up, landing page, metadata, 401, tools/list count, CLI, clean SIGTERM
-make golden       regenerate tool snapshots and goldens (review the diff)
-make fuzz         30s per fuzz target
+make golden       regenerate tool snapshots and goldens (review the diff)  make fuzz   30s per fuzz target
 make run-dev      local server with a dev token, for agent QA through Claude Code
 make deploy       build, upload, switch, restart, health-check by sha      make rollback SHA=<sha>
 make provision    one-time server setup (orchestrator only)                make user-add SUBJECT=<sub> NAME=<name>
@@ -56,5 +54,6 @@ make baseline     freeze the tool-contract baseline (at a tag)             make 
 ## Gotchas
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
-
 - A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.
+- Production runs with `mcpserver.Config.LocalhostProtection` off: Caddy sends `Host: app.hewn.me` to loopback and the SDK's rebinding guard would 403 it (decision 0018).
+- A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.

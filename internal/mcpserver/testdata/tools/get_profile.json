@@ -1,0 +1,47 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Returns the user's profile: their units, timezone and the standing information they keep in it (gyms and their equipment, injuries and constraints, standing rules, how they want the agent to behave). Not for workout history or the program.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "name": "get_profile",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "body": {
+        "description": "the user's standing information as markdown: gyms and their equipment, injuries and constraints, standing rules, agent preferences",
+        "type": "string"
+      },
+      "timezone": {
+        "description": "IANA time zone name; today is the current date here",
+        "type": "string"
+      },
+      "units": {
+        "description": "the user's default unit for loads and bodyweight",
+        "enum": [
+          "kg",
+          "lb"
+        ],
+        "type": "string"
+      },
+      "updated_at": {
+        "description": "when the profile last changed, UTC RFC 3339",
+        "type": "string"
+      }
+    },
+    "required": [
+      "units",
+      "timezone",
+      "body",
+      "updated_at"
+    ],
+    "type": "object"
+  },
+  "title": "Get profile"
+}

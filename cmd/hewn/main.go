@@ -59,6 +59,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return fmt.Errorf("configuration: %w", err)
 	}
 	switch args[0] {
+	case "serve":
+		if len(args) > 1 {
+			return errors.New("usage: hewn serve")
+		}
+		return runServe(ctx, cfg, stderr)
 	case "migrate":
 		if len(args) > 1 {
 			return errors.New("usage: hewn migrate")

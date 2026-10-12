@@ -1,0 +1,112 @@
+// Package mcpserver is Hewn's edge: the HTTP routes, the MCP server and
+// every tool handler. A handler is thin: db.Read or db.Write → load →
+// a pure rule from training → save → shape the output.
+//
+// It receives its token verifier as an auth.TokenVerifier and never imports
+// authn (enforced by internal/arch); cmd wires the two together.
+package mcpserver
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/thompson-ad/hewn/internal/sqlite"
+)
+
+// Config is what the edge needs to know about where it is deployed.
+type Config struct {
+	Version   string // the VCS revision, or "dev": served at /up and as the MCP implementation version
+	PublicURL string // e.g. https://app.hewn.me; the MCP resource is PublicURL + "/mcp"
+	Issuer    string // the one authorization server named in the resource metadata; may be empty in development
+
+	// LocalhostProtection keeps the SDK's DNS-rebinding guard, which refuses
+	// requests that reach a loopback listener with a non-loopback Host. It is
+	// off in production, where Caddy forwards Host: app.hewn.me to 127.0.0.1.
+	LocalhostProtection bool
+
+	// PanicToolForTests registers test_panic, a tool whose handler panics
+	// (A42). Never set outside tests.
+	PanicToolForTests bool
+}
+
+// server holds the edge's dependencies. Every one is passed in New.
+type server struct {
+	cfg     Config
+	db      *sqlite.DB
+	now     func() time.Time
+	log     *slog.Logger
+	mcp     *mcp.Server
+	unknown *subjectLog
+}
+
+// New builds the whole HTTP handler: every route in routes.go, behind the
+// request log. now may be nil (time.Now).
+func New(cfg Config, db *sqlite.DB, verifier auth.TokenVerifier, now func() time.Time, log *slog.Logger) http.Handler {
+	if now == nil {
+		now = time.Now
+	}
+	s := &server{
+		cfg:     cfg,
+		db:      db,
+		now:     now,
+		log:     log,
+		unknown: &subjectLog{last: map[string]time.Time{}},
+	}
+	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "hewn", Title: "Hewn", Version: cfg.Version}, &mcp.ServerOptions{
+		Instructions: manualText,
+		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info
+		Capabilities: &mcp.ServerCapabilities{},                         // tools are inferred; no logging capability
+	})
+	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log)) // first is outermost
+	s.addTools()
+	return s.routes(verifier)
+}
+
+// addTools registers every tool. A feature adds its tools here.
+func (s *server) addTools() {
+	s.addProfileTools()
+	if s.cfg.PanicToolForTests {
+		s.addPanicTool()
+	}
+}
+
+// subjectLog remembers when each unknown subject was last logged, so the
+// warning fires at most once per subject per hour (design §9).
+type subjectLog struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (l *subjectLog) due(subject string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if last, ok := l.last[subject]; ok && now.Sub(last) < time.Hour {
+		return false
+	}
+	l.last[subject] = now
+	return true
+}
+
+// minLevel drops records below min.
+type minLevel struct {
+	slog.Handler
+	min slog.Level
+}
+
+func (h minLevel) Enabled(ctx context.Context, l slog.Level) bool {
+	return l >= h.min && h.Handler.Enabled(ctx, l)
+}
+
+func (h minLevel) WithAttrs(as []slog.Attr) slog.Handler {
+	return minLevel{h.Handler.WithAttrs(as), h.min}
+}
+
+func (h minLevel) WithGroup(name string) slog.Handler {
+	return minLevel{h.Handler.WithGroup(name), h.min}
+}

@@ -1,0 +1,129 @@
+// Package mcpservertest is the protocol driver: the production edge from
+// mcpserver.New on an httptest listener, verifying real JWTs from an
+// authntest issuer with the real authn verifier, on a real migrated SQLite
+// file from sqlitetest, called through the SDK's own client over Streamable
+// HTTP. Nothing is stubbed.
+package mcpservertest
+
+import (
+	"bytes"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/thompson-ad/hewn/internal/authn"
+	"github.com/thompson-ad/hewn/internal/authn/authntest"
+	"github.com/thompson-ad/hewn/internal/mcpserver"
+	"github.com/thompson-ad/hewn/internal/sqlite"
+	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
+)
+
+// Options vary the server under test.
+type Options struct {
+	Now       func() time.Time // nil means time.Now
+	PanicTool bool             // register test_panic (A42)
+	Version   string           // default "test"
+}
+
+// Server is a running edge.
+type Server struct {
+	URL    string // base URL; the MCP endpoint is URL + "/mcp"
+	DB     *sqlite.DB
+	Issuer *authntest.Issuer
+	Logs   *Logs
+}
+
+// Start runs the production handler for the life of the test.
+func Start(tb testing.TB, opts Options) *Server {
+	tb.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	url := "http://" + ts.Listener.Addr().String()
+
+	db := sqlitetest.Open(tb)
+	iss := authntest.NewIssuer(tb, url+"/mcp")
+	logs := &Logs{}
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	verifier, err := authn.New(tb.Context(), authn.Config{Issuer: iss.URL, Audience: url + "/mcp", JWKSURL: iss.JWKSURL, Now: opts.Now, Log: log})
+	if err != nil {
+		tb.Fatalf("mcpservertest: verifier: %v", err)
+	}
+	version := opts.Version
+	if version == "" {
+		version = "test"
+	}
+	ts.Config.Handler = mcpserver.New(mcpserver.Config{
+		Version:             version,
+		PublicURL:           url,
+		Issuer:              iss.URL,
+		LocalhostProtection: true,
+		PanicToolForTests:   opts.PanicTool,
+	}, db, verifier.Verify, opts.Now, log)
+	ts.Start()
+	tb.Cleanup(ts.Close)
+	return &Server{URL: url, DB: db, Issuer: iss, Logs: logs}
+}
+
+// EnableUser enables subject exactly as `hewn user add` does.
+func (s *Server) EnableUser(tb testing.TB, subject, name string) sqlite.User {
+	tb.Helper()
+	var u sqlite.User
+	err := s.DB.Write(tb.Context(), func(tx *sqlite.Tx) (err error) {
+		u, err = tx.AddUser(subject, name, sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		tb.Fatalf("mcpservertest: enable %s: %v", subject, err)
+	}
+	return u
+}
+
+// Connect opens an SDK client session that sends token as its bearer token.
+func (s *Server) Connect(tb testing.TB, token string) *mcp.ClientSession {
+	tb.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "hewn-test-client", Version: "test"}, nil)
+	session, err := client.Connect(tb.Context(), &mcp.StreamableClientTransport{
+		Endpoint:             s.URL + "/mcp",
+		HTTPClient:           &http.Client{Transport: Bearer(token)},
+		DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		tb.Fatalf("mcpservertest: connect: %v", err)
+	}
+	tb.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+// Bearer is a transport that adds an Authorization header.
+type Bearer string
+
+// RoundTrip implements http.RoundTripper.
+func (b Bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// Logs is a concurrency-safe buffer for the server's JSON log.
+type Logs struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *Logs) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+// String is everything logged so far.
+func (l *Logs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}

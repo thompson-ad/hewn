@@ -1,0 +1,254 @@
+// Package acceptance holds Hewn's black-box scenarios, one file per feature
+// area, named TestA<NN>_<Behaviour> after design §11.2. They speak only
+// hewntest and decode into their own structs.
+package acceptance
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/thompson-ad/hewn/internal/hewntest"
+)
+
+// The skeleton walking: an enabled user lists the tools and reads their profile.
+func TestSkeleton_EnabledUserReadsTheDefaultProfile(t *testing.T) {
+	t.Parallel()
+	// Given a server and a user enabled with `hewn user add`
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+
+	// When they list the tools
+	var names []string
+	for _, raw := range aaron.Tools(t) {
+		var tool struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &tool); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, tool.Name)
+	}
+	// Then get_profile is among them
+	if !strings.Contains(strings.Join(names, " "), "get_profile") {
+		t.Fatalf("tools/list = %v, want get_profile", names)
+	}
+
+	// When they read their profile
+	var profile struct {
+		Units     string `json:"units"`
+		Timezone  string `json:"timezone"`
+		Body      string `json:"body"`
+		UpdatedAt string `json:"updated_at"`
+	}
+	aaron.Decode(t, "get_profile", nil, &profile)
+
+	// Then it is the default profile
+	if profile.Units != "kg" || profile.Timezone != "UTC" || profile.Body != "" || profile.UpdatedAt == "" {
+		t.Errorf("profile = %+v, want kg, UTC, empty body and a timestamp", profile)
+	}
+}
+
+func TestA38_NoTokenIs401WithResourceMetadata(t *testing.T) {
+	t.Parallel()
+	// Given a server
+	srv := hewntest.Start(t)
+
+	// When a client posts to /mcp without a token
+	resp := srv.PostMCP(t, "")
+
+	// Then it gets 401 pointing at the resource metadata
+	if resp.Status != 401 {
+		t.Fatalf("status = %d, want 401", resp.Status)
+	}
+	want := `Bearer resource_metadata="` + srv.URL() + `/.well-known/oauth-protected-resource/mcp"`
+	if got := resp.Header.Get("WWW-Authenticate"); got != want {
+		t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+	}
+}
+
+func TestA38_BadTokensAre401NeverA500(t *testing.T) {
+	t.Parallel()
+	// Given a server with an enabled user
+	srv := hewntest.Start(t)
+	srv.User(t, "Aaron")
+
+	tokens := map[string]string{
+		"wrong aud":   srv.Token(t, "user_aaron", hewntest.WrongAudience()),
+		"wrong iss":   srv.Token(t, "user_aaron", hewntest.WrongIssuer()),
+		"expired":     srv.Token(t, "user_aaron", hewntest.Expired()),
+		"alg HS256":   srv.Token(t, "user_aaron", hewntest.HS256()),
+		"missing exp": srv.Token(t, "user_aaron", hewntest.NoExpiry()),
+		"unknown kid": srv.Token(t, "user_aaron", hewntest.UnknownKID()),
+		"not a jwt":   "definitely-not-a-jwt",
+	}
+	for name, token := range tokens {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// When the user's client presents the bad token
+			resp := srv.PostMCP(t, token)
+			// Then it is refused with 401, with the metadata pointer
+			if resp.Status != 401 {
+				t.Errorf("status = %d, want 401 (body %q)", resp.Status, resp.Body)
+			}
+			if !strings.Contains(resp.Header.Get("WWW-Authenticate"), "resource_metadata=") {
+				t.Errorf("WWW-Authenticate = %q, want resource_metadata", resp.Header.Get("WWW-Authenticate"))
+			}
+		})
+	}
+
+	// And a good token for the same user works over the same path
+	if resp := srv.PostMCP(t, srv.Token(t, "user_aaron")); resp.Status != 200 {
+		t.Errorf("a good token: status %d, body %q", resp.Status, resp.Body)
+	}
+}
+
+func TestA38_UnknownSubjectIsForbiddenAndLogged(t *testing.T) {
+	t.Parallel()
+	// Given a server, and someone signed in through AuthKit who was never enabled
+	srv := hewntest.Start(t)
+	stranger := srv.Stranger(t, "user_01STRANGER")
+
+	// When they call a tool
+	res := stranger.Call(t, "get_profile", nil)
+
+	// Then the tool refuses, naming the subject and the command that enables it
+	want := `forbidden: this account isn't enabled on this server (subject user_01STRANGER). ` +
+		`Next: the owner runs  hewn user add --subject user_01STRANGER --name "<name>"`
+	if !res.IsError || res.Text != want {
+		t.Errorf("result = %+v\nwant error %q", res, want)
+	}
+	// And a warn line carries the subject, so the owner can enable it from the journal
+	line := logLine(t, srv.Logs(), "unknown subject user_01STRANGER")
+	if line["level"] != "WARN" || line["subject"] != "user_01STRANGER" {
+		t.Errorf("log line = %v, want WARN with the subject", line)
+	}
+}
+
+func TestA39_MetadataNamesTheResourceAndOneAuthorizationServer(t *testing.T) {
+	t.Parallel()
+	// Given a server
+	srv := hewntest.Start(t)
+
+	for _, path := range []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"} {
+		// When a client fetches the protected-resource metadata
+		resp := srv.Get(t, path)
+
+		// Then it names exactly the MCP URL and a single authorization server
+		if resp.Status != 200 {
+			t.Fatalf("%s: status %d", path, resp.Status)
+		}
+		var meta struct {
+			Resource             string   `json:"resource"`
+			AuthorizationServers []string `json:"authorization_servers"`
+			BearerMethods        []string `json:"bearer_methods_supported"`
+			ResourceName         string   `json:"resource_name"`
+		}
+		if err := json.Unmarshal([]byte(resp.Body), &meta); err != nil {
+			t.Fatalf("%s: %v\n%s", path, err, resp.Body)
+		}
+		if meta.Resource != srv.URL()+"/mcp" {
+			t.Errorf("%s: resource = %q, want %q", path, meta.Resource, srv.URL()+"/mcp")
+		}
+		if len(meta.AuthorizationServers) != 1 || meta.AuthorizationServers[0] == "" {
+			t.Errorf("%s: authorization_servers = %v, want exactly one", path, meta.AuthorizationServers)
+		}
+		if diff := cmp.Diff([]string{"header"}, meta.BearerMethods); diff != "" || meta.ResourceName != "Hewn" {
+			t.Errorf("%s: bearer methods %v, name %q", path, meta.BearerMethods, meta.ResourceName)
+		}
+	}
+}
+
+func TestA40_TheManualIsTheServerInstructions(t *testing.T) {
+	t.Parallel()
+	// Given a server and a connected client
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When the client reads the instructions it received at connection
+	got := aaron.Instructions()
+
+	// Then they are the manual, word for word
+	want, err := os.ReadFile("../mcpserver/manual.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(string(want), got); diff != "" {
+		t.Errorf("instructions differ from manual.md (-want +got):\n%s", diff)
+	}
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v1)") {
+		t.Errorf("instructions start %q", got[:min(len(got), 40)])
+	}
+}
+
+func TestA41_TextContentEqualsStructuredContent(t *testing.T) {
+	t.Parallel()
+	// Given an enabled user
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When they call get_profile
+	res := aaron.Call(t, "get_profile", nil)
+
+	// Then content[0].text decodes to exactly the structured content
+	var fromText, structured any
+	if err := json.Unmarshal([]byte(res.Text), &fromText); err != nil {
+		t.Fatalf("content[0].text is not JSON: %v\n%s", err, res.Text)
+	}
+	if err := json.Unmarshal(res.Structured, &structured); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(structured, fromText); diff != "" {
+		t.Errorf("text and structuredContent differ (-structured +text):\n%s", diff)
+	}
+}
+
+func TestA42_APanicIsAnInternalErrorAndTheServerKeepsServing(t *testing.T) {
+	t.Parallel()
+	// Given a server with a tool whose handler panics
+	srv := hewntest.Start(t, hewntest.WithPanicTool())
+	aaron := srv.User(t, "Aaron")
+
+	// When the user calls it
+	res := aaron.Call(t, "test_panic", nil)
+
+	// Then the call is an internal tool error carrying a request id
+	if !res.IsError || !strings.HasPrefix(res.Text, "internal: something went wrong on the server (request req_") {
+		t.Fatalf("result = %+v, want an internal error with a request id", res)
+	}
+	id := res.Text[strings.Index(res.Text, "req_"):]
+	id = id[:strings.IndexByte(id, ')')]
+	// And the panic is logged with that id and its stack
+	line := logLine(t, srv.Logs(), "panic")
+	if line["request_id"] != id || !strings.Contains(line["stack"].(string), "goroutine") {
+		t.Errorf("panic log = %v, want request_id %s and a stack", line, id)
+	}
+	// And the server keeps serving
+	var profile struct {
+		Units string `json:"units"`
+	}
+	aaron.Decode(t, "get_profile", nil, &profile)
+	if profile.Units != "kg" {
+		t.Errorf("after the panic, get_profile = %+v", profile)
+	}
+}
+
+// logLine finds the first JSON log line whose msg is msg.
+func logLine(t *testing.T, logs, msg string) map[string]any {
+	t.Helper()
+	sc := bufio.NewScanner(strings.NewReader(logs))
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		var line map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+			continue
+		}
+		if line["msg"] == msg {
+			return line
+		}
+	}
+	t.Fatalf("no log line with msg %q in:\n%s", msg, logs)
+	return nil
+}
