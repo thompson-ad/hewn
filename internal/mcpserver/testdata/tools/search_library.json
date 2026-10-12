@@ -1,0 +1,297 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Searches the shared movement library by name words, family, movement pattern, a piece of equipment used, or the equipment available (entries needing nothing else). Returns full library records, each with the user's movements linked to it, and the total that match. Not for the user's own movements, which list_movements covers.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "available_equipment": {
+        "description": "the equipment a gym has: only entries that need nothing else (bodyweight is always available)",
+        "items": {
+          "enum": [
+            "back_extension_bench",
+            "band",
+            "barbell",
+            "bodyweight",
+            "box",
+            "cable",
+            "dip_station",
+            "dumbbell",
+            "ez_bar",
+            "ghd",
+            "kettlebell",
+            "machine",
+            "preacher_bench",
+            "pull_up_bar",
+            "smith_machine",
+            "trap_bar",
+            "trx"
+          ],
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "family": {
+        "description": "a library family, such as single_leg_rdl",
+        "type": "string"
+      },
+      "limit": {
+        "description": "how many entries to return, 1–50; default 20",
+        "type": "integer"
+      },
+      "movement_pattern": {
+        "description": "a movement pattern, such as hinge or vertical_pull",
+        "type": "string"
+      },
+      "query": {
+        "description": "words the entry's name must have, each the start of a word, such as 'db split'",
+        "type": "string"
+      },
+      "uses_equipment": {
+        "description": "only entries that use this equipment",
+        "enum": [
+          "back_extension_bench",
+          "band",
+          "barbell",
+          "bodyweight",
+          "box",
+          "cable",
+          "dip_station",
+          "dumbbell",
+          "ez_bar",
+          "ghd",
+          "kettlebell",
+          "machine",
+          "preacher_bench",
+          "pull_up_bar",
+          "smith_machine",
+          "trap_bar",
+          "trx"
+        ],
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "search_library",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "library_version": {
+        "description": "the library's version",
+        "type": "string"
+      },
+      "results": {
+        "description": "the matching entries, an exact name first, then by name; at most limit",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "body_region": {
+              "description": "coarse grouping: arms, back, chest, core, legs or shoulders",
+              "type": "string"
+            },
+            "caution_tags": {
+              "description": "screening flags for injuries and constraints; empty when none",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "client_demo": {
+              "description": "demo video URL",
+              "type": "string"
+            },
+            "equipment": {
+              "description": "everything the movement needs; bodyweight alone when nothing is needed",
+              "items": {
+                "enum": [
+                  "back_extension_bench",
+                  "band",
+                  "barbell",
+                  "bodyweight",
+                  "box",
+                  "cable",
+                  "dip_station",
+                  "dumbbell",
+                  "ez_bar",
+                  "ghd",
+                  "kettlebell",
+                  "machine",
+                  "preacher_bench",
+                  "pull_up_bar",
+                  "smith_machine",
+                  "trap_bar",
+                  "trx"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "family": {
+              "description": "substitution group: movements in one family fill the same slot",
+              "type": "string"
+            },
+            "fatigue_cost": {
+              "description": "systemic cost: low, medium or high",
+              "type": "string"
+            },
+            "id": {
+              "description": "stable slug; link_movement and create.library_id take it",
+              "type": "string"
+            },
+            "laterality": {
+              "description": "unilateral movements are recorded per side",
+              "enum": [
+                "bilateral",
+                "unilateral",
+                "alternating"
+              ],
+              "type": "string"
+            },
+            "load_progression": {
+              "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+              "type": "string"
+            },
+            "mechanic": {
+              "description": "compound or isolation",
+              "type": "string"
+            },
+            "movement_pattern": {
+              "description": "biomechanical category, such as hinge, squat or vertical_pull",
+              "type": "string"
+            },
+            "name": {
+              "description": "display name",
+              "type": "string"
+            },
+            "primary_muscles": {
+              "description": "muscles the movement is chosen for",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "rep_range_fit": {
+              "description": "a sensible dosing window, inclusive: [low, high]",
+              "items": {
+                "type": "integer"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "rep_unit": {
+              "description": "what its sets count",
+              "enum": [
+                "reps",
+                "seconds"
+              ],
+              "type": "string"
+            },
+            "resistance_profile": {
+              "description": "where in the range tension is highest: lengthened, mid, shortened or even",
+              "type": "string"
+            },
+            "secondary_muscles": {
+              "description": "muscles that meaningfully assist",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "skill_demand": {
+              "description": "technical barrier: low, medium or high",
+              "type": "string"
+            },
+            "source_name": {
+              "description": "the original name, when the name was cleaned; names match it too",
+              "type": "string"
+            },
+            "user_movements": {
+              "description": "the user's movements linked to this entry; empty when none",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "the movement's id",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "the movement's name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "body_region",
+            "primary_muscles",
+            "secondary_muscles",
+            "movement_pattern",
+            "family",
+            "equipment",
+            "mechanic",
+            "laterality",
+            "resistance_profile",
+            "fatigue_cost",
+            "skill_demand",
+            "rep_range_fit",
+            "rep_unit",
+            "load_progression",
+            "caution_tags",
+            "client_demo",
+            "user_movements"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "total": {
+        "description": "how many entries match in all",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "library_version",
+      "total",
+      "results"
+    ],
+    "type": "object"
+  },
+  "title": "Search the movement library"
+}

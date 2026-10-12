@@ -9,14 +9,22 @@ import (
 	"github.com/thompson-ad/hewn/internal/training"
 )
 
-// PastPerformances loads the user's performances of the given movements,
-// newest first: by the workout's date, then by when it was recorded, then
-// later in the workout first. A dropped performance has no movement, so it
-// never appears. It returns at most limit.
-func (tx *Tx) PastPerformances(userID string, movementIDs []string, limit int) ([]training.PastPerformance, error) {
-	ids, err := json.Marshal(movementIDs)
+// PastPerformances loads the user's performances of the given movements
+// done on or after since ("" for all), newest first: by the workout's date,
+// then by when it was recorded, then later in the workout first. A dropped
+// performance has no movement, so it never appears. It returns at most limit,
+// and how many there are in all.
+func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string, limit int) ([]training.PastPerformance, int, error) {
+	ids, err := json.Marshal(append([]string{}, movementIDs...))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	var total int
+	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT count(*)
+		FROM performances p JOIN workouts w ON w.id = p.workout_id
+		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?`,
+		userID, string(ids), since).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count past performances: %w", err)
 	}
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
 			p.status, m.id, m.name, p.notes
@@ -24,11 +32,11 @@ func (tx *Tx) PastPerformances(userID string, movementIDs []string, limit int) (
 		JOIN workouts w ON w.id = p.workout_id
 		JOIN movements m ON m.id = p.movement_id AND m.user_id = w.user_id
 		LEFT JOIN sessions s ON s.program_id = w.program_id AND s.ordinal = w.ordinal
-		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?))
+		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?
 		ORDER BY w.performed_on DESC, w.created_at DESC, w.id DESC, p.position DESC
-		LIMIT ?`, userID, string(ids), limit)
+		LIMIT ?`, userID, string(ids), since, limit)
 	if err != nil {
-		return nil, fmt.Errorf("past performances: %w", err)
+		return nil, 0, fmt.Errorf("past performances: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	out := []training.PastPerformance{}
@@ -43,7 +51,7 @@ func (tx *Tx) PastPerformances(userID string, movementIDs []string, limit int) (
 		)
 		if err := rows.Scan(&pid, &p.WorkoutID, &p.PerformedOn, &p.Gym, &programID, &ordinal, &week, &day, &title,
 			&status, &p.Movement.ID, &p.Movement.Name, &notes); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		p.ProgramID, p.Status, p.Notes = nullString(programID), training.PerformanceStatus(status), nullString(notes)
 		if ordinal.Valid {
@@ -54,18 +62,18 @@ func (tx *Tx) PastPerformances(userID string, movementIDs []string, limit int) (
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sets, err := tx.setsOf(userID, performanceIDs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for i, pid := range performanceIDs {
 		if s, ok := sets[pid]; ok {
 			out[i].Sets = s
 		}
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // setsOf loads the sets of the user's performances, by performance id, in order.

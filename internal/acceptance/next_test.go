@@ -345,6 +345,15 @@ func TestA06_HistorySurvivesADifferentProgram(t *testing.T) {
 	if diff := cmp.Diff([]float64{8, 7, 6}, values(p[0].Sets)); diff != "" {
 		t.Errorf("reps (-want +got):\n%s", diff)
 	}
+	// And so does the movement's progression
+	var prog struct {
+		Total        int               `json:"total"`
+		Performances []pastPerformance `json:"performances"`
+	}
+	aaron.Decode(t, "get_progression", map[string]any{"movement_id": read.Session.Slots[1].Movement.ID}, &prog)
+	if prog.Total != 1 || prog.Performances[0].WorkoutID != done.ID || *prog.Performances[0].ProgramID != first.ProgramID {
+		t.Errorf("progression = %+v", prog)
+	}
 }
 
 func TestA12_TheSessionReadHasNoTargetOrSuggestion(t *testing.T) {

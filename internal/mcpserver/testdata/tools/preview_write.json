@@ -19,6 +19,7 @@
         "enum": [
           "delete_workout",
           "import_program",
+          "link_movement",
           "record_workout",
           "skip_session",
           "update_profile",

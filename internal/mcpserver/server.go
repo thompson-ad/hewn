@@ -83,6 +83,8 @@ func (s *server) addTools() {
 	s.addProgramTools()
 	s.addWorkoutTools()
 	s.addNextTools()
+	s.addHistoryTools()
+	s.addMovementTools()
 	s.addPreviewTool()
 	if s.cfg.PanicToolForTests {
 		s.addPanicTool()

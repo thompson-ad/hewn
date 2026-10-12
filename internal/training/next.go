@@ -1,7 +1,5 @@
 package training
 
-import "fmt"
-
 // The bounds of a session read's history (design §7.4).
 const (
 	DefaultHistory = 2
@@ -11,13 +9,7 @@ const (
 // SessionHistory checks how many last performances per slot a session read
 // returns: 1–5, and 2 when n is 0 (absent).
 func SessionHistory(n int) (int, *Error) {
-	if n == 0 {
-		return DefaultHistory, nil
-	}
-	if n < 1 || n > MaxHistory {
-		return 0, Invalid("history", fmt.Sprintf("must be from 1 to %d, not %d", MaxHistory, n))
-	}
-	return n, nil
+	return Limit("history", n, DefaultHistory, MaxHistory)
 }
 
 // ReadStatus says what a session read found.

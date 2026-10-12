@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -12,25 +13,25 @@ import (
 // LibraryMovement is one entry of the shared, read-only movement library
 // (docs/movement-schema.md). It supplies metadata; it never owns history.
 type LibraryMovement struct {
-	ID                string      `json:"id"`
-	Name              string      `json:"name"`
-	SourceName        string      `json:"source_name,omitzero"`
-	BodyRegion        string      `json:"body_region"`
-	PrimaryMuscles    []string    `json:"primary_muscles"`
-	SecondaryMuscles  []string    `json:"secondary_muscles"`
-	MovementPattern   string      `json:"movement_pattern"`
-	Family            string      `json:"family"`
-	Equipment         []Equipment `json:"equipment"`
-	Mechanic          string      `json:"mechanic"`
-	Laterality        Laterality  `json:"laterality"`
-	ResistanceProfile string      `json:"resistance_profile"`
-	FatigueCost       string      `json:"fatigue_cost"`
-	SkillDemand       string      `json:"skill_demand"`
-	RepRangeFit       []int       `json:"rep_range_fit"`
-	RepUnit           MeasureUnit `json:"rep_unit"`
-	LoadProgression   string      `json:"load_progression"`
-	CautionTags       []string    `json:"caution_tags"`
-	ClientDemo        string      `json:"client_demo"`
+	ID                string      `json:"id" jsonschema:"stable slug; link_movement and create.library_id take it"`
+	Name              string      `json:"name" jsonschema:"display name"`
+	SourceName        string      `json:"source_name,omitzero" jsonschema:"the original name, when the name was cleaned; names match it too"`
+	BodyRegion        string      `json:"body_region" jsonschema:"coarse grouping: arms, back, chest, core, legs or shoulders"`
+	PrimaryMuscles    []string    `json:"primary_muscles" jsonschema:"muscles the movement is chosen for"`
+	SecondaryMuscles  []string    `json:"secondary_muscles" jsonschema:"muscles that meaningfully assist"`
+	MovementPattern   string      `json:"movement_pattern" jsonschema:"biomechanical category, such as hinge, squat or vertical_pull"`
+	Family            string      `json:"family" jsonschema:"substitution group: movements in one family fill the same slot"`
+	Equipment         []Equipment `json:"equipment" jsonschema:"everything the movement needs; bodyweight alone when nothing is needed"`
+	Mechanic          string      `json:"mechanic" jsonschema:"compound or isolation"`
+	Laterality        Laterality  `json:"laterality" jsonschema:"unilateral movements are recorded per side"`
+	ResistanceProfile string      `json:"resistance_profile" jsonschema:"where in the range tension is highest: lengthened, mid, shortened or even"`
+	FatigueCost       string      `json:"fatigue_cost" jsonschema:"systemic cost: low, medium or high"`
+	SkillDemand       string      `json:"skill_demand" jsonschema:"technical barrier: low, medium or high"`
+	RepRangeFit       []int       `json:"rep_range_fit" jsonschema:"a sensible dosing window, inclusive: [low, high]"`
+	RepUnit           MeasureUnit `json:"rep_unit" jsonschema:"what its sets count"`
+	LoadProgression   string      `json:"load_progression" jsonschema:"how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only"`
+	CautionTags       []string    `json:"caution_tags" jsonschema:"screening flags for injuries and constraints; empty when none"`
+	ClientDemo        string      `json:"client_demo" jsonschema:"demo video URL"`
 }
 
 // Brief is the part of the entry a read returns with a movement.
@@ -71,6 +72,7 @@ type Library struct {
 	byID      map[string]int
 	byKey     map[string]int // Key(name) and Key(source_name) → index
 	families  []string
+	patterns  []string
 }
 
 //go:embed library.json
@@ -104,7 +106,7 @@ func ParseLibrary(data []byte) (*Library, error) {
 		byID:      map[string]int{},
 		byKey:     map[string]int{},
 	}
-	families := map[string]bool{}
+	families, patterns := map[string]bool{}, map[string]bool{}
 	for i, m := range doc.Movements {
 		if m.ID == "" {
 			return nil, fmt.Errorf("library: an entry has no id (entry %d)", i)
@@ -135,11 +137,10 @@ func ParseLibrary(data []byte) (*Library, error) {
 			lib.byKey[k] = i
 		}
 		families[m.Family] = true
+		patterns[m.MovementPattern] = true
 	}
-	for f := range families {
-		lib.families = append(lib.families, f)
-	}
-	slices.Sort(lib.families)
+	lib.families = slices.Sorted(maps.Keys(families))
+	lib.patterns = slices.Sorted(maps.Keys(patterns))
 	return lib, nil
 }
 
@@ -171,4 +172,53 @@ func (l *Library) Match(name string) (LibraryMovement, bool) {
 		return LibraryMovement{}, false
 	}
 	return l.movements[i], true
+}
+
+// MovementPatterns lists the movement_pattern values, sorted.
+func (l *Library) MovementPatterns() []string { return l.patterns }
+
+// LibraryFilter narrows a library search (design §7.4 search_library). Every
+// field given must hold.
+type LibraryFilter struct {
+	Query              string      // every word begins a word of the name or source name
+	Family             string      // exactly this family
+	MovementPattern    string      // exactly this pattern
+	UsesEquipment      Equipment   // needs this
+	AvailableEquipment []Equipment // needs nothing else (UsableWith)
+}
+
+// Search returns the entries that pass every filter: an entry whose name is
+// the query itself first, then by name. An unknown family or movement
+// pattern is invalid_input naming the known ones.
+func (l *Library) Search(f LibraryFilter) ([]LibraryMovement, *Error) {
+	if f.Family != "" && !slices.Contains(l.families, f.Family) {
+		return nil, Invalid("family", fmt.Sprintf("%q is not a library family: use one of %s", f.Family, strings.Join(l.families, ", ")))
+	}
+	if f.MovementPattern != "" && !slices.Contains(l.patterns, f.MovementPattern) {
+		return nil, Invalid("movement_pattern", fmt.Sprintf("%q is not a library movement pattern: use one of %s", f.MovementPattern, strings.Join(l.patterns, ", ")))
+	}
+	var out []LibraryMovement
+	for _, m := range l.movements {
+		switch {
+		case f.Family != "" && m.Family != f.Family,
+			f.MovementPattern != "" && m.MovementPattern != f.MovementPattern,
+			f.UsesEquipment != "" && !slices.Contains(m.Equipment, f.UsesEquipment),
+			f.AvailableEquipment != nil && !UsableWith(m, f.AvailableEquipment),
+			!MatchesQuery(f.Query, m.Name, m.SourceName):
+			continue
+		}
+		out = append(out, m)
+	}
+	exact := Key(f.Query)
+	slices.SortStableFunc(out, func(a, b LibraryMovement) int {
+		ae, be := Key(a.Name) == exact, Key(b.Name) == exact
+		switch {
+		case ae && !be:
+			return -1
+		case be && !ae:
+			return 1
+		}
+		return strings.Compare(Key(a.Name), Key(b.Name))
+	})
+	return out, nil
 }

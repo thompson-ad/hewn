@@ -352,6 +352,18 @@ func TestA04_AnUnresolvedNameBecomesAnUnlinkedMovement(t *testing.T) {
 	if m := got["Single Leg Wobble"]; m.Laterality != "unilateral" || m.RepUnit != "reps" || m.Library != nil {
 		t.Errorf("Single Leg Wobble = %+v", m)
 	}
+
+	// When they later link the unlinked carry to a library entry, before doing it
+	var linked struct {
+		Record movementBrief `json:"record"`
+	}
+	decode(t, aaron.LinkMovement(t, view.WeekDetail.Sessions[0].Slots[1].Movement.ID, new("copenhagen-plank-hold-long-lever")), &linked)
+
+	// Then it takes the entry's laterality, because it has no history
+	if m := linked.Record; m.Library == nil || m.Library.ID != "copenhagen-plank-hold-long-lever" || m.Name != "Zercher Carry Of Doom" ||
+		m.Laterality != "unilateral" || m.RepUnit != "seconds" {
+		t.Errorf("linked carry = %+v", m)
+	}
 }
 
 func TestA05_ANameIsAmbiguousWhenTwoMovementsShareItsLibraryEntry(t *testing.T) {

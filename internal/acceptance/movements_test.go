@@ -1,0 +1,455 @@
+package acceptance
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/thompson-ad/hewn/internal/hewntest"
+)
+
+type progression struct {
+	Scope        string            `json:"scope"`
+	Family       *string           `json:"family"`
+	Movements    []movementBrief   `json:"movements"`
+	Total        int               `json:"total"`
+	Performances []pastPerformance `json:"performances"`
+}
+
+type listedMovement struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Aliases    []string `json:"aliases"`
+	Laterality string   `json:"laterality"`
+	RepUnit    string   `json:"rep_unit"`
+	Library    *struct {
+		ID     string `json:"id"`
+		Family string `json:"family"`
+	} `json:"library"`
+	PerformanceCount int     `json:"performance_count"`
+	LastPerformedOn  *string `json:"last_performed_on"`
+}
+
+type movementList struct {
+	Total     int              `json:"total"`
+	Movements []listedMovement `json:"movements"`
+}
+
+// movementNamed finds one of the user's movements by its name.
+func movementNamed(t *testing.T, u *hewntest.User, name string) listedMovement {
+	t.Helper()
+	var list movementList
+	u.Decode(t, "list_movements", map[string]any{"query": name}, &list)
+	for _, m := range list.Movements {
+		if m.Name == name {
+			return m
+		}
+	}
+	t.Fatalf("no movement named %q in %+v", name, list)
+	return listedMovement{}
+}
+
+func performedOn(ps []pastPerformance) []string {
+	out := []string{}
+	for _, p := range ps {
+		out = append(out, p.PerformedOn+" "+p.Gym)
+	}
+	return out
+}
+
+func TestA28_ProgressionOfAMovementSpansProgramsAndLeavesOutDrops(t *testing.T) {
+	t.Parallel()
+	// Given a user who did the single-leg RDL in Week 1 Day 3 twice, and dropped it once
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	first := aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day3().On("2026-10-01").Build())
+	aaron.RecordWorkout(t, hewntest.Week1Day3().Dropped(1, "time").Gym("City Gym").On("2026-10-02").Build())
+	aaron.RecordWorkout(t, hewntest.Week1Day3().Done(1, hewntest.Reps(24, 8, 7).PerSide()).Gym("City Gym").On("2026-10-03").Build())
+	// And again in a different program
+	second := aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "Hinge").Slot("Single Leg Dumbbell RDL", "3 × 6").Markdown()})
+	aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Done(1, hewntest.Reps(26, 6).PerSide()).On("2026-10-04").Build())
+	rdl := movementNamed(t, aaron, "Single Leg Dumbbell RDL")
+
+	// When they ask for its progression, two at a time
+	var got progression
+	aaron.Decode(t, "get_progression", map[string]any{"movement_id": rdl.ID, "limit": 2}, &got)
+
+	// Then they get the newest two of its three performances, across both programs, the drop left out
+	if got.Scope != "movement" || deref(got.Family) != "single_leg_rdl" || got.Total != 3 || len(got.Movements) != 1 || got.Movements[0].ID != rdl.ID {
+		t.Errorf("progression = scope %s family %s total %d movements %+v", got.Scope, deref(got.Family), got.Total, got.Movements)
+	}
+	if diff := cmp.Diff([]string{"2026-10-04 Home", "2026-10-03 City Gym"}, performedOn(got.Performances)); diff != "" {
+		t.Errorf("performances (-want +got):\n%s", diff)
+	}
+	if p := got.Performances; *p[0].ProgramID != second.ProgramID || *p[1].ProgramID != first.ProgramID || p[1].Session.Ordinal != 3 {
+		t.Errorf("programs and sessions = %+v", p)
+	}
+	// And each performance per side, with its loads
+	if diff := cmp.Diff([]string{"left", "right", "left", "right"}, sides(got.Performances[1].Sets)); diff != "" {
+		t.Errorf("sides (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]float64{8, 8, 7, 7}, values(got.Performances[1].Sets)); diff != "" || *got.Performances[1].Sets[0].Load != 24 {
+		t.Errorf("values (-want +got):\n%s", diff)
+	}
+
+	// When they ask by a name instead, with the default limit
+	aaron.Decode(t, "get_progression", map[string]any{"name": "single leg dumbbell rdl"}, &got)
+	// Then they get all three
+	if diff := cmp.Diff([]string{"2026-10-04 Home", "2026-10-03 City Gym", "2026-10-01 Home"}, performedOn(got.Performances)); diff != "" || got.Total != 3 {
+		t.Errorf("by name (-want +got):\n%s", diff)
+	}
+	// And since a date, only what came on or after it
+	aaron.Decode(t, "get_progression", map[string]any{"movement_id": rdl.ID, "since": "2026-10-03"}, &got)
+	if got.Total != 2 || len(got.Performances) != 2 {
+		t.Errorf("since = total %d, %s", got.Total, performedOn(got.Performances))
+	}
+
+	// And the input is checked
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{}, "invalid_input: give exactly one of movement_id, name or family"},
+		{map[string]any{"movement_id": rdl.ID, "family": "single_leg_rdl"}, "invalid_input: give exactly one of movement_id, name or family"},
+		{map[string]any{"name": "Zercher Carry Of Doom"}, "not_found: name:"},
+		{map[string]any{"movement_id": first.ProgramID}, "invalid_input: movement_id: expected a movement id (mov_…), got prg_…"},
+		{map[string]any{"movement_id": rdl.ID, "limit": 101}, "invalid_input: limit:"},
+		{map[string]any{"movement_id": rdl.ID, "since": "3 Oct"}, "invalid_input: since:"},
+		{map[string]any{"family": "single leg rdl"}, "invalid_input: family:"},
+	} {
+		if r := aaron.Call(t, "get_progression", tc.args); !r.IsError || !strings.HasPrefix(r.Text, tc.want) {
+			t.Errorf("get_progression(%v) = %+v, want %s", tc.args, r, tc.want)
+		}
+	}
+}
+
+func TestA29_FamilyProgressionAggregatesLinkedMovementsOnly(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program has two flat presses from one library family and an unlinked bench variant
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "Press").
+		Slot("Flat BB Bench Press", "3 × 5").Slot("Flat DB Press", "3 × 8").Slot("Bench Press With Chains", "3 × 5").Markdown()})
+	aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).On("2026-10-01").
+		Done(1, hewntest.Sets(3, 5, 100)).Done(2, hewntest.Sets(3, 8, 30)).Done(3, hewntest.Sets(3, 5, 90)).Build())
+	// And a second workout where the barbell bench was swapped for a floor press, the same family
+	aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).On("2026-10-02").
+		Swapped(1, hewntest.Movement().Name("Barbell Floor Press"), "equipment_busy", hewntest.Sets(3, 6, 90)).
+		Done(2, hewntest.Sets(3, 8, 32)).Done(3, hewntest.Sets(3, 5, 92)).Build())
+
+	// When they ask for the family's progression
+	var got progression
+	aaron.Decode(t, "get_progression", map[string]any{"family": "chest_press_flat"}, &got)
+
+	// Then it covers the three linked movements and their four performances, newest first
+	var names []string
+	for _, m := range got.Movements {
+		names = append(names, m.Name)
+	}
+	slices.Sort(names)
+	if diff := cmp.Diff([]string{"Barbell Floor Press", "Flat BB Bench Press", "Flat DB Press"}, names); diff != "" {
+		t.Errorf("movements (-want +got):\n%s", diff)
+	}
+	if got.Scope != "family" || deref(got.Family) != "chest_press_flat" || got.Total != 4 || len(got.Performances) != 4 {
+		t.Fatalf("progression = %+v", got)
+	}
+	var performed []string
+	for _, p := range got.Performances {
+		performed = append(performed, p.PerformedOn+" "+p.Movement.Name+" "+p.Status)
+	}
+	if !slices.IsSortedFunc(performed, func(a, b string) int { return strings.Compare(b[:10], a[:10]) }) {
+		t.Errorf("not newest first: %v", performed)
+	}
+	if !slices.Contains(performed, "2026-10-02 Barbell Floor Press swapped") {
+		t.Errorf("the swapped-in floor press is missing: %v", performed)
+	}
+	// And the unlinked variant is in none of it
+	for _, p := range got.Performances {
+		if p.Movement.Name == "Bench Press With Chains" {
+			t.Errorf("unlinked movement included: %+v", p)
+		}
+	}
+}
+
+func TestA30_ListMovementsShowsAliasesLinksAndHistory(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program who did Week 1 Day 1 on the 1st
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day1().On("2026-10-01").Build())
+
+	// When they list their movements
+	var list movementList
+	aaron.Decode(t, "list_movements", nil, &list)
+
+	// Then all 105 are there, in name order, each with its link and history
+	if list.Total != 105 || len(list.Movements) != 105 {
+		t.Fatalf("total %d, %d movements", list.Total, len(list.Movements))
+	}
+	if !slices.IsSortedFunc(list.Movements, func(a, b listedMovement) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	}) {
+		t.Error("movements are not in name order")
+	}
+	pullUp := movementNamed(t, aaron, "Pull Up")
+	if pullUp.Library == nil || pullUp.Library.ID != "pull-up" || pullUp.PerformanceCount != 1 || deref(pullUp.LastPerformedOn) != "2026-10-01" ||
+		pullUp.Aliases == nil || len(pullUp.Aliases) != 0 || pullUp.RepUnit != "reps" || pullUp.Laterality != "bilateral" {
+		t.Errorf("Pull Up = %+v", pullUp)
+	}
+	if dl := movementNamed(t, aaron, "Deadlift"); dl.PerformanceCount != 0 || dl.LastPerformedOn != nil {
+		t.Errorf("Deadlift = %+v", dl)
+	}
+
+	// When they filter by a word
+	aaron.Decode(t, "list_movements", map[string]any{"query": "bench"}, &list)
+	// Then only matching movements come back, with their count
+	if list.Total == 0 || list.Total != len(list.Movements) {
+		t.Fatalf("query bench: total %d, %d movements", list.Total, len(list.Movements))
+	}
+	for _, m := range list.Movements {
+		if !strings.Contains(strings.ToLower(m.Name), "bench") {
+			t.Errorf("query bench returned %s", m.Name)
+		}
+	}
+
+	// When a later import names the pull-up differently and resolves it to the same movement
+	aaron.ImportProgram(t, map[string]any{
+		"markdown":    hewntest.Program().Week(1).Day(1, "").Slot("Pull-ups (bodyweight)", "3 × 5").Markdown(),
+		"resolutions": []any{map[string]any{"name": "Pull-ups (bodyweight)", "movement": map[string]any{"id": pullUp.ID}}},
+	})
+	// Then the new name is one of its aliases, and the query finds it by the alias
+	aaron.Decode(t, "list_movements", map[string]any{"query": "pull-ups"}, &list)
+	if len(list.Movements) != 1 || list.Movements[0].ID != pullUp.ID {
+		t.Fatalf("query by alias = %+v", list)
+	}
+	if diff := cmp.Diff([]string{"Pull-ups (bodyweight)"}, list.Movements[0].Aliases); diff != "" {
+		t.Errorf("aliases (-want +got):\n%s", diff)
+	}
+}
+
+type libraryResult struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	SourceName      string   `json:"source_name"`
+	MovementPattern string   `json:"movement_pattern"`
+	Family          string   `json:"family"`
+	Equipment       []string `json:"equipment"`
+	Laterality      string   `json:"laterality"`
+	RepUnit         string   `json:"rep_unit"`
+	ClientDemo      string   `json:"client_demo"`
+	CautionTags     []string `json:"caution_tags"`
+	UserMovements   []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"user_movements"`
+}
+
+type librarySearch struct {
+	LibraryVersion string          `json:"library_version"`
+	Total          int             `json:"total"`
+	Results        []libraryResult `json:"results"`
+}
+
+func TestA30_SearchLibraryFiltersAndReportsATotal(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	pullUp := movementNamed(t, aaron, "Pull Up")
+	search := func(args map[string]any) librarySearch {
+		t.Helper()
+		var s librarySearch
+		aaron.Decode(t, "search_library", args, &s)
+		if s.LibraryVersion != "1.0.0+2026-07-04" || len(s.Results) > s.Total {
+			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
+		}
+		return s
+	}
+
+	// When they search by name, they get every entry whose name has those words, 20 at a time
+	s := search(map[string]any{"query": "split squat"})
+	if s.Total < 30 || len(s.Results) != 20 {
+		t.Errorf("split squat: total %d, %d results", s.Total, len(s.Results))
+	}
+	for _, r := range s.Results {
+		if n := strings.ToLower(r.Name + " " + r.SourceName); !strings.Contains(n, "split") || !strings.Contains(n, "squat") {
+			t.Errorf("split squat found %s", r.Name)
+		}
+	}
+	// And the full record comes back
+	if r := s.Results[0]; r.ID == "" || r.Family == "" || r.MovementPattern == "" || r.ClientDemo == "" || r.CautionTags == nil || r.RepUnit == "" {
+		t.Errorf("record = %+v", r)
+	}
+	// When they filter by family, by equipment used, by pattern, or by what a gym has
+	if s := search(map[string]any{"family": "chest_press_flat", "limit": 50}); s.Total != 11 || len(s.Results) != 11 {
+		t.Errorf("family: total %d", s.Total)
+	} else {
+		for _, r := range s.Results {
+			if r.Family != "chest_press_flat" {
+				t.Errorf("family filter returned %s (%s)", r.Name, r.Family)
+			}
+		}
+	}
+	for _, r := range search(map[string]any{"uses_equipment": "kettlebell"}).Results {
+		if !slices.Contains(r.Equipment, "kettlebell") {
+			t.Errorf("uses kettlebell returned %s %v", r.Name, r.Equipment)
+		}
+	}
+	for _, r := range search(map[string]any{"movement_pattern": "vertical_pull", "limit": 50}).Results {
+		if r.MovementPattern != "vertical_pull" {
+			t.Errorf("pattern returned %s (%s)", r.Name, r.MovementPattern)
+		}
+	}
+	usable := search(map[string]any{"movement_pattern": "split_squat", "available_equipment": []string{"dumbbell"}, "limit": 50})
+	if usable.Total == 0 {
+		t.Error("split squats with only dumbbells found nothing")
+	}
+	for _, r := range usable.Results {
+		for _, e := range r.Equipment {
+			if e != "dumbbell" && e != "bodyweight" {
+				t.Errorf("available dumbbell returned %s %v", r.Name, r.Equipment)
+			}
+		}
+	}
+	// Then each entry names the user's movements linked to it: the fixture's, which carry the entries' own names
+	pull := search(map[string]any{"family": "pull_up"})
+	for _, r := range pull.Results {
+		if len(r.UserMovements) > 1 || len(r.UserMovements) == 1 && r.UserMovements[0].Name != r.Name {
+			t.Errorf("%s user movements = %+v", r.ID, r.UserMovements)
+		}
+		if r.ID == "pull-up" && (len(r.UserMovements) != 1 || r.UserMovements[0].ID != pullUp.ID) {
+			t.Errorf("pull-up user movements = %+v, want %s", r.UserMovements, pullUp.ID)
+		}
+	}
+	for _, r := range search(map[string]any{"family": "chest_press_flat", "limit": 50}).Results {
+		if r.ID == "the-purvis-press" && (r.UserMovements == nil || len(r.UserMovements) != 0) {
+			t.Errorf("an entry the user has no movement for: %+v", r.UserMovements)
+		}
+	}
+	// And unknown filters and limits are invalid
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"family": "chest"}, "invalid_input: family:"},
+		{map[string]any{"movement_pattern": "pushing"}, "invalid_input: movement_pattern:"},
+		{map[string]any{"limit": 51}, "invalid_input: limit:"},
+	} {
+		if r := aaron.Call(t, "search_library", tc.args); !r.IsError || !strings.HasPrefix(r.Text, tc.want) {
+			t.Errorf("search_library(%v) = %+v, want %s", tc.args, r, tc.want)
+		}
+	}
+}
+
+type linkCommitted struct {
+	Mode   string `json:"mode"`
+	Record struct {
+		movementBrief
+		Aliases []string `json:"aliases"`
+	} `json:"record"`
+	Effects  []string `json:"effects"`
+	Warnings []string `json:"warnings"`
+}
+
+func TestA31_LinkRelinkAndUnlink(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program made an unlinked timed hold, with no history yet
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "").
+		Slot("Zercher Hold", "2 × 30 s").Slot("Pull Up", "3 × 5").Markdown()})
+	hold := movementNamed(t, aaron, "Zercher Hold")
+	if hold.Library != nil || hold.Laterality != "bilateral" {
+		t.Fatalf("setup: %+v", hold)
+	}
+
+	// When they link it to the side plank
+	var linked linkCommitted
+	decode(t, aaron.LinkMovement(t, hold.ID, new("side-plank")), &linked)
+
+	// Then it adopts the entry's laterality and rep unit, because it has no history
+	if r := linked.Record; r.Library == nil || r.Library.ID != "side-plank" || r.Laterality != "unilateral" || r.RepUnit != "seconds" || r.Name != "Zercher Hold" {
+		t.Errorf("linked = %+v", r)
+	}
+	if !containsAll(strings.Join(linked.Effects, "\n"), "Links Zercher Hold to library side-plank", "unilateral") || len(linked.Warnings) != 0 {
+		t.Errorf("effects %q, warnings %q", linked.Effects, linked.Warnings)
+	}
+
+	// Given it now has history
+	aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Done(1, hewntest.Holds(2, 30).PerSide()).Done(2, hewntest.Sets(3, 5, 0)).Build())
+
+	// When they relink it to the pull-up, which the user's Pull Up already links to
+	decode(t, aaron.LinkMovement(t, hold.ID, new("pull-up")), &linked)
+
+	// Then the link moves but its laterality and rep unit stay, with warnings for both
+	if r := linked.Record; r.Library == nil || r.Library.ID != "pull-up" || r.Laterality != "unilateral" || r.RepUnit != "seconds" {
+		t.Errorf("relinked = %+v", r)
+	}
+	if w := strings.Join(linked.Warnings, "\n"); !containsAll(w, "history", "seconds", "unilateral", "Pull Up", "ambiguous") {
+		t.Errorf("warnings = %q", linked.Warnings)
+	}
+	if !containsAll(strings.Join(linked.Effects, "\n"), "Relinks Zercher Hold from library side-plank to pull-up") {
+		t.Errorf("effects = %q", linked.Effects)
+	}
+
+	// When they unlink it
+	decode(t, aaron.LinkMovement(t, hold.ID, nil), &linked)
+	// Then it is linked to nothing, and keeps what it counts
+	if r := linked.Record; r.Library != nil || r.RepUnit != "seconds" {
+		t.Errorf("unlinked = %+v", r)
+	}
+	if !containsAll(strings.Join(linked.Effects, "\n"), "Unlinks Zercher Hold from library pull-up") {
+		t.Errorf("effects = %q", linked.Effects)
+	}
+
+	// And the input is checked: an unknown entry, an id of another kind, another user's movement
+	bea := srv.User(t, "Bea")
+	for _, tc := range []struct {
+		u    *hewntest.User
+		args map[string]any
+		want string
+	}{
+		{aaron, map[string]any{"movement_id": hold.ID, "library_id": "no-such-entry"}, "invalid_input: library_id: there is no library entry"},
+		{aaron, map[string]any{"movement_id": "wo_01k6abcdefghjkmnpqrstvwxyz", "library_id": nil}, "invalid_input: movement_id:"},
+		{bea, map[string]any{"movement_id": hold.ID, "library_id": "side-plank"}, "not_found: movement_id:"},
+		{aaron, map[string]any{"movement_id": hold.ID}, `validating "arguments"`}, // the SDK's own check: library_id is required, null or not
+	} {
+		if r := tc.u.Call(t, "link_movement", tc.args); !r.IsError || !strings.HasPrefix(r.Text, tc.want) {
+			t.Errorf("link_movement(%v) as %s = %+v, want %s", tc.args, tc.u.Name, r, tc.want)
+		}
+	}
+}
+
+func TestA24_PreviewingALinkWritesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user with an unlinked movement
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "").Slot("Zercher Hold", "2 × 30 s").Markdown()})
+	hold := movementNamed(t, aaron, "Zercher Hold")
+	before := srv.RowCounts(t)
+
+	// When they preview linking it
+	var preview struct {
+		Mode   string `json:"mode"`
+		Record struct {
+			Library *struct {
+				ID string `json:"id"`
+			} `json:"library"`
+		} `json:"record"`
+		Effects []string `json:"effects"`
+	}
+	decode(t, aaron.Preview(t, "link_movement", map[string]any{"movement_id": hold.ID, "library_id": "side-plank"}), &preview)
+
+	// Then the preview shows the link, and nothing changed
+	if preview.Mode != "preview" || preview.Record.Library == nil || preview.Record.Library.ID != "side-plank" || len(preview.Effects) == 0 {
+		t.Errorf("preview = %+v", preview)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+	if m := movementNamed(t, aaron, "Zercher Hold"); m.Library != nil {
+		t.Errorf("after the preview the movement is linked: %+v", m)
+	}
+}

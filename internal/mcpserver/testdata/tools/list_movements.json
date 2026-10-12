@@ -1,0 +1,182 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Lists the user's movements, the identities their history attaches to, in name order: each with its other names (aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose name or an alias has its words. Not for the movement library, which search_library covers.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "query": {
+        "description": "words that a movement's name or one of its aliases must have",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "list_movements",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "movements": {
+        "description": "the matching movements, in name order",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "aliases": {
+              "description": "the movement's other names, which resolve to it like its name",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "id": {
+              "description": "the movement's id",
+              "type": "string"
+            },
+            "last_performed_on": {
+              "description": "the latest local date it was done; null when never",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "laterality": {
+              "description": "unilateral movements are recorded per side",
+              "enum": [
+                "bilateral",
+                "unilateral",
+                "alternating"
+              ],
+              "type": "string"
+            },
+            "library": {
+              "additionalProperties": false,
+              "description": "the library entry it links to; null when unlinked",
+              "properties": {
+                "caution_tags": {
+                  "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "demo_url": {
+                  "description": "demo video",
+                  "type": "string"
+                },
+                "equipment": {
+                  "description": "everything the movement needs",
+                  "items": {
+                    "enum": [
+                      "back_extension_bench",
+                      "band",
+                      "barbell",
+                      "bodyweight",
+                      "box",
+                      "cable",
+                      "dip_station",
+                      "dumbbell",
+                      "ez_bar",
+                      "ghd",
+                      "kettlebell",
+                      "machine",
+                      "preacher_bench",
+                      "pull_up_bar",
+                      "smith_machine",
+                      "trap_bar",
+                      "trx"
+                    ],
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "family": {
+                  "description": "substitution group: movements in one family fill the same slot",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "the library entry's id",
+                  "type": "string"
+                },
+                "load_progression": {
+                  "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "the library entry's name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "family",
+                "equipment",
+                "demo_url",
+                "load_progression",
+                "caution_tags"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "name": {
+              "description": "the movement's name",
+              "type": "string"
+            },
+            "performance_count": {
+              "description": "how many performances it has, across every program",
+              "type": "integer"
+            },
+            "rep_unit": {
+              "description": "what its sets count",
+              "enum": [
+                "reps",
+                "seconds"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "laterality",
+            "rep_unit",
+            "library",
+            "aliases",
+            "performance_count",
+            "last_performed_on"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "total": {
+        "description": "how many movements match",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "total",
+      "movements"
+    ],
+    "type": "object"
+  },
+  "title": "List movements"
+}

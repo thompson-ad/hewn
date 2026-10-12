@@ -61,9 +61,12 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
 		movement := []string{saved.Created[0]}
 		// Newest first, the drop left out, at most the limit.
-		past, err := tx.PastPerformances(a.ID, movement, 2)
+		past, total, err := tx.PastPerformances(a.ID, movement, "", 2)
 		if err != nil {
 			return err
+		}
+		if total != 3 {
+			t.Errorf("total = %d, want 3", total)
 		}
 		var got []string
 		for _, p := range past {
@@ -81,8 +84,14 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 		if diff := cmp.Diff(wantSets, first.Sets); diff != "" {
 			t.Errorf("sets (-want +got):\n%s", diff)
 		}
-		if all, _ := tx.PastPerformances(a.ID, movement, 10); len(all) != 3 {
+		if all, _, _ := tx.PastPerformances(a.ID, movement, "", 10); len(all) != 3 {
 			t.Errorf("all = %d performances, want 3", len(all))
+		}
+		if since, total, _ := tx.PastPerformances(a.ID, movement, "2026-10-02", 1); len(since) != 1 || total != 2 || since[0].PerformedOn != "2026-10-03" {
+			t.Errorf("since = %+v, total %d", since, total)
+		}
+		if none, total, err := tx.PastPerformances(a.ID, nil, "", 10); len(none) != 0 || total != 0 || err != nil {
+			t.Errorf("no movements = %+v, %d, %v", none, total, err)
 		}
 		bw, err := tx.LatestBodyweight(a.ID)
 		if err != nil || bw == nil || *bw != (training.BodyweightEntry{Value: 81, Unit: training.KG, MeasuredOn: "2026-10-02"}) {
@@ -90,7 +99,7 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 		}
 
 		// Nothing of A's is visible to B.
-		if past, _ := tx.PastPerformances(b.ID, movement, 10); len(past) != 0 {
+		if past, _, _ := tx.PastPerformances(b.ID, movement, "", 10); len(past) != 0 {
 			t.Errorf("B sees A's performances: %+v", past)
 		}
 		if bw, _ := tx.LatestBodyweight(b.ID); bw != nil {

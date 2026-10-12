@@ -1,0 +1,269 @@
+package training
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// words splits a name into its lowercase words: runs of letters and digits.
+func words(s string) []string {
+	return strings.FieldsFunc(Key(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// MatchesQuery reports whether every word of query begins a word of one of
+// names: "db split" matches "RFE DB Split Squat", and "chin" does not match
+// "Machine". An empty query matches anything.
+func MatchesQuery(query string, names ...string) bool {
+	q := words(query)
+	if len(q) == 0 {
+		return true
+	}
+	for _, name := range names {
+		w := words(name)
+		if len(w) > 0 && !slices.ContainsFunc(q, func(qw string) bool {
+			return !slices.ContainsFunc(w, func(nw string) bool { return strings.HasPrefix(nw, qw) })
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// Limit checks a list's limit input: 1–max, and def when n is 0 (absent).
+func Limit(field string, n, def, maxN int) (int, *Error) {
+	if n == 0 {
+		return def, nil
+	}
+	if n < 1 || n > maxN {
+		return 0, Invalid(field, fmt.Sprintf("must be from 1 to %d, not %d", maxN, n))
+	}
+	return n, nil
+}
+
+// ProgressionQuery is what get_progression asks for (design §7.4): one
+// movement by id or name, or a library family.
+type ProgressionQuery struct {
+	MovementID string
+	Name       string
+	Family     string
+	Limit      int    // 0 means the default
+	Since      string // a local date; "" means from the start
+}
+
+// Scope says whether a progression covers one movement or a family.
+type Scope string
+
+// The progression scopes.
+const (
+	ScopeMovement Scope = "movement"
+	ScopeFamily   Scope = "family"
+)
+
+// Scopes lists every Scope, in the order schemas show them.
+var Scopes = []Scope{ScopeMovement, ScopeFamily}
+
+// Progression is a checked progression query: the movements whose
+// performances it covers.
+type Progression struct {
+	Scope     Scope
+	Family    *string    // the family asked for, or the movement's; nil for an unlinked movement
+	Movements []Movement // in the user's order
+	Limit     int
+	Since     string
+}
+
+// Bounds on a progression's length.
+const (
+	DefaultProgression = 10
+	MaxProgression     = 100
+)
+
+// PlanProgression checks a progression query and finds the movements it
+// covers (UX §5.5): a movement by id, or by any of its names; or a family,
+// which is every live movement linked to a library entry in it. Unlinked
+// movements belong to no family.
+func PlanProgression(q ProgressionQuery, ms Movements, lib *Library) (Progression, *Error) {
+	given := 0
+	for _, s := range []string{q.MovementID, q.Name, q.Family} {
+		if s != "" {
+			given++
+		}
+	}
+	if given != 1 {
+		return Progression{}, Invalid("", "give exactly one of movement_id, name or family")
+	}
+	limit, err := Limit("limit", q.Limit, DefaultProgression, MaxProgression)
+	if err != nil {
+		return Progression{}, err
+	}
+	if q.Since != "" {
+		if d, perr := time.Parse(time.DateOnly, q.Since); perr != nil || d.Format(time.DateOnly) != q.Since {
+			return Progression{}, Invalid("since", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(q.Since)))
+		}
+	}
+	p := Progression{Scope: ScopeMovement, Limit: limit, Since: q.Since}
+	switch {
+	case q.MovementID != "":
+		if err := CheckID(KindMovement, q.MovementID); err != nil {
+			return Progression{}, err.At("movement_id")
+		}
+		m, ok := ms.byID(q.MovementID)
+		if !ok {
+			return Progression{}, NotFound("movement_id", "you have no movement with that id").
+				WithHint("list_movements shows your movements and their ids")
+		}
+		p.Movements = []Movement{m}
+	case q.Name != "":
+		m, ok := ms.byID(ms.Aliases[Key(q.Name)])
+		if !ok {
+			return Progression{}, NotFound("name", fmt.Sprintf("%s is not a name of any of your movements", quoteShort(strings.TrimSpace(q.Name)))).
+				WithHint("list_movements shows your movements and their aliases")
+		}
+		p.Movements = []Movement{m}
+	default:
+		if !slices.Contains(lib.Families(), q.Family) {
+			return Progression{}, Invalid("family", fmt.Sprintf("%s is not a library family", quoteShort(q.Family))).
+				WithHint("search_library shows each entry's family")
+		}
+		p.Scope, p.Family, p.Movements = ScopeFamily, new(q.Family), []Movement{}
+		for _, m := range ms.List {
+			if e, ok := lib.ByID(m.LibraryID); ok && m.LibraryID != "" && e.Family == q.Family {
+				p.Movements = append(p.Movements, m)
+			}
+		}
+		return p, nil
+	}
+	if e, ok := lib.ByID(p.Movements[0].LibraryID); ok && p.Movements[0].LibraryID != "" {
+		p.Family = new(e.Family)
+	}
+	return p, nil
+}
+
+// MovementSummary is one of the user's movements with every alias it has
+// and how much it has been done.
+type MovementSummary struct {
+	Movement
+	Aliases          []string // every name that resolves to it, its own included, as written
+	PerformanceCount int
+	LastPerformedOn  string // "" when never
+}
+
+// ListMovements filters the user's movements by query, which matches a
+// name or an alias (MatchesQuery), and sorts them by name. A movement's own
+// name is not listed among its aliases.
+func ListMovements(rows []MovementSummary, query string) []MovementSummary {
+	out := []MovementSummary{}
+	for _, r := range rows {
+		if !MatchesQuery(query, append([]string{r.Name}, r.Aliases...)...) {
+			continue
+		}
+		r.Aliases = otherNames(r.Name, r.Aliases)
+		out = append(out, r)
+	}
+	slices.SortStableFunc(out, func(a, b MovementSummary) int { return cmp.Compare(Key(a.Name), Key(b.Name)) })
+	return out
+}
+
+// otherNames is aliases without the ones that are name itself.
+func otherNames(name string, aliases []string) []string {
+	out := []string{}
+	for _, a := range aliases {
+		if Key(a) != Key(name) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// LinkedMovement is what link_movement stores and echoes: the movement as
+// reads return it, with its other names.
+type LinkedMovement struct {
+	MovementBrief
+	Aliases []string `json:"aliases" jsonschema:"the movement's other names, which resolve to it like its name"`
+}
+
+// Linked is the movement as link_movement echoes it.
+func (s MovementSummary) Linked(lib *Library) LinkedMovement {
+	return LinkedMovement{MovementBrief: s.Brief(lib), Aliases: otherNames(s.Name, s.Aliases)}
+}
+
+// LinkPlan is a planned link_movement.
+type LinkPlan struct {
+	Movement Movement // after the change
+	Record   LinkedMovement
+	Effects  []string
+	Warnings []string
+}
+
+// PlanLink decides a link_movement (design §5.6): libraryID nil unlinks. A
+// movement with no performances takes the entry's rep unit and laterality,
+// which is how an import-created unlinked movement is corrected; one with
+// history keeps its own and is warned about any difference. Sharing an
+// entry with another of the user's movements is allowed, with a warning.
+// rows are all the user's movements. Error fields are the tool's input names.
+func PlanLink(movementID string, libraryID *string, rows []MovementSummary, lib *Library) (LinkPlan, *Error) {
+	if err := CheckID(KindMovement, movementID); err != nil {
+		return LinkPlan{}, err.At("movement_id")
+	}
+	i := slices.IndexFunc(rows, func(r MovementSummary) bool { return r.ID == movementID })
+	if i < 0 {
+		return LinkPlan{}, NotFound("movement_id", "you have no movement with that id").
+			WithHint("list_movements shows your movements and their ids")
+	}
+	row := rows[i]
+	before, m := row.Movement, row.Movement
+	var p LinkPlan
+	if libraryID == nil {
+		m.LibraryID = ""
+		if before.LibraryID == "" {
+			p.Effects = []string{"Leaves " + m.Name + " unlinked"}
+		} else {
+			p.Effects = []string{fmt.Sprintf("Unlinks %s from library %s", m.Name, before.LibraryID)}
+		}
+	} else {
+		if *libraryID == "" {
+			return LinkPlan{}, Invalid("library_id", "give a library entry id, or null to unlink")
+		}
+		entry, ok := lib.ByID(*libraryID)
+		if !ok {
+			return LinkPlan{}, Invalid("library_id", fmt.Sprintf("there is no library entry %q", *libraryID)).
+				WithHint("search_library finds entries and their ids")
+		}
+		m.LibraryID = entry.ID
+		switch before.LibraryID {
+		case "":
+			p.Effects = []string{fmt.Sprintf("Links %s to library %s", m.Name, entry.ID)}
+		case entry.ID:
+			p.Effects = []string{fmt.Sprintf("Keeps %s linked to library %s", m.Name, entry.ID)}
+		default:
+			p.Effects = []string{fmt.Sprintf("Relinks %s from library %s to %s", m.Name, before.LibraryID, entry.ID)}
+		}
+		switch {
+		case row.PerformanceCount == 0:
+			m.RepUnit, m.Laterality = entry.RepUnit, entry.Laterality
+			if m.Laterality != before.Laterality {
+				p.Effects = append(p.Effects, fmt.Sprintf("Takes laterality %s from %s (was %s)", m.Laterality, entry.ID, before.Laterality))
+			}
+			if m.RepUnit != before.RepUnit {
+				p.Effects = append(p.Effects, fmt.Sprintf("Takes rep unit %s from %s (was %s)", m.RepUnit, entry.ID, before.RepUnit))
+			}
+		case m.RepUnit != entry.RepUnit || m.Laterality != entry.Laterality:
+			p.Warnings = append(p.Warnings, fmt.Sprintf("%s has history, so it stays %s and counting %s; %s is %s and counts %s",
+				m.Name, m.Laterality, m.RepUnit, entry.ID, entry.Laterality, entry.RepUnit))
+		}
+		for _, other := range rows {
+			if other.ID != m.ID && other.LibraryID == entry.ID {
+				p.Warnings = append(p.Warnings, fmt.Sprintf("%s (%s) also links to %s: two movements now share the entry, so names matching it will be ambiguous",
+					other.Name, other.ID, entry.ID))
+			}
+		}
+	}
+	p.Movement = m
+	row.Movement = m
+	p.Record = row.Linked(lib)
+	return p, nil
+}

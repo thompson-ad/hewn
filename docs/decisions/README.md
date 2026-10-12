@@ -46,3 +46,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0023](0023-corrections-as-built.md) | Corrections as built: an update stays in its workout's program; a delete previews what goes |
 | [0024](0024-profile-update-as-built.md) | Profile update as built: replace is exact, append trims, and the body has a ceiling |
 | [0025](0025-session-read-as-built.md) | Session read as built: what a status means, what counts as history, and in what order |
+| [0026](0026-history-and-movements-as-built.md) | History and movements as built: how names match, what a family is, and what a link adopts |
