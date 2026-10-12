@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -428,6 +429,45 @@ func TestA23_AnInlineCreateExistsOnlyAfterTheCommit(t *testing.T) {
 	}
 }
 
+func TestA23_ALibraryNameThatWouldCreateATakenNameIsAConflict(t *testing.T) {
+	t.Parallel()
+	// Given a user whose Machine Lat Pulldown came from their program and was then unlinked,
+	// and who has recorded the session once
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "").
+		Slot("Machine Lat Pulldown", "3 × 8–10").Slot("Pull Up", "3 × 5").Markdown()})
+	pulldown := movementNamed(t, aaron, "Machine Lat Pulldown")
+	aaron.LinkMovement(t, pulldown.ID, nil)
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 8, 50)).Done(2, hewntest.Sets(3, 5, 0)).Build())
+	before := srv.RowCounts(t)
+
+	// When a recap swaps the pull-up for the library entry's source name, which would create
+	// a movement named Machine Lat Pulldown
+	args := hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 8, 50)).
+		Swapped(2, hewntest.Movement().Name("Nautilus Nitro Lat Pulldown"), "equipment_busy", hewntest.Sets(3, 8, 50)).Build()
+	update := maps.Clone(args)
+	update["workout_id"] = rec.ID
+
+	// Then the preview and the commit, of a record and of an update, are a conflict that names
+	// the movement that already has the name, and nothing is stored
+	want := `conflict: performances[1].movement: "Nautilus Nitro Lat Pulldown" would create a movement named Machine Lat Pulldown, ` +
+		`which already names your movement Machine Lat Pulldown (` + pulldown.ID + `) Next: pass {id: "` + pulldown.ID + `"}`
+	for name, res := range map[string]hewntest.Result{
+		"preview record": aaron.Preview(t, "record_workout", args),
+		"record":         aaron.Call(t, "record_workout", args),
+		"preview update": aaron.Preview(t, "update_workout", update),
+		"update":         aaron.Call(t, "update_workout", update),
+	} {
+		if !res.IsError || !strings.HasPrefix(res.Text, want) {
+			t.Errorf("%s = %+v, want %s", name, res, want)
+		}
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused recaps changed row counts (-before +after):\n%s", diff)
+	}
+}
+
 func TestA24_PreviewingAWorkoutWritesNothing(t *testing.T) {
 	t.Parallel()
 	// Given a user at the start of the reference program
@@ -721,6 +761,47 @@ func TestA26_UpdateReplacesTheWorkoutByID(t *testing.T) {
 	args["workout_id"] = "mov_" + strings.Repeat("0", 26)
 	if res := aaron.Call(t, "update_workout", args); !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: workout_id: expected a workout id (wo_…), got mov_…") {
 		t.Errorf("update with a movement id = %+v", res)
+	}
+}
+
+func TestA26_ANextDayCorrectionKeepsTheDateAndSaysWhatItRemoves(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 one evening, without a date, with their bodyweight
+	clk := &clock{t: time.Date(2026, 10, 10, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 8)).Bodyweight(82.5).Build())
+
+	// When, the next morning, they correct the bench without a date and without the bodyweight
+	clk.advance(15 * time.Hour)
+	updated := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 7)).Build()))
+
+	// Then the workout keeps the date it was done, and the effects say the bodyweight goes
+	if updated.Record.PerformedOn != "2026-10-10" {
+		t.Errorf("performed_on = %s, want 2026-10-10", updated.Record.PerformedOn)
+	}
+	want := []string{
+		"Updates workout " + rec.ID + ": Week 1 Day 1 on 2026-10-10 at Home",
+		"Removes the bodyweight recorded with it (82.5 kg)",
+	}
+	if diff := cmp.Diff(want, updated.Effects); diff != "" || len(updated.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, updated.Warnings)
+	}
+	if updated.Record.Bodyweight != nil || srv.RowCounts(t)["bodyweight_entries"] != 0 {
+		t.Errorf("bodyweight = %+v, entries %d", updated.Record.Bodyweight, srv.RowCounts(t)["bodyweight_entries"])
+	}
+
+	// When they move it to another date
+	moved := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 7)).On("2026-10-09").Build()))
+
+	// Then the effects say the date changes
+	want = []string{
+		"Updates workout " + rec.ID + ": Week 1 Day 1 on 2026-10-09 at Home",
+		"Changes the date from 2026-10-10 to 2026-10-09",
+	}
+	if diff := cmp.Diff(want, moved.Effects); diff != "" || moved.Record.PerformedOn != "2026-10-09" {
+		t.Errorf("effects (-want +got):\n%s\nperformed_on %s", diff, moved.Record.PerformedOn)
 	}
 }
 

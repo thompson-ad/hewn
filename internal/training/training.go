@@ -224,7 +224,7 @@ type Bodyweight struct {
 // WorkoutIn is a recap: what the user did against one session (design §7.3).
 type WorkoutIn struct {
 	Session      SessionRef      `json:"session" jsonschema:"the session of the active program this workout answers, by ordinal or by week and day"`
-	PerformedOn  string          `json:"performed_on,omitzero" jsonschema:"the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone; never in the future"`
+	PerformedOn  string          `json:"performed_on,omitzero" jsonschema:"the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future"`
 	Gym          string          `json:"gym" jsonschema:"where it was done, as the user names the gym"`
 	Notes        string          `json:"notes,omitzero" jsonschema:"anything about the workout as a whole"`
 	Bodyweight   *BodyweightIn   `json:"bodyweight,omitzero" jsonschema:"the user's bodyweight, if they mentioned it"`

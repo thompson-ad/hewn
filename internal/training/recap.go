@@ -34,11 +34,13 @@ type Slot struct {
 }
 
 // WorkoutRef is a stored workout as a recap needs to know it: the session it
-// answers and the date it was done.
+// answers, the date it was done and, for the workout an update replaces, the
+// bodyweight recorded with it.
 type WorkoutRef struct {
 	ID          string
 	Ordinal     int
 	PerformedOn string
+	Bodyweight  *Bodyweight // set only on Recap.Replacing; nil when none
 }
 
 // ProgramSnapshot is a program as a recap needs it: its sessions with their
@@ -150,10 +152,14 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	label := SessionLabel(s.SessionOut)
 	slots := r.Program.Slots[s.Ordinal]
 
-	// 2. Date.
+	// 2. Date. A correction keeps the workout's date unless it gives one (decision 0029).
 	today := Today(now, r.Profile.Timezone)
 	performedOn := in.PerformedOn
-	if performedOn == "" {
+	switch {
+	case performedOn != "":
+	case r.Replacing != nil:
+		performedOn = r.Replacing.PerformedOn
+	default:
 		performedOn = today
 	}
 	if d, perr := time.Parse(time.DateOnly, performedOn); perr != nil || d.Format(time.DateOnly) != performedOn {
@@ -254,6 +260,9 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		record = fmt.Sprintf("Updates workout %s: %s on %s at %s", r.Replacing.ID, label, performedOn, gym)
 	}
 	plan.Effects = append(plan.Effects, record)
+	if r.Replacing != nil && r.Replacing.PerformedOn != performedOn {
+		plan.Effects = append(plan.Effects, fmt.Sprintf("Changes the date from %s to %s", r.Replacing.PerformedOn, performedOn))
+	}
 	after := slices.Clone(r.Program.Sessions)
 	for i := range after {
 		if after[i].Ordinal == s.Ordinal {
@@ -289,6 +298,9 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 	if bw != nil {
 		plan.Effects = append(plan.Effects, fmt.Sprintf("Records bodyweight %s %s", number(bw.Value), bw.Unit))
+	} else if r.Replacing != nil && r.Replacing.Bodyweight != nil {
+		old := r.Replacing.Bodyweight
+		plan.Effects = append(plan.Effects, fmt.Sprintf("Removes the bodyweight recorded with it (%s %s)", number(old.Value), old.Unit))
 	}
 	plan.Position = ComputePosition(after, r.Program.ResumeOrdinal)
 	if r.Program.Active {
@@ -515,6 +527,12 @@ func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Erro
 			p.planned = map[string]int{}
 		}
 		k := Key(res.Movement.Name)
+		if owner, taken := p.ms.Aliases[k]; taken { // a {name} planned under its library entry's name ({create} checks its own)
+			m, _ := p.ms.byID(owner)
+			return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("%q would create a movement named %s, which already names your movement %s (%s)",
+				ref.Name, res.Movement.Name, m.Name, owner)).
+				WithHint(fmt.Sprintf("pass {id: %q}, or {create: {name: …, library_id: %q}} with another name", owner, res.Movement.LibraryID))
+		}
 		if i, ok := p.planned[k]; ok {
 			if p.create[i] != res.Movement {
 				return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("another performance creates a different movement named %s", res.Movement.Name)).

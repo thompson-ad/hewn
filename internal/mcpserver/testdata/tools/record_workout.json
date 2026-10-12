@@ -199,7 +199,7 @@
         ]
       },
       "performed_on": {
-        "description": "the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone; never in the future",
+        "description": "the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future",
         "type": "string"
       },
       "session": {

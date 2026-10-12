@@ -1,0 +1,11 @@
+# 0029 — A correction keeps its workout's date, says what it changes, and a recap's library name cannot take a used name
+
+- **Status:** accepted
+- **Date:** 2026-10-12
+- **Context:** Review round 2 found two gaps. First, `update_workout` took `record_workout`'s input whole, so an omitted `performed_on` defaulted to today: the canonical next-morning correction (UX §5.4) silently re-dated the workout, and an omitted bodyweight silently removed the stored entry. Second, a recap's `{name}` that matched a library entry no movement links to planned a movement under the entry's name without checking that name against the user's aliases (the import did, design §5.1); when one of the user's movements already had that name (unlinked, or relinked away), the preview succeeded and the commit failed as `internal`.
+- **Decision:**
+  - In `update_workout`, an omitted `performed_on` defaults to the stored workout's date; `record_workout` still defaults to today. The schema's field description says so.
+  - An update's effects add `Changes the date from <old> to <new>` after the `Updates workout …` line when the date differs, and `Removes the bodyweight recorded with it (<value> <unit>)` when the recap has no bodyweight but the stored workout had one. Omitting the bodyweight still removes it, as the design's "replaces … the linked bodyweight entry" says; it is now visible.
+  - In a recap (record and update), a `library_new` `{name}` whose planned name's key is already an alias of one of the user's movements is `conflict` on `performances[i].movement`, naming that movement, with the hint `pass {id: "<it>"}, or {create: {name: …, library_id: "<entry>"}} with another name`. This mirrors the import's check and `{create}`'s.
+- **Consequences:** A correction never moves a workout in history unless the agent sends a new date, and the user sees it when it does. A preview that succeeds can no longer meet a uniqueness failure on commit from a planned name. `WorkoutRef` carries the replaced workout's bodyweight. Correcting a workout recorded in a timezone ahead of the profile's current one can make its stored date "in the future" for the new zone; the error names `performed_on` and the agent can pass the date.
+- **Links:** UX §5.4; design §5.1, §5.5, §6, §7.2, §7.4; decisions 0022, 0023.

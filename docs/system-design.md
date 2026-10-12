@@ -431,7 +431,7 @@ Aliases are unique per user by key. A movement's own name is inserted as an alia
 - `{id}`: must be U's live movement, else `not_found`. An id of another kind is `invalid_input`.
 - `{name}`: alias key match → that movement (status `alias`). Otherwise a library entry L whose `Key(name)` or `Key(source_name)` equals the key; then count U's live movements with `library_id = L.id`:
   - exactly one → it (status `library_existing`)
-  - none → **plan** a movement named `L.name`, linked to L, with L's `rep_unit` and `laterality` (status `library_new`)
+  - none → **plan** a movement named `L.name`, linked to L, with L's `rep_unit` and `laterality` (status `library_new`); if `L.name`'s key is already an alias of another of U's movements (one unlinked from L or relinked away), `conflict` with the hint *pass {id: …}*, in an import and a recap alike
   - more than one → status `ambiguous`; the error lists those movements as candidates with the hint *pass {id: …}*.
   - No alias and no library entry → status `unresolved`. What happens next depends on the caller (§5.3, §5.5).
 - `{create: {name?, library_id?, rep_unit?, laterality?}}`: with `library_id`, the name defaults to the library name and `rep_unit`/`laterality` come from the entry (explicit values that contradict it are `invalid_input`); if U already has exactly one live movement linked to that entry, resolve to it instead of creating; if several, `ambiguous`. Without `library_id`, `name` is required and so are `rep_unit` and `laterality` unless the caller can infer them (§5.3). A name whose key is already an alias of another movement is `conflict`.
@@ -509,7 +509,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 1. **Session**: `session` is required in step 1 and must be in the active program; otherwise `no_active_program` or `not_found`.
-2. **Date**: `performed_on` defaults to today in the profile's timezone; must be on or before today.
+2. **Date**: `performed_on` defaults to today in the profile's timezone (in `update_workout`, to the workout's stored date: decision 0029); must be on or before today.
 3. **Gym**: required, non-empty after trimming.
 4. **Performances**, in input order (`position` = index + 1):
 
@@ -529,7 +529,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 8. **Warnings** (non-blocking): the session is already completed (this is a repeat); a workout for the same session on the same date exists (possible duplicate); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
 9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2`; `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`.
 
-`update_workout` takes the same input plus `workout_id`. In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`.
+`update_workout` takes the same input plus `workout_id`. In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029).
 
 `delete_workout` cascades to performances, sets and the linked bodyweight entry. If nothing else completes that session, the effects include `Week 3 Day 2 becomes incomplete again`.
 
@@ -1038,10 +1038,10 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A20 | §5.3 | Recap bodyweight creates an entry, appears in the session read, and is deleted with the workout. |
 | A21 | §5.3, §7 | `performed_on` defaults to today in the profile timezone (`now` = 23:30 UTC, Pacific/Auckland gives the next day). Backdating works; a future date is invalid. |
 | A22 | §5.3, §6 | Dropped slots still complete the session. A repeat is allowed, with a warning. |
-| A23 | §5.3 | An inline `{create}` movement exists only after the commit; the preview describes it and creates nothing. |
+| A23 | §5.3 | An inline `{create}` movement exists only after the commit; the preview describes it and creates nothing. A `{name}` that would create a movement under a name the user already has is `conflict` in the preview and the commit. |
 | A24 | §2.4 | `preview_write` writes nothing for every write tool. Row counts (excluding `_litestream_*`) are unchanged. |
 | A25 | §2.4 | The commit echoes the stored record with ids, and `get_workout` returns it identically. |
-| A26 | §5.4 | `update_workout` replaces the record by id; `created_at` is kept and `updated_at` changes. |
+| A26 | §5.4 | `update_workout` replaces the record by id; `created_at` is kept and `updated_at` changes. A next-day correction without a date keeps the workout's date; the effects say when the date changes or the bodyweight goes. |
 | A27 | §7 | A duplicate preview warns. `delete_workout` removes the duplicate, completion is recomputed, and the effects say so. |
 | A28 | §5.5 | `get_progression` by movement or name respects the limit, includes sides, date and gym, spans programs and excludes drops. |
 | A29 | §5.5, §7 | `get_progression(family)` aggregates two movements linked to the same family and excludes unlinked movements. |

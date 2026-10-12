@@ -487,6 +487,23 @@ func TestPlanWorkoutHeader(t *testing.T) {
 	}
 }
 
+// A {name} that matches a library entry no movement links to plans a new
+// movement under the entry's name; when that name is already one of the
+// user's, the commit could not store it, so the plan is a conflict (§5.1).
+func TestPlanWorkoutLibraryNameAlreadyTaken(t *testing.T) {
+	t.Parallel()
+	pulldown := Movement{ID: NewID(KindMovement), Name: "Machine Lat Pulldown", RepUnit: Reps, Laterality: Bilateral} // unlinked
+	r := recap(plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Nautilus Nitro Lat Pulldown"}, Reason: Other, Sets: tenReps}))
+	r.Movements.List = append(r.Movements.List, pulldown)
+	r.Movements.Aliases[Key(pulldown.Name)] = pulldown.ID
+	want := `conflict: performances[4].movement: "Nautilus Nitro Lat Pulldown" would create a movement named Machine Lat Pulldown, ` +
+		`which already names your movement Machine Lat Pulldown (` + pulldown.ID + `) Next: pass {id: "` + pulldown.ID + `"}, ` +
+		`or {create: {name: …, library_id: "machine-lat-pulldown"}} with another name`
+	if got := planWorkoutErr(t, r); got != want {
+		t.Errorf("error\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestPlanWorkoutDates(t *testing.T) {
 	t.Parallel()
 	auckland := recap(day1())
@@ -696,6 +713,20 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 	moved.Program.Workouts = []WorkoutRef{stored}
 	moved.Replacing = &stored
 
+	// A correction the day after, with no date, keeps the stored date; one
+	// with a date says it changes it; one without the bodyweight says it goes.
+	yesterday := WorkoutRef{ID: "wo_stored", Ordinal: 1, PerformedOn: "2026-10-11", Bodyweight: &Bodyweight{Value: 82.5, Unit: KG}}
+	nextDay := recap(day1())
+	nextDay.Program.Sessions[0].Workouts = 1
+	nextDay.Program.Workouts = []WorkoutRef{yesterday}
+	nextDay.Replacing = &yesterday
+	redated := recap(day1())
+	redated.In.PerformedOn = "2026-10-09"
+	redated.In.Bodyweight = &BodyweightIn{Value: 82}
+	redated.Program.Sessions[0].Workouts = 1
+	redated.Program.Workouts = []WorkoutRef{yesterday}
+	redated.Replacing = &yesterday
+
 	tests := []struct {
 		name         string
 		r            Recap
@@ -704,6 +735,15 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 		wantNext     int
 	}{
 		{"the same session", same, []string{"Updates workout wo_stored: Week 1 Day 1 on 2026-10-12 at Home"}, nil, 2},
+		{"the next day, without a date or the bodyweight", nextDay, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-11 at Home",
+			"Removes the bodyweight recorded with it (82.5 kg)",
+		}, nil, 2},
+		{"to another date, with a new bodyweight", redated, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-09 at Home",
+			"Changes the date from 2026-10-11 to 2026-10-09",
+			"Records bodyweight 82 kg",
+		}, nil, 2},
 		{"moved to another session", moved, []string{
 			"Updates workout wo_stored: Week 1 Day 2 on 2026-10-12 at Home",
 			"Moves it from Week 1 Day 1 to Week 1 Day 2",
