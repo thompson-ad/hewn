@@ -31,7 +31,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 | D1-config: issuer + R2 account id committed | done d7569a0 (CI green) |
 | D1-provision: `make provision`, security score in runbook | done bb88891 (Caddy 2.11.7, Litestream 0.5.17 deb checksum ok; systemd-analyze security 3.3 OK) |
 | D1-deploy: `/up` by sha, metadata, 401, Litestream replicating, restore-check | done bb88891 (/up ok bb88891; both metadata exact; 401 + resource_metadata; Litestream snapshot to R2; restore-check integrity ok, counts match) |
-| D1-signin: owner connected Claude, account enabled, `get_profile` answered | deployed, sign-in pending |
+| D1-signin: owner connected Claude, account enabled, `get_profile` answered | done 2026-10-12 19:08Z (Claude custom connector via CIMD; unknown subject logged once, enabled with make user-add as usr_06gk31246hsmh55b3h7d80880g; get_profile answered in the owner's Claude chat; restore-check users 1/1) |
 
 ## A — programs (one agent)
 
