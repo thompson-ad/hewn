@@ -1,0 +1,78 @@
+# Progress — the slice ledger
+
+The resume point for any session. Tick a slice in the same commit that finishes it, with that commit's short sha. A session that starts cold reads this file, skips everything ticked, and continues at the first unticked line. Phases, slices and rows are defined in `docs/build-plan.md` §5; rows are `docs/system-design.md` §11.2.
+
+Status values: `todo` · `done <sha>` · `done <sha> (note)`.
+
+## Preflight (orchestrator)
+
+| Item | Status |
+|---|---|
+| P-laptop: toolchain, pins, ssh-agent key, inputs present | todo |
+| P-repo: `thompson-ad/hewn` created, first commit pushed | todo |
+| P-inventory: `docs/droplet-inventory.md` committed | todo |
+| P-backup: legacy dump + configs in `~/code/hewn-legacy/archive/` | todo |
+| P-wipe: `scripts/wipe-legacy.sh` run and committed | todo |
+| P-baseline: updates, ufw, time sync, reboot if required | todo |
+
+## K — skeleton (one agent)
+
+| Slice | What | Rows | Status |
+|---|---|---|---|
+| K1 | scaffold: go.mod, Makefile, lint, cmd/hewn run()+config+version | — | todo |
+| K2 | storage: types/errors/ids, sqlite Open/Read/Write, migrator, 0001 whole schema, CHECKSUMS guard, sqlitetest, CLI migrate/user | — | todo |
+| K3 | edge: authn, mcpserver skeleton, get_profile, mcpservertest, hewntest Start/User, arch guard, edge scenarios | A38 A39 A40a A41 A42 | todo |
+| K4 | ops: deploy/, scripts/, CI, README, runbook; landing page at / | — | todo |
+
+## D1 — skeleton live (orchestrator)
+
+| Item | Status |
+|---|---|
+| D1-config: issuer + R2 account id committed | todo |
+| D1-provision: `make provision`, security score in runbook | todo |
+| D1-deploy: `/up` by sha, metadata, 401, Litestream replicating, restore-check | todo |
+| D1-signin: owner connected Claude, account enabled, `get_profile` answered | todo |
+
+## A — programs (one agent)
+
+| Slice | What | Rows | Status |
+|---|---|---|---|
+| A1 | parser: programdoc, golden, fuzz | — | todo |
+| A2 | domain core: library, Key, MovementRef resolution, position, SessionRef, vocabulary | — | todo |
+| A3 | import + preview: addWriteTool, preview_write, import_program, get_program, fixtures | A01 A02 A03 A04a A05 A07 A08 A09 A14a A24 A44 | todo |
+| A4 | skip_session | A32a | todo |
+
+## W — workouts (one agent)
+
+| Slice | What | Rows | Status |
+|---|---|---|---|
+| W1 | recap rules: training/recap.go, the deepest tables | — | todo |
+| W2 | record_workout, get_workout, list_recent_workouts, Workout builders, RecordWorkout fixture | A15–A25 A33 A35 A36 A43 A14b A32b | todo |
+| W3 | update_workout, delete_workout | A26 A27 | todo |
+| W4 | update_profile | A34 | todo |
+
+## T — today and desk (one agent)
+
+| Slice | What | Rows | Status |
+|---|---|---|---|
+| T1 | get_next_session, last performances | A06 A10 A11 A12 A13 A20 A40b | todo |
+| T2 | get_progression, list_movements, search_library, link_movement | A28 A29 A30 A31 A04b | todo |
+| T3 | sweep (A24 all writes, A37 all tools, A40 WRITE sentence, A41 all snapshots, A12 all reads), journey test, contract-compat guard + `make baseline`, smoke = 16 | sweep | todo |
+| T4 | docs: qa-script, runbook, README, CLAUDE.md final, decisions reconciled | — | todo |
+
+## R / F — review and fix
+
+| Item | Status |
+|---|---|
+| R1 findings | todo |
+| F1 fixes | todo |
+| R2 / F2 (only if needed) | todo |
+
+## D2 — final (orchestrator)
+
+| Item | Status |
+|---|---|
+| D2-deploy: final sha live, restore-check | todo |
+| D2-qa: qa-script run with the owner, incl. redeploy mid-conversation | todo |
+| D2-tag: `make baseline`, `v0.1.0` tagged and pushed | todo |
+| D2-report: final report delivered; §8.4 checklist handed over | todo |

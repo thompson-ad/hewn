@@ -1,0 +1,38 @@
+# Decision records
+
+One file per decision that shaped the code. Frozen once written: a reversed decision gets a new record that supersedes the old one, never an edit. The *why* is the part that cannot be recovered later, so it is the part that matters most.
+
+Add a record whenever a decision changes a shape: a type, a table, a tool contract, a rule the design was silent on, or a departure from the design because reality disagreed. Report-only decisions (naming, test layout) do not need one.
+
+## Template
+
+```markdown
+# NNNN — Title in the imperative or as a fact
+
+- **Status:** accepted | superseded by NNNN
+- **Date:** YYYY-MM-DD
+- **Context:** the situation and the forces, in two or three sentences.
+- **Decision:** what we chose, in one or two sentences.
+- **Consequences:** what this makes easy, what it makes hard, what it rules out.
+- **Links:** design sections, roadmap steps, brain units.
+```
+
+## Index
+
+| # | Decision |
+|---|---|
+| [0001](0001-go-single-binary-sqlite-on-the-droplet.md) | One Go binary with SQLite on the existing droplet; no containers, no platform |
+| [0002](0002-workos-authkit-resource-server.md) | WorkOS AuthKit is the authorization server; Hewn is a resource server with an allowlist |
+| [0003](0003-the-agent-is-the-interface.md) | The agent is the interface; MCP tools and the manual are the whole UX |
+| [0004](0004-preview-without-a-confirm-token.md) | `preview_write` is read-only and binds nothing; write tools take the same arguments |
+| [0005](0005-sessions-keyed-by-ordinal.md) | Sessions are keyed by ordinal; week and day are labels |
+| [0006](0006-workout-session-reference-nullable.md) | A workout's session reference is nullable from day one |
+| [0007](0007-packages-by-role-features-as-files.md) | Packages are architectural roles; features are files |
+| [0008](0008-functional-core-imperative-shell.md) | Pure rules in `training` take `now`; the shell does I/O |
+| [0009](0009-tests-use-real-infrastructure.md) | Tests use real SQLite and real JWTs; no mocks; outer loop first |
+| [0010](0010-hand-written-sql-additive-migrations.md) | Hand-written SQL, STRICT tables, additive and immutable migrations |
+| [0011](0011-litestream-supervises-the-app.md) | Litestream supervises the app in one systemd unit |
+| [0012](0012-programs-arrive-as-canonical-markdown.md) | Programs arrive as canonical markdown that the agent produces |
+| [0013](0013-build-in-pushed-slices-with-a-ledger.md) | Step 1 is built in hour-sized slices, each a pushed green commit, tracked in a ledger |
+| [0014](0014-tools-are-the-only-way-data-changes.md) | The tools are the only way data changes; pages may explain or render |
+| [0015](0015-descriptions-describe-the-manual-instructs.md) | Tool descriptions describe; the manual and the skill instruct |

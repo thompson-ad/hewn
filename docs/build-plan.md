@@ -1,366 +1,271 @@
-# Hewn v1 — Build Plan (agent swarm, rev 2.1)
+# Hewn — Build Plan (rev 4)
 
-Status: ready to execute, rev 2.1, 2026-10-02. Companion to `hewn-system-design.md` rev 2.1, which is the contract. The UX spec is `track-any-program-ux-spec.md`. Rev 2.1 deploys with systemd and Caddy instead of Kamal and containers.
+Status: ready to execute, rev 4, 2026-10-04. Companion to `docs/system-design.md` rev 4, which is the contract. The UX spec is `docs/ux-spec.md`; the roadmap is `docs/roadmap.md`; the agent guide is `CLAUDE.md`; the resume point is `docs/progress.md`.
+
+Rev 4 changes how step 1 is built, not what. Three grains: a **slice** is about an hour of work that ends in a green, pushed, deployed commit; a **phase** is three or four slices and one agent; the **progress ledger** is ticked in the same commit that finishes a slice, so any session, with or without memory of the last one, resumes at the first unticked slice.
 
 ## 1. Goal and definition of done
 
-Build Hewn v1 exactly as `docs/system-design.md` specifies, in a new repo at `~/code/hewn`, in one orchestrated run. Done means:
+Build Hewn step 1 exactly as the system design specifies, in `~/code/hewn`, and leave it live. Done means:
 
-1. `make check` passes on the merged tree. That covers gofmt, tidy-diff, vet, the `go fix` diff, `go test -race -shuffle=on` and govulncheck. It includes the acceptance suite, which has a test for every row of system-design §11.2, run under both protocol versions.
+1. `make check` passes on `main`: gofmt, tidy-diff, vet, the `go fix` diff, `go test -race -shuffle=on` and govulncheck, including the acceptance suite with a scenario for every row of design §11.2 (A01–A44), the journey test, and the three guard tests (§11.3).
 2. `make lint` (golangci-lint v2.14.0) is clean.
-3. `make smoke` passes against the real binary: `/up` answers `ok <version>`, both metadata documents work, `/mcp` without a token gets 401, `tools/list` returns all 24 tools, `hewn user add` and `user list` work, and SIGTERM gives a clean exit.
-4. `make ops-check` passes: shellcheck, `caddy validate`, `systemd-analyze verify` for both units, and `--dry-run` passes of `provision.sh` and `deploy.sh`.
-5. Phase 3 ends with no surviving high or medium findings.
-6. `docs/runbook.md` and `docs/qa-script.md` match the code.
-7. **Nothing is pushed, deployed or changed outside `~/code/hewn`.** Go-live (§8) needs your go-ahead.
+3. `make smoke` passes against the real binary: `/up` answers `ok <version>`, both metadata documents work, `/mcp` without a token gets 401, `tools/list` returns all 16 tools, `hewn user add` and `user list` work, SIGTERM gives a clean exit.
+4. The review phase ends with no surviving high or medium findings.
+5. `CLAUDE.md`, `docs/runbook.md`, `docs/qa-script.md` and `README.md` match the code. Every decision that changed a shape has a record in `docs/decisions/`. Every slice in `docs/progress.md` is ticked with its commit.
+6. Every commit is on `origin/main` and CI is green.
+7. The droplet was wiped to a clean base and provisioned from the repo; the final `main` is deployed and verified (`/up` by sha, metadata, 401, Litestream replicating, `make restore-check` clean); the owner's account is enabled; `v0.1.0` is tagged and the tool-contract baseline is frozen. Anything that needed the owner and didn't happen is in a short, exact checklist at the end of the report.
+8. Every migration is additive and no roadmap step is precluded (roadmap §3), and the guard tests prove it.
 
-## 2. Phase −1: prepare (the owner runs this before the build session starts)
+## 2. Phase −1: prepare (owner, before the build session)
 
-```bash
-gh repo rename hewn-legacy --repo thompson-ad/hewn --yes
-gh repo archive thompson-ad/hewn-legacy --yes
-mv ~/code/hewn ~/code/hewn-legacy
-git -C ~/code/hewn-legacy remote set-url origin git@github.com:thompson-ad/hewn-legacy.git
-mkdir ~/code/hewn && git -C ~/code/hewn init -b main
-cd ~/code/hewn && mkdir -p docs internal/training testdata/programs
-cp ~/code/specs/hewn/track-any-program-ux-spec.md docs/ux-spec.md
-cp ~/code/specs/hewn/hewn-system-design.md docs/system-design.md
-cp ~/code/specs/hewn/hewn-build-plan.md docs/build-plan.md
-cp ~/code/specs/hewn/movement_schema.md docs/movement-schema.md
-cp ~/code/specs/hewn/movement_library.json internal/training/library.json
-cp -R ~/code/specs/hewn/30-training-weeks testdata/programs/
-git add -A && git commit -m "Add UX spec, system design, build plan and reference inputs"
-```
+Already done: the legacy repo is renamed and archived; `~/code/hewn` has `docs/`, `internal/training/library.json`, `testdata/programs/30-training-weeks/`, and the rev 4 docs, `CLAUDE.md`, `docs/decisions/` and `docs/progress.md` committed on `main`.
 
-- The legacy tree has one uncommitted change, a README typo fix. Commit and push it before archiving if you want to keep it.
-- The master copies stay in `~/code/specs/hewn/`. Once committed, the copies in the repo are canonical; edit those from then on.
-- The build session starts in the new `~/code/hewn`. The worktrees branch from these commits, so this commit must exist first.
+**Prerequisites, not optional.** The skeleton must deploy for real to prove anything, so before launching:
+
+1. WorkOS AuthKit configured (design §9) and the issuer URL known.
+2. Cloudflare R2 bucket `hewn-backups`, an S3 token scoped to it, the two keys in `~/.config/hewn/litestream.env` (mode 0600), and the account id known.
+3. `ssh-add --apple-use-keychain ~/.ssh/spotr` run, so the passphrase-protected key is in the agent.
+4. The `MY INPUTS` block at the top of the handover prompt filled in.
+
+The master copies stay in `~/code/specs/hewn/`. The repo copies are canonical; edit those.
 
 ## 3. Orchestration overview
 
 ```
-Phase 0  Foundation     P0a domain & storage ──► P0b edge skeleton           (sequential, 2 agents, main tree)
-Phase 1  Slices         S1–S7 in parallel, each in its own git worktree       (7 agents)
-Phase 2  Integrate      merge slice branches → dedupe → goldens → make check  (1 agent, ≤3 passes, main tree)
-Phase 3  Verify         R1–R4 reviewers → 2 refuters per finding → fixers → Phase 2 again   (≤2 rounds)
-Phase 4  Report         me: summary, decisions and divergences for your review
+P    Preflight         toolchain, pins, repo created and pushed, droplet inventory, wipe, baseline      orchestrator (§4)
+K    Skeleton          K1 scaffold · K2 storage · K3 edge + get_profile · K4 ops                          1 agent
+D1   Skeleton live     provision, deploy, verify, owner signs in from Claude, enable, call get_profile     orchestrator (§8.1)
+A    Programs          A1 parser · A2 domain core · A3 import + preview · A4 skip                          1 agent
+W    Workouts          W1 recap rules · W2 record + read · W3 corrections · W4 profile update              1 agent
+T    Today & desk      T1 morning read · T2 progression + movements · T3 hardening + journey · T4 docs     1 agent
+R    Review            three lenses, read-only → findings                                                1 agent
+F    Fix               surviving findings → make check                                                   1 agent (≤2 rounds)
+D2   Final             deploy, restore-check, QA with the owner, tag v0.1.0, freeze the baseline          orchestrator (§8.3)
 ```
 
-- Expect about 25–40 agents. Most of the variation comes from Phase 3.
-- Phase 0, the integrator and the reviewers run at high effort; refuters run at medium.
-- The orchestrator commits on `main` at each phase boundary (`foundation`, `integrated`, `verified`), and every commit message ends with the co-author line.
+- **Sequential, on `main`.** Each slice starts from the previous slice's commit. No worktrees, no file ownership protocol, no merge step. Six or seven agents.
+- **The skeleton walks before any feature exists.** K builds no domain rules and no preview dispatcher. One tool, one end-to-end test with nothing stubbed, then it ships.
+- **Every slice ends the same way** (§6): acceptance scenarios written first and red, rule driven green from the inside, `make check` green, commit, push, `make deploy` (after D1), tick `docs/progress.md`, note anything that changed a shape in `docs/decisions/`, grow `CLAUDE.md` if the slice taught the codebase something.
+- **Resume.** A session that starts cold reads `docs/progress.md`, skips every ticked slice, and briefs the next phase agent with only its remaining slices. Preflight is skipped if `docs/droplet-inventory.md` is committed. The Workflow tool's own resume covers a crash within one session; the ledger covers everything else.
+- **Stop rule.** A phase that fails `make check` three times running on one slice stops and reports. So does a run that passes nine agents.
 
-**What makes the parallel phase safe**
-- **Phase 0 freezes the shared core**: the schema, the vocabulary types, the error type, ids, the library, name resolution, position, proposals, the database handles and migrator, the confirm protocol, auth, the tool wrapper with `preview_write`, and the test harnesses.
-- **Phase 0 also commits a compiling stub for every file a slice will own.** The whole tree builds from the first commit.
-- **Each slice agent works in its own worktree**, branched from `foundation`. The other slices are still stubs there, so each agent can run the **full** `make check` without seeing anyone's half-finished code.
-- **Ownership is by file, across packages.** For example, S3 owns `training/recap.go`, `sqlite/workouts.go` and `mcpserver/workouts.go`, plus their tests and tool snapshots.
-  - File sets are disjoint, so merges produce no text conflicts.
-  - The prefix rule (design §3) prevents "redeclared" errors after a merge.
-  - Contract snapshots are one file per tool, so they can't conflict either.
+## 4. Preflight (orchestrator, before K)
 
-## 4. Phase 0: foundation (sequential, main tree)
+Skip this whole section if `docs/droplet-inventory.md` is already committed; then only re-check §4.1.
 
-### P0a: domain and storage foundation
+### 4.0 What to expect on the droplet (from the legacy repo's `config/deploy.yml`, `scripts/provision` and rebrand checklist)
 
-- **Owns**:
-  - `go.mod` and `go.sum`: `go 1.27.1`, go-sdk v1.8.0, modernc sqlite v1.60.1, keyfunc v3.8.2
-  - `.gitignore` (including `build/`), `.golangci.yml`, and the `Makefile` with every target in design §10.7. The ops targets (`smoke`, `ops-check`, `provision`, `deploy`, `user-add`, `logs`, `restore-drill`) only call S6's scripts, so S6 never needs to edit the Makefile. The Makefile must work with GNU Make 3.81 as well as 4.x (design §10.7, Portability).
-  - verifying the sources committed in Phase −1 (design §3): present, and identical to `~/code/specs/hewn/` if that folder is readable; never re-copied
-  - in `internal/training`: `training.go`, `errors.go`, `ids.go`, `names.go`, `library.go` and `library.json`, `position.go`, `proposals.go`, with tests
-  - in `internal/sqlite`: `sqlite.go`, `migrate.go`, `migrations/0001_init.sql`, `shared.go` and `sqlitetest/`, with tests
-- **Stubs** (compile, contain nothing):
-  - `training/{movements,programs,recap,today,profile}.go`
-  - `sqlite/{movements,programs,workouts,history,profile}.go`
-  - `programdoc/programdoc.go`, with `Parse` returning a zero `Document`
-- **Must prove**:
-  - The library loads and validates: 588 movements, 71 families, 17 equipment values.
-  - `Key`, resolution and candidates follow §5.1, with table tests.
-  - Position (§5.4) and proposals (§5.6) are correct as pure functions.
-  - Ids are prefixed, sortable and kind-checked.
-  - The migrator: fresh database; re-run is a no-op; the snapshot is taken before a pending migration; the database being ahead is handled; `foreign_key_check` passes; there is a golden `sqlite_schema`.
-  - `Read` and `Write`: a write refuses to nest, a read-only transaction rejects writes, and `BEGIN IMMEDIATE` is used.
-  - `sqlitetest` copies the template, and each seeder passes `foreign_key_check`.
-- **Exit**: `make check` is green.
+The droplet was provisioned by legacy Hewn's Ruby script on Ubuntu 24 LTS and deployed with Kamal 2 under the service name `hewn`, after a rebrand from `spotr` that deliberately kept several internal names.
 
-### P0b: edge skeleton (walking skeleton)
+**Base, keep.** `aaron` with `NOPASSWD` sudo via `/etc/sudoers.d/aaron`; root SSH and password authentication disabled; `ClientAlive*` tweaks in `sshd_config`; `ufw` allowing 22, 80 and 443 with default deny; `fail2ban`; `unattended-upgrades` with `/etc/apt/apt.conf.d/20auto-upgrades`; a 2 GB `/swapfile` in `/etc/fstab`; `/etc/sysctl.d/99-security.conf`.
 
-- **Owns**:
-  - `internal/confirm`, `internal/authn` and `authntest`
-  - in `internal/mcpserver`: `server.go`, `routes.go`, `middleware.go`, `tool.go`, `manual.go` and `manual.md`, the snapshot test, `testdata/tools/{get_manual,preview_write}.json`, and `mcpservertest/`
-  - `cmd/hewn`
-- **Stubs**:
-  - `mcpserver/{movements,programs,workouts,today,history,profile}.go`. Each holds an empty `add…Tools` method that `server.go` already calls.
-  - `acceptance/doc.go`
-- **Steps**:
-  1. Read the pinned SDK with `go doc` for `mcp` and `auth`.
-  2. Implement design §7.1–§7.2 and §6 exactly:
-     - `addTool`, `addWriteTool` (which registers the commit tool and wires it into `preview_write`), the Kind → annotations mapping, null-aware enum schemas, user resolution from `req.Extra.TokenInfo`, and `training.Error` rendering
-     - the receiving middleware for recovery and logging
-     - the `confirmations` replay
-  3. Implement design §9 (`authn`, with `ErrInvalidToken` wrapping and `ClockSkew`).
-  4. Implement design §10.1, §10.2 and §10.6 (`cmd/hewn`: `run`, subcommands, shutdown).
-- **End-to-end tests must prove** (real JWTs, real SQLite, the SDK client, nothing stubbed):
-  - `tools/list` and `get_manual` work under protocol versions 2025-11-25 and 2026-07-28.
-  - `content[0].text` equals `structuredContent`.
-  - The contract snapshots for `get_manual` and `preview_write` match.
-  - Auth (A45, A46): 401 with the correct header; wrong `aud`, wrong `iss`, expired, HS256, missing `exp` and unknown `kid` all give 401, never 500. An unknown subject gets `forbidden`.
-  - Using test-only tools registered through an unexported constructor:
-    - users are isolated
-    - a panic becomes an `internal` error and the server survives (A51)
-    - null enum outputs validate (A52)
-    - `preview_write` → commit → replay is idempotent (A49)
-    - a mismatched or expired token is rejected (A26)
-  - Token expiry and JWKS refresh are tested inside `synctest` bubbles using `httptest.NewTestServer`.
-  - The CLI works: `user add`, `user list`, `migrate` and `version`, including the dev-token refusal in production.
-- **Exit**: `make check` is green. The orchestrator commits and tags `foundation`.
+**Legacy Hewn, remove.** Docker from Ubuntu's `docker.io` package (with `containerd` and `runc`), `/etc/docker/daemon.json`, `/var/lib/docker`, `/var/lib/containerd`, and `aaron`'s `docker` group membership. Containers: `kamal-proxy` (its `kamal-proxy-config` volume holds the Let's Encrypt certificates for `app.hewn.me` and `app.spotr.coach`), app containers `hewn-web-<sha>` and possibly older `spotr-web-<sha>`, and the Postgres accessory `spotr-db` (a `hewn-db` may also exist). Docker network `kamal`. Images: `aarondthompson/spotr:*` (**every one contains the Firebase admin key**), `postgres:15`, `basecamp/kamal-proxy`. Data: `~aaron/spotr-db/data` (and `~aaron/hewn-db/data` if present); `/storage`, created by provisioning and never used. **Secrets on disk:** Kamal 2 writes the env files it injects under `~aaron/.kamal/` (`.kamal/apps/<service>/env/…`); they hold `DB_PASSWORD`, `HEWN_JWT_SECRET`, `HEWN_INTERNAL_API_KEY`, `AIRTABLE_API_KEY` and the Firebase credentials. The inventory records paths only; the wipe `shred -u`s them. Database: `spotr_prod`, user `spotr`.
 
-## 5. Phase 1: slices (parallel, one worktree each)
+Anything on the box in neither list goes under *Not legacy Hewn, to be kept* in the inventory and triggers the stop rule in §4.5.
 
-| Agent | Owns (plus each file's `_test.go`) | Tools (snapshot files `mcpserver/testdata/tools/<name>.json`) | Design refs |
-|---|---|---|---|
-| **S1 Movements** | `training/movements.go`, `sqlite/movements.go`, `mcpserver/movements.go` | `list_movements`, `search_library`, `create_movement`, `link_movement`, `add_alias`, `merge_movements` | §5.1, §5.7, §7.4 |
-| **S2 Programs** | `programdoc/**`, `training/programs.go`, `sqlite/programs.go`, `mcpserver/programs.go` | `stage_program_import`, `import_program`, `get_program`, `skip_session`, `promote_swap` | §5.2–5.4, §5.7, §7.4 |
-| **S3 Workouts** | `training/recap.go`, `sqlite/workouts.go`, `mcpserver/workouts.go` | `record_workout`, `update_workout`, `delete_workout`, `get_workout`, `list_recent_workouts`, `record_bodyweight` | §5.5, §5.8, §6, §7.4 |
-| **S4 Today & history** | `training/today.go`, `sqlite/history.go`, `mcpserver/today.go`, `mcpserver/history.go` | `get_next_session`, `get_progression` | §5.4, §5.6, §7.4 |
-| **S5 Profile** | `training/profile.go`, `sqlite/profile.go`, `mcpserver/profile.go` | `get_profile`, `update_profile`, `dismiss_proposal` | §5.6, §5.7, §7.4 |
-| **S6 Ops & docs** | `deploy/hewn.service`, `deploy/litestream-override.conf`, `deploy/Caddyfile`, `deploy/litestream.yml`, `deploy/hewn.env`, `scripts/provision.sh`, `scripts/deploy.sh`, `scripts/remote.sh`, `scripts/smoke.sh`, `scripts/ops-check.sh`, `.github/workflows/ci.yml`, `README.md`, `docs/runbook.md`, `docs/qa-script.md` | — | §10, §11.1 |
-| **S7 Acceptance** | `internal/acceptance/*_test.go` | — | §11.2 |
+### 4.1 Laptop
 
-**What each slice's tests must cover:**
+- `go version` (1.27.1 downloads automatically); `make --version` (GNU Make 3.81 is fine; an Xcode licence message means stop and tell the owner); `gh auth status`.
+- `ssh-add -l` lists the spotr key, and `ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 true` succeeds. If not, the owner runs `ssh-add --apple-use-keychain ~/.ssh/spotr`; nobody else can type the passphrase. Every SSH call in the scripts uses `-o BatchMode=yes`.
+- Every pin resolves: in a scratch module, `go get` the three direct dependencies at the design's versions, and check `proxy.golang.org` lists golangci-lint/v2 v2.14.0.
+- `git status` clean on `main`. `MY INPUTS` all filled; `test -s ~/.config/hewn/litestream.env` succeeds (never read it).
+- **Create and push the repo now**: `gh repo create thompson-ad/hewn --private --source ~/code/hewn --push`. From here, every commit is pushed as it is made.
 
-- **S1**: merge re-pointing (performances, prescribed refs, slots, aliases); link adoption; conflicts; unlinked creation; every search filter and `total`.
-- **S2**:
-  - the golden fixture facts, plus `FuzzParse` and `FuzzPrescription`
-  - every grammar rule and every error, with its line number
-  - all five resolution statuses
-  - the resume point; replacing a program keeps the old one
-  - promote touches only uncompleted sessions; skip, unskip and their conflicts
-- **S3**:
-  - the full §5.5 table; the missing-slot error
-  - sides, units, loads, dates and timezone
-  - repeat and duplicate warnings
-  - an inline create happens only on commit
-  - triggered proposals
-  - update and delete semantics
-- **S4**:
-  - the no-program and program-complete states
-  - last performances per side, with gym, across programs
-  - the equipment check: missing, ok and unlinked
-  - alternatives: ordering, cap of 8, `total`, and the empty-family note
-  - bodyweight, proposals and the manual
-  - movement versus family progression
-  - no target fields anywhere
-- **S5**: replace and append; units and timezone validation; dismissal keys and idempotence.
-- **S6**:
-  - **`make ops-check` passes**: shellcheck, `caddy validate`, `systemd-analyze verify` for `hewn.service` and for Litestream's unit with the drop-in, and `--dry-run` passes of `provision.sh` and `deploy.sh`. Every directive is checked against the systemd and Caddy docs.
-  - **The pinned checksum is right.** The Litestream SHA-256 in `provision.sh` matches the v0.5.17 release's `checksums.txt`; fetch it once while building.
-  - **`make smoke` passes in your worktree.** It finds as many tools as there are snapshot files, which is only the foundation's in your tree.
-  - **The scripts hold the line:**
-    - `provision.sh` refuses placeholders and occupied ports 80 and 443, and never puts secrets on a command line.
-    - It installs Litestream's config and drop-in before the package, so Litestream never runs as root, and it leaves Litestream stopped until the database exists.
-    - Re-running it restarts only the services whose config changed.
-    - Every script runs under bash 3.2 as well as bash 5 (design §10.7, Portability). The local `--dry-run` passes prove the 3.2 side.
-    - `deploy.sh` refuses dirty trees and commits without green CI, switches atomically, rolls back on a failed health check, and starts Litestream only after the first healthy deploy.
-  - **The runbook covers §8 step by step**, including the restore procedure and the restore drill.
-  - **The QA script** covers the UX §4 day end to end, with at least 3 prompts that must not call a tool, plus a deliberate redeploy mid-conversation.
-- **S7**: `TestA01` to `TestA52` through `mcpservertest`, decoding into its own structs. It may read the database only for row counts, excluding `_litestream_*`. It is written **from the UX spec and design only**; it never reads slice code. In its worktree the other slices are stubs, so it verifies with `go vet ./...` and a compile-only `go test -run '^$' ./internal/acceptance/...`.
+### 4.2 Droplet inventory (read-only, redacted)
 
-### Builder brief (the common preamble every Phase 1 agent receives)
+Over SSH, collect and write `docs/droplet-inventory.md` with these sections:
 
-> You are a builder on Hewn v1, working in **your own git worktree**, branched from the `foundation` commit. Other slices are built in parallel in other worktrees; in yours they are compiling stubs.
+- **Host**: `/etc/os-release`, `uname -mr`, `free -h`, `df -h /`, `swapon --show`, `timedatectl status`, the SSH port (`sudo ss -ltnp | grep sshd`), `sudo -n true && echo sudo-ok`.
+- **Network**: `sudo ss -ltnp`; `sudo ufw status verbose`; from the laptop `dig +short app.hewn.me A` and `AAAA`.
+- **Services**: `systemctl list-units --type=service,timer --state=running,active --no-pager`; `sudo ls /etc/cron.d /var/spool/cron/crontabs`; `systemctl is-enabled unattended-upgrades`.
+- **Docker**: `docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'`; `docker images --format '{{.Repository}}:{{.Tag}}\t{{.Size}}'`; `docker volume ls`; `docker inspect <each container> --format '{{json .Mounts}}'`. **Never** a bare `docker inspect` and never `.Config.Env`.
+- **Files**: `ls -la /opt /storage /var/lib | head`, `ls -la ~` and `~/.kamal` if present, env and config file **paths with variable names only** (`grep -o '^[A-Z_]*=' file`). Values are never recorded.
+- **Attribution**: the two lists from §4.0 as found.
+- **Facts for K4**: architecture, OS release, SSH port, sudo result, firewall state, DNS result, free disk after the wipe.
+
+### 4.3 Gates
+
+- **Architecture** must be amd64; if arm64, record a divergence and carry the build target and Litestream package into K's brief.
+- **`sudo -n true` must succeed.** It should. If not, the owner runs once: `echo 'aaron ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/aaron >/dev/null && sudo chmod 440 /etc/sudoers.d/aaron`.
+- **DNS** returns the droplet's IP for `app.hewn.me` with no AAAA record. Cloudflare proxy addresses mean the record is proxied; the owner sets it to DNS-only.
+- **Time sync** active. Fix in §4.6 if not.
+
+### 4.4 Legacy backup (courtesy, not a gate)
+
+`docker exec spotr-db pg_dump -U spotr spotr_prod | gzip > ~/code/hewn-legacy/archive/spotr-<date>.sql.gz` on the laptop (confirm names from the inventory), then `gunzip -t`. Copy the Kamal config and env files to the same archive directory with `scp`; it is outside the repo and never committed. If the dump fails, record why and continue: legacy Hewn has zero users.
+
+### 4.5 Wipe (authorised in the prompt; guarded by §4.2's stop rule)
+
+Write `scripts/wipe-legacy.sh`, shellcheck it, run it once over SSH, commit and push it. It is a record of what was done. It must: stop and remove every container, image, volume and network, and `systemctl disable --now docker containerd` if present; `apt-get purge -y` the Docker and containerd packages and `rm -rf /var/lib/docker /var/lib/containerd /etc/docker`; `shred -u` every file under `~/.kamal/apps/*/env/` then remove `~/.kamal`; remove the legacy data directories the inventory listed and any legacy units, timers or cron entries; `gpasswd -d aaron docker` if the group exists; `apt-get autoremove --purge -y`; verify `ss -ltnp` shows nothing on 80 or 443 and `docker` is gone. Print before and after. It never touches `sshd`, `aaron`, or the firewall's SSH rule.
+
+### 4.6 Clean baseline
+
+`apt-get update && apt-get -y upgrade`; ensure `unattended-upgrades` enabled; ensure time sync active; ensure `ufw` allows the real SSH port, 80 and 443 and is enabled (allow SSH **before** enabling); leave `fail2ban`, the swapfile, the sysctl file and `sshd_config` alone; if `/var/run/reboot-required` exists, `reboot`, wait, reconnect, confirm.
+
+### 4.7 Commit and push
+
+`preflight: droplet inventory, legacy wipe, clean baseline`, containing `docs/droplet-inventory.md` and `scripts/wipe-legacy.sh`. Nothing from the archive directory.
+
+## 5. Phases and slices
+
+Each phase agent receives the common brief (§6) plus its section below, plus the list of its slices that `docs/progress.md` shows unticked. Rows are design §11.2.
+
+### K — the walking skeleton (no interesting logic)
+
+The skeleton's job is to prove the seams: Claude → AuthKit → Caddy → `hewn` → SQLite → Litestream → R2, and the deploy path. It writes one real row (`hewn user add`) and reads it back through one tool. Nothing in it is worth polishing (brain: `workflow-walking-skeleton`).
+
+- **K1 Scaffold.** `go.mod`/`go.sum` (go 1.27.1, go-sdk v1.8.0, modernc sqlite v1.60.1, keyfunc v3.8.2); `.gitignore` (incl. `build/`); `.golangci.yml`; the `Makefile` with every target in design §10.7 (ops targets call scripts K4 writes); `cmd/hewn` with `run(ctx, args, getenv, stdout, stderr)`, config (§10.1) and `version`. Extend `CLAUDE.md` with the commands section. *Proves:* `make check` and `make lint` green on an empty tree; `hewn version` prints `dev`.
+- **K2 Storage.** `training/{training,errors,ids}.go` (Profile, the error type, ids); `sqlite/{sqlite,migrate,shared}.go`, `migrations/0001_init.sql` holding the **whole** §4 schema, `migrations/CHECKSUMS`, `TestMigrationsImmutable`, `sqlitetest/` with the template and a user+profile seeder; `cmd/hewn migrate`, `user add|list|remove` (`user add` inserts `users` and `profiles` in one transaction). *Proves:* fresh migrate; re-run no-op; snapshot before a pending migration; database ahead handled; `foreign_key_check`; golden `sqlite_schema` with the nullable session columns exactly as §4; `Read`/`Write` semantics; ids prefixed, sortable, kind-checked; CLI tests in-process.
+- **K3 Edge + the one tool.** `authn` + `authntest`; `mcpserver/{server,routes,middleware,tool,manual}.go` + `manual.md` with `addTool` only; `mcpserver/profile.go` with `get_profile`; `testdata/tools/get_profile.json`; `mcpservertest/`; `hewntest/` with `Start` and `User`; `arch/` with `TestImportBoundaries`; `acceptance/edge_test.go`; `cmd/hewn serve` with shutdown (§10.6). *Proves, end to end with real JWTs, real SQLite and the SDK client over HTTP, nothing stubbed:* `tools/list` shows `get_profile`; it returns the default profile for an enabled user; `content[0].text` equals `structuredContent`; A38, A39, A40 (instructions half), A41 (for `get_profile`), A42 via a test-only tool; the unknown-subject warn log fires once per hour per subject; expiry and JWKS refresh in `synctest`; the dev-token refusal in production.
+- **K4 Ops + the front door.** `deploy/hewn.service`, `deploy/Caddyfile`, `deploy/litestream.yml`, `deploy/hewn.env`; `scripts/provision.sh`, `deploy.sh`, `remote.sh`, `smoke.sh`; `.github/workflows/ci.yml`; `README.md`; `docs/runbook.md` (provision, deploy, rollback, restore, restore-check, user-add, logs, local agent QA, the inventory link); `internal/mcpserver/landing.html` embedded and served at `GET /` (design §10.2): what Hewn is, how to add the connector in Claude and ChatGPT, the MCP URL, a repo link; plain HTML, no scripts, no user data. Reads *Facts for K4* in the inventory first. *Proves:* `/` returns 200 HTML containing the MCP URL; `make smoke` green with one tool; `shellcheck` clean; the Litestream SHA-256 is the real one for the inventory's architecture; `provision.sh` refuses placeholders and occupied ports, installs the single unit, disables the packaged Litestream unit, streams the secrets file over stdin and never echoes it, validates Caddy and the unit on the host; `deploy.sh` refuses a dirty tree, switches atomically, health-checks by sha, prints the rollback command on failure; `make rollback` works; CI runs `make check`, lint, shellcheck, `systemd-analyze verify` with stubs, `make smoke`.
+
+Then the orchestrator runs §8.1. **K does not deploy**; the first deploy is D1.
+
+### A — programs
+
+- **A1 Parser.** `programdoc` (§5.2): `Parse`, every grammar rule and error with its line, the golden fixture facts, a golden output file, `FuzzParse` and `FuzzPrescription` seeded with the fixture and every error case. Pure; inner loop only. No tool yet.
+- **A2 Domain core.** `training/{names,library,position}.go`, the embedded library, the rest of the §7.3 vocabulary (`SessionRef`, `SessionOut`, `MovementRef`, `MovementBrief`, `LibraryBrief`, `Prescription`, `Position`). *Proves:* 588 movements, 71 families, 17 equipment values load and validate; `Key`; `MovementRef` resolution with all four statuses including `ambiguous` and `library_existing`; position over ordinals; `SessionRef` validation (A44's rules); `SessionLabel` both forms. All tables. No tool yet.
+- **A3 Import + preview.** `addWriteTool`, the `preview_write` registry and dispatcher (§6) with its snapshot; `training/programs.go` (the import plan, resolutions, resume point); `sqlite/programs.go`; `mcpserver/programs.go` (`import_program`, `get_program`); `hewntest` gains `ImportFixtureProgram` (self-verifying: counts and next = ordinal 1), `ImportProgram`, and the `Program()` builder; `acceptance/programs_test.go`. **Rows:** A01, A02, A03, A04 (import half), A05, A07, A08, A09, A14 (`no_active_program`), A24 (import), A44.
+- **A4 Skip.** `skip_session` across the same files. **Rows:** A32 (except the has-a-workout conflict), A24 (skip).
+
+### W — workouts
+
+- **W1 Recap rules.** `training/recap.go`: the §5.5 normalisation as pure functions, with the deepest tables in the codebase: every row of the status table, every set rule, every warning, every effect string, every error message. Fuzz the set normaliser if it is cheap. No tool yet.
+- **W2 Record + read.** `sqlite/workouts.go`; `mcpserver/workouts.go` (`record_workout`, `get_workout`, `list_recent_workouts`); `hewntest` gains `Workout()`, `Sets()`, `Movement()` builders and the self-verifying `RecordWorkout` (preview → commit → echo equals stored); `acceptance/workouts_test.go`. **Rows:** A15–A25, A33, A35, A36, A43; complete A14 (`program_complete`) and A32 (has-a-workout conflict).
+- **W3 Corrections.** `update_workout`, `delete_workout`. **Rows:** A26, A27, A24 (both).
+- **W4 Profile update.** `training/profile.go`, `sqlite/profile.go`, `update_profile`; `acceptance/profile_test.go`. **Rows:** A34, A24 (profile).
+
+### T — today and desk
+
+- **T1 Morning read.** `training/today.go`, `sqlite/history.go` (last performances), `mcpserver/today.go` (`get_next_session`); `acceptance/today_test.go`. **Rows:** A06, A10, A11, A12, A13, A20 (in the read), A40 (manual in the read).
+- **T2 Progression + movements.** `training/movements.go`, `sqlite/movements.go`, `mcpserver/{history,movements}.go` (`get_progression`, `list_movements`, `search_library`, `link_movement`); `acceptance/movements_test.go`. **Rows:** A28, A29, A30, A31, A04 (link half), A24 (link).
+- **T3 Hardening + journey.** `acceptance/sweep_test.go`: A24 as one parametrised scenario over every write tool; A37 isolation over every tool; A40 WRITE sentence on all seven write tools; A41 every snapshot; A12 no target fields in any read. `acceptance/journey_test.go` (§11.1). `TestToolContractsCompatible` with an empty `testdata/tools-baseline/` and `make baseline`. `make smoke` finds 16 tools. `make golden` produces no diff.
+- **T4 Docs.** `docs/qa-script.md` written from the journey test: the UX §4 day end to end, at least 3 prompts that must not call a tool, a redeploy mid-conversation, an import with names not in the library. `docs/runbook.md`, `README.md` and `CLAUDE.md` brought to final; `docs/decisions/` checked against every `decisions_made` entry in the phase reports.
+
+## 6. The common brief (every phase agent receives this, then its §5 section, then its unticked slices)
+
+> You are building Hewn step 1, working on `main` in `~/code/hewn`, one slice at a time. Earlier slices are committed and pushed; the server may already be live with them deployed.
 >
-> Read first:
-> - `docs/ux-spec.md`: what the product does. It is authoritative.
-> - `docs/system-design.md`: every technical decision. Follow it exactly.
-> - Your row in `docs/build-plan.md` §5.
-> - The foundation code: `go doc -all` on `./internal/training`, `./internal/sqlite`, `./internal/confirm`, `./internal/mcpserver`, `./internal/mcpserver/mcpservertest` and `./internal/sqlite/sqlitetest`.
+> Read first: `CLAUDE.md` (the agent guide), then `docs/ux-spec.md` (behaviour; authoritative), `docs/system-design.md` (every technical decision; §0.2 says what is in step 1), `docs/roadmap.md` §3 (the three rules), your phase in `docs/build-plan.md` §5, `docs/progress.md` (what is done), and `go doc -all` on the packages that exist.
+>
+> **Every slice runs the same loop:**
+> 1. **Outer loop first.** Write the slice's acceptance scenarios in `internal/acceptance/<area>_test.go` as `TestA<NN>_<Behaviour>` with Given / When / Then comments, through `hewntest`, from the UX spec and the design. Run them. They must fail for the right reason (a tool or field missing), not for a harness reason.
+> 2. **Inner loop.** Drive the pure rule in `training` with table tests, inside out, smallest transformation each step, until the scenarios pass. Fake it, then triangulate with the next example. If you cannot add the next test without rewriting what passed the last, revert to the last green commit and take a cheaper step. (Brain: `workflow-tdd#tdd-workflow`.)
+> 3. **Wire thin.** SQL as `*Tx` methods taking `userID`, parameterised, explicit columns. Handlers: `db.Read`/`db.Write` → load → rule → save → shape. Register through `addTool`/`addWriteTool` with exactly the names, kinds, inputs and outputs of design §7.4; optional inputs `omitzero`; write tools carry the WRITE sentence and join the preview registry. `make golden`, review the diff.
+> 4. **Refactor only what the examples revealed.** Rule of three. Tests stay simpler than the code they test; duplication in tests is fine.
+> 5. **Green, commit, push.** `make check` green. Commit on every green along the way, `<slice>: <summary>`, ending with the co-author line. Push after every commit.
+> 6. **Deploy.** Once the skeleton is live (`docs/progress.md` shows D1 ticked), run `make deploy`. On a failed health check run `make rollback SHA=<previous>`, record it under `open_questions`, and continue. Never SSH to the server for any other reason; never run `provision`, `user-add` or `wipe-legacy`.
+> 7. **Leave knowledge in the world.** Tick your slice in `docs/progress.md` with the commit sha, in that commit. If a decision changed a shape (a type, a table, a tool contract, a rule the design was silent on), add a record under `docs/decisions/` using the template. If the slice taught the codebase something a future agent needs (a new fixture, a new convention, a gotcha), add it to `CLAUDE.md`. Check CI for your previous push; red CI is fixed before anything else.
 >
 > Rules:
-> 1. **Edit only the files you own.** Replace the stub contents; don't rename or move stub files. Never edit foundation files, the schema (`migrations/`), `go.mod`, `go.sum`, `Makefile` or `.golangci.yml`. If you need one of those changed, work around it inside your own files if that's trivial, and list it under `foundation_change_requests`.
-> 2. **The prefix rule**: unexported identifiers and test names in your files carry your feature prefix (`recap…`, `TestRecap…`). Use the shared loaders in `sqlite/shared.go` rather than writing your own.
-> 3. **Keep rules pure.** Product rules go in your `training` file as pure functions: no I/O, and `now` is passed in. SQL goes in your `sqlite` file as `*Tx` methods that take `userID`, with parameterised queries and an explicit column list (no `SELECT *`). Tool handlers in your `mcpserver` file are thin: `db.Read`/`db.Write` → load → rule → (confirm) → save → shape the output.
-> 4. **Register tools only through `addTool`/`addWriteTool`**, with exactly the names, kinds, inputs and outputs in design §7.4. Tag optional inputs `omitzero`. Use the verbatim descriptions where the design gives them. Write tools require `confirm_token`, and their descriptions contain the WRITE sentence. Regenerate your tools' snapshots with `HEWN_UPDATE_GOLDEN=1 go test ./internal/mcpserver -run TestToolSnapshots` and review the diff.
-> 5. **Errors** are `*training.Error` with a field path and a `Next:` hint an agent can act on.
-> 6. **Tests**: table-driven, with `t.Parallel()`, the standard library plus `cmp.Diff`, a real SQLite file from `sqlitetest`, and the real edge through `mcpservertest`. No mocks.
-> 7. **Gaps and conflicts**: where the design is silent, choose the simplest behaviour consistent with the UX spec and list it under `decisions_made`. Where the design contradicts the UX spec or reality, implement the closest faithful version and list it under `divergences`; never resolve it silently.
-> 8. **Never log** tokens, `Authorization` headers, profile bodies or notes.
+> - **Replace stubs; don't rename or move files.** Small necessary changes to earlier files are fine and are recorded. A schema change is a **new additive migration**; `0001_init.sql` is immutable once committed, and `TestMigrationsImmutable` will tell you.
+> - **Fixtures go through the real tools, never SQL**, and prove their own state before returning. Add a fixture when a second scenario would otherwise repeat setup, not before.
+> - **No mocks.** Real SQLite from `sqlitetest`, real JWTs from `authntest`, the real edge through `mcpservertest`.
+> - **Errors** are `*training.Error` with a field path and a `Next:` hint an agent can act on.
+> - **Reality beats the document.** If the pinned SDK, a fixture or the toolchain behaves differently from the design, implement what works, record a divergence, keep going. Where the design is silent, choose the simplest behaviour consistent with the UX spec and record it. Never resolve a conflict silently.
+> - **Don't preclude the roadmap.** Before touching a shared type, a table or a tool schema, check `docs/roadmap.md` §3; the guard tests enforce it. List what you checked under `roadmap_checks`.
+> - **Never log** tokens, `Authorization` headers, profile bodies or notes. Never print `~/.config/hewn/litestream.env`.
+> - **Don't use the morning-club-mentor skill.**
 >
-> You're done when every tool and rule assigned to you is implemented and tested, and `make check` passes in your worktree (S7: vet plus compile-only). Then run `git add -A && git commit -m "<slice>: <summary>"` on your worktree branch, and return the structured report with your branch name and HEAD sha.
+> You're done when every slice in your section is ticked in `docs/progress.md`, `make check` is green, and `origin/main` has your last commit. Return the structured report.
 
-### Builder report schema
+### Phase report schema
 
 ```json
 {"type":"object","properties":{
-  "slice":{"type":"string"},"branch":{"type":"string"},"head_sha":{"type":"string"},
-  "files_changed":{"type":"array","items":{"type":"string"}},
-  "tools_implemented":{"type":"array","items":{"type":"string"}},
-  "tests_added":{"type":"integer"},"make_check_passed":{"type":"boolean"},
-  "decisions_made":{"type":"array","items":{"type":"string"}},
-  "divergences":{"type":"array","items":{"type":"object","properties":{
-    "ref":{"type":"string"},"issue":{"type":"string"},"what_i_did":{"type":"string"}},"required":["ref","issue","what_i_did"]}},
-  "foundation_change_requests":{"type":"array","items":{"type":"object","properties":{
-    "file":{"type":"string"},"change":{"type":"string"},"why":{"type":"string"}},"required":["file","change","why"]}},
+  "phase":{"type":"string"},"slices_done":{"type":"array","items":{"type":"string"}},"head_sha":{"type":"string"},"pushed":{"type":"boolean"},
+  "deployed_sha":{"type":"string"},"tools_implemented":{"type":"array","items":{"type":"string"}},
+  "acceptance_rows":{"type":"array","items":{"type":"string"}},"tests_added":{"type":"integer"},"make_check_passed":{"type":"boolean"},
+  "decisions_made":{"type":"array","items":{"type":"string"}},"decision_records_added":{"type":"array","items":{"type":"string"}},
+  "divergences":{"type":"array","items":{"type":"object","properties":{"ref":{"type":"string"},"issue":{"type":"string"},"what_i_did":{"type":"string"}},"required":["ref","issue","what_i_did"]}},
+  "roadmap_checks":{"type":"array","items":{"type":"string"}},"claude_md_changes":{"type":"array","items":{"type":"string"}},
   "open_questions":{"type":"array","items":{"type":"string"}}},
- "required":["slice","branch","head_sha","files_changed","make_check_passed","decisions_made","divergences","foundation_change_requests"]}
+ "required":["phase","slices_done","head_sha","pushed","make_check_passed","decisions_made","divergences","roadmap_checks"]}
 ```
 
-## 6. Phase 2: integrate (main tree)
+## 7. Review, then fix (≤2 rounds)
 
-The orchestrator re-runs this up to 3 times until everything is green.
+One read-only reviewer with three lenses, then one fixer. A second round only if a high or medium finding survives the first fix.
 
-1. Merge each slice branch with `git merge --no-ff`, in the order S6, S1, S5, S2, S3, S4, S7. The file sets are disjoint, so a text conflict means a slice broke ownership: report it and resolve it in favour of the owner.
-2. Apply or reject every foundation change request, recording why. A schema change becomes a **new** migration file and must be additive.
-3. Remove duplicate helpers. Run `make golden` and review every snapshot diff against design §7.4.
-4. Run `make check`, then `make lint` (`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0` if the binary isn't installed), then `make smoke` (expect all 24 tools), then `make ops-check`.
-5. Fix failures with the smallest spec-faithful change, recording each fix and the reason. When a test and the code disagree, the precedence is: UX spec, then system design, then the test.
-6. Report. The orchestrator commits `integrated`.
-
-## 7. Phase 3: verify, then fix (up to 2 rounds)
-
-| Reviewer (read-only) | Lens |
+| Lens | What to check |
 |---|---|
-| R1 Spec conformance | Walk UX §4–§9 line by line. For each rule, find the code and the test that cover it. |
-| R2 Agent ergonomics and contract | Check `tools/list` and the snapshots against design §7: titles, annotation pointers, verbatim descriptions, the WRITE sentence, required `confirm_token`, `omitzero` on optional inputs, null-aware enums. Also error text (field paths, hints, flags wrong-kind ids), output sizes, and that the manual and descriptions agree. |
-| R3 Security and integrity | Auth (`ErrInvalidToken`, RS256 only, iss/aud/exp/sub, `ClockSkew`, JWKS refresh, dev-auth guard, no token logging). Enumerate every SQL statement: user-scoped, parameterised, explicit columns. Transactions. Show that `preview_write` has no side effects on every write path. The single-use tokens and replay. Input limits; panics. |
-| R4 Ops and idiom | Check against design §3 and §10:<br>• **systemd units:** hardening directives, `StateDirectory`, `TimeoutStopSec`, and the Litestream drop-in running as `hewn` with its environment file.<br>• **Caddyfile:** the retry settings.<br>• **`provision.sh`:** idempotence, the pinned checksum, secrets on stdin, the port and placeholder refusals, the drop-in installed before the package, and restarts only on change.<br>• **`deploy.sh`:** the clean-tree and CI gate, the atomic symlink, the version-checked health probe, automatic rollback, starting Litestream, pruning, `--dry-run`.<br>• **Permissions:** match the layout table.<br>• **Portability:** the Makefile works with GNU Make 3.81, and the scripts with bash 3.2 (design §10.7).<br>• **Code:** the migrator rules, shutdown, and the design §2 idioms (`omitzero`, `errors.AsType`, `new(expr)`, ServeMux patterns, `run()`, no service locator).<br>• **Docs:** runbook accuracy and QA coverage. |
+| Spec conformance and process | Walk UX §4–§9 against design §0.2: for every rule in step 1, find the scenario and the code. For every deferred rule, confirm nothing half-built it. Walk roadmap §3 and the guard tests. Check `docs/progress.md` against `git log`: every slice ticked with a real sha, every commit pushed. Check `docs/decisions/` against every `decisions_made` entry. Check `CLAUDE.md` describes the code as it is. Check scenarios landed with or before the code they prove. |
+| Agent ergonomics and contract | `tools/list` and snapshots against design §7: titles, annotation pointer values, verbatim descriptions, the WRITE sentence on every write tool, no description that instructs the model or tells it to call another tool (decision 0015), `omitzero` on optional inputs, null-aware enums, `SessionOut` everywhere a session is returned. Error text: field paths, hints, wrong-kind ids. The manual and descriptions agree. Output sizes. The journey test reads like the QA script. |
+| Security and integrity | Auth (`ErrInvalidToken`, RS256 only, iss/aud/exp/sub, `ClockSkew`, JWKS refresh, dev-auth guard, no token logging, the unknown-subject log carries only the subject). Every SQL statement: user-scoped, parameterised, explicit columns. Transactions. `preview_write` has no side effects on every write path (the sweep). Input limits; panics. The unit file matches §10.4; `provision.sh` and `wipe-legacy.sh` never put secrets on a command line; `docs/droplet-inventory.md` contains no values. |
 
-**Process**:
-1. Every high or medium finding goes to 2 independent refuters, each prompted to disprove it.
-2. A finding survives unless both refute it. Up to 12 findings are verified per round; anything over that is logged, not dropped silently.
-3. Surviving findings are grouped by owning file set. Fixers run in parallel worktrees, and Phase 2 runs again.
-4. The orchestrator commits `verified`.
+**Process**: findings have a severity and a file. The fixer takes every high and medium finding, fixes with the smallest spec-faithful change, re-runs `make check`, `make lint`, `make smoke`, commits `fix: review round <n>`, pushes, deploys. Low findings are listed in the report, not fixed.
 
-## 8. Go-live: after the build, needs your go-ahead
+## 8. Deploys (the orchestrator, with the owner)
 
-I can run the server and GitHub commands once you say so. The account steps (WorkOS, Cloudflare, Firebase, Docker Hub) are yours, because they involve sign-ins and credentials.
+### 8.1 D1: the skeleton walks (right after K)
 
-### 1. Legacy teardown on the droplet
+1. Put the issuer in `deploy/hewn.env` and the account id in `deploy/litestream.yml`; commit `ops: production config`; push; wait for CI.
+2. `make provision`. On the server, `systemd-analyze security hewn.service`; record the score in the runbook; commit; push.
+3. `make deploy`. Verify over the public URL: `/up` answers `ok <sha>`; both metadata documents are correct; `/mcp` without a token returns 401 with `resource_metadata`. Over SSH, `journalctl -u hewn` shows Litestream replicating to R2. `make restore-check` passes on the empty database.
+4. Ask the owner to connect Claude to `https://app.hewn.me/mcp` as a custom connector and sign in once. Watch `make logs` for `unknown subject <sub>`; `make user-add SUBJECT=<sub> NAME=Aaron`; the owner retries and asks for their profile. `get_profile` answering through Claude is the skeleton walking: every seam proven, nothing stubbed.
+5. Tick D1 in `docs/progress.md`; commit; push. If the owner isn't around for step 4, tick D1 as "deployed, sign-in pending", continue to A, and finish step 4 at the first chance.
 
-Inspect first: the config and docs disagree with the live state.
+### 8.2 Between phases
 
-```bash
-ssh -i ~/.ssh/spotr aaron@165.227.236.140
-docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'
-docker inspect spotr-db --format '{{json .Mounts}}'
-sudo ss -ltnp
-```
+Nothing: slices deploy themselves (§6 step 6). The orchestrator checks after each phase that `origin/main` has the phase's commits, CI is green, the live `/up` sha matches, and `docs/progress.md` is ticked. If a deploy was rolled back during the phase, the orchestrator investigates over SSH, fixes as a normal commit, and redeploys before the next phase.
 
-Then:
-- Optionally take a final `pg_dump` from `spotr-db` and download it to the archive.
-- Remove every container, including kamal-proxy and `spotr-db`. Then remove Docker itself:
-  - purge the Docker packages
-  - delete `/var/lib/docker` and `/var/lib/containerd`
-  - take `aaron` out of the `docker` group, which was effectively root
-- Once the dump is safe, delete the old data directory the inspect showed (expected `~/spotr-db`) and the unused `/storage`.
-- Confirm with `sudo ss -ltnp` that nothing listens on ports 80 or 443. `provision.sh` refuses to run otherwise.
+### 8.3 D2: final
 
-### 2. Legacy accounts
+1. After review and fix: `make deploy` from a clean `main`; verify as in §8.1 step 3. `make restore-check`; row counts match the live database.
+2. Run `docs/qa-script.md` with the owner in Claude (and ChatGPT if used), including the redeploy mid-conversation. Fix anything found as a normal commit, push, deploy.
+3. `make baseline` to freeze `testdata/tools-baseline/`; commit `release: v0.1.0 contract baseline`; tag `v0.1.0`; push with tags. From here `TestToolContractsCompatible` guards roadmap rule 2.
+4. Tick D2 in `docs/progress.md`.
 
-- Revoke the Firebase admin service-account key, then delete or disable the project.
-- **Delete the Docker Hub repo `aarondthompson/spotr`.** Its images contain that key, and Hewn doesn't use Docker Hub.
-- Withdraw the ChatGPT app if it was submitted.
-- Remove the `app.spotr.coach` DNS record. Keep `app.hewn.me`, which already points at the droplet.
+### 8.4 Owner, afterwards (listed in the final report)
 
-### 3. WorkOS AuthKit
-
-- Note the production issuer, `https://<subdomain>.authkit.app`.
-- Under Connect → Configuration, turn on Client ID Metadata Document and Dynamic Client Registration.
-- Add the Resource Indicator `https://app.hewn.me/mcp` and set it as the default.
-- Choose sign-in methods, and restrict sign-ups if the dashboard offers that.
-
-### 4. Cloudflare R2
-
-- Create bucket `hewn-backups` and an S3 API token scoped to it with object read and write.
-- Note the account id for the endpoint.
-
-### 5. Fill in the config and publish the repo
-
-1. Put the AuthKit issuer in `deploy/hewn.env` (`OAUTH_ISSUER`) and the R2 account id in `deploy/litestream.yml`, then commit. These are not secrets.
-2. Run `gh repo create thompson-ad/hewn --private --source ~/code/hewn --push`, then wait for CI to go green. `deploy.sh` only deploys commits that passed CI.
-
-### 6. Provision the server
-
-1. Export `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY` in your shell, from your password manager.
-2. Run `make provision`. If you want to see what it will do first, run `scripts/provision.sh --dry-run`. It installs:
-   - the `hewn` user and directories
-   - Caddy and the Caddyfile
-   - Litestream, checksum-verified, with its config and drop-in
-   - both env files and `hewn.service`
-
-   It doesn't start the service yet.
-3. On the server, run `systemd-analyze security hewn.service` and record the score in the runbook.
-
-### 7. First deploy
-
-1. Run `make deploy`. It builds, uploads, switches, restarts and health-checks. Once the database exists, it also starts Litestream.
-2. Check that `https://app.hewn.me/up` answers `ok <sha>`, that both metadata documents work, and that `/mcp` without a token returns 401.
-3. On the server, check that `systemctl status litestream` shows it replicating to R2.
-
-### 8. Enable yourself
-
-1. In Claude: Settings → Connectors → Add custom connector, with URL `https://app.hewn.me/mcp`. Sign in through AuthKit.
-2. Ask for your next session. The reply says the account isn't enabled and shows your subject.
-3. Run `make user-add SUBJECT=<sub> NAME=Aaron`.
-4. Allow Hewn's tools. Reads and `preview_write` are read-only, so only commits ask for approval.
-
-### 9. Prove it
-
-- Run `docs/qa-script.md` in Claude, including on your phone, and in ChatGPT if you use it.
-- Redeploy once in the middle of a conversation. The agent should notice nothing, because Caddy holds requests while hewn restarts.
+- **First: revoke the Firebase admin service-account key**, then delete or disable the project. It is baked into every `aarondthompson/spotr` image on Docker Hub and sits in the legacy working tree under `gcp/` (gitignored). The wipe removed the copies on the droplet, not these.
+- Delete the Docker Hub repo `aarondthompson/spotr`.
 - Add a free uptime monitor on `https://app.hewn.me/up`.
-- Run `make restore-drill` once.
+- Withdraw the ChatGPT app if it was submitted.
+- Remove the `app.spotr.coach` DNS record.
+- Decide whether to keep `~/code/hewn-legacy/archive/` or move the dump and configs somewhere safer.
 
 ## 9. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| An SDK behaviour differs from the design | P0b reads the pinned source and docs, and its end-to-end tests lock behaviour down (A45–A52). Builders report divergences rather than improvise. |
-| A merge breaks the build after parallel work | Disjoint file ownership, compiling stubs, the prefix rule, per-tool snapshot files, a full `make check` per worktree, and an integrator that merges in a fixed order. |
-| The `preview_write` dispatcher validates generic `arguments` | It validates against the target tool's own inferred schema (A25, A26, A47), so errors read the same as the SDK's. |
-| The Claude/ChatGPT ↔ AuthKit flow is first exercised at go-live | It's isolated in `authn` and the WorkOS config. QA script step 1 tests it, and the allowlist error makes onboarding self-explanatory. |
-| Large program payloads (~60 KB with demo links) | The manual allows dropping link-only columns. Staging means the document is sent once. |
-| Litestream and the app clash (file ownership, checkpoints, two replicators) | Litestream's packaged unit runs as root; the drop-in runs it as `hewn`, and `make ops-check` verifies the drop-in. There's exactly one replicator, and the app never runs TRUNCATE or RESTART checkpoints (design §10.3–§10.4). |
-| Legacy kamal-proxy or Docker still holds ports 80 and 443 | Teardown removes Docker entirely, and `provision.sh` refuses to run while anything other than Caddy listens on 80 or 443. |
-| A restart drops an agent's request | Graceful shutdown finishes in-flight requests, and Caddy holds new ones for up to 15s (design §10.4). Go-live step 9 tests this deliberately. |
-| The deploy and provision scripts are ours to maintain | They're short, shellchecked, and exercised with `--dry-run` in `make ops-check`. A failed health check rolls back automatically, and every step is in the runbook. |
-| A migration breaks a deploy | Migrations run before the listener opens, and a failed health check rolls the binary back automatically. Additive migrations keep the old binary working, and a snapshot is taken first (design §10.3). |
-| Server config drifts from the repo | Everything lives in `deploy/`, and `make provision` is idempotent. Re-running it is how config changes ship. |
-| Caddy or Litestream needs a security fix | Caddy's apt origin is added to unattended-upgrades. Litestream is pinned with its checksum; bumping the pin and re-running `make provision` upgrades it. |
-| golangci-lint isn't installed locally | `make lint` falls back to `go run …@v2.14.0`; CI uses the official action. |
+| Credits run out mid-build | Every slice is a pushed green commit and a ticked ledger row; a cold session resumes at the first unticked slice with no memory of the last one. At worst one slice, about an hour, is redone. |
+| A phase agent loses the thread across four slices | Slices are sequential and each ends in the same loop; `docs/progress.md` and the git log are the thread. The brief tells the agent to re-read them if unsure. |
+| An SDK behaviour differs from the design's facts | K3 reads the pinned source first and locks behaviour down end to end. Builders implement reality and record the divergence. |
+| The skeleton deploys but the Claude ↔ AuthKit flow fails | Found at D1, within the first hours, with one tool deployed and a whole build's worth of time to fix the WorkOS setting. |
+| A later slice needs a schema change | A new additive migration; `TestMigrationsImmutable` makes the alternative impossible. |
+| A tool contract drifts in a way agents would feel | Snapshots show every change; after `v0.1.0` the compatibility test refuses removals and new required inputs. |
+| Future agents re-learn or violate the architecture | `CLAUDE.md`, `docs/decisions/` and `TestImportBoundaries` carry it; the review phase checks the guide matches the code. |
+| A fixture sets up a state the app could never reach | Fixtures go through the tools, never SQL, and assert their own result. |
+| The droplet holds something that isn't legacy Hewn | §4.2's attribution and stop rule. |
+| A deploy breaks mid-phase | Health check by sha; the agent rolls back and continues; the orchestrator fixes between phases. |
+| The owner is away | Only the sign-in waits for them, and it waits without blocking. §8.4 is a checklist. |
 
 ## 10. Orchestration sketch (authored as the Workflow script at launch)
 
 ```js
-phase('Foundation')
-const p0a = await agent(BRIEF_P0A, { label: 'P0a domain & storage', schema: REPORT, effort: 'high' })
-const p0b = await agent(BRIEF_P0B(p0a), { label: 'P0b edge skeleton', schema: REPORT, effort: 'high' })
-// orchestrator step between phases: commit + tag `foundation` (done by p0b's final instruction)
-
-phase('Slices')   // each in its own git worktree branched from `foundation`
-const slices = await parallel(['S1','S2','S3','S4','S5','S6','S7'].map(s => () =>
-  agent(BUILDER_BRIEF + ROW[s], { label: s, phase: 'Slices', schema: REPORT, isolation: 'worktree' })))
-
-phase('Integrate')
-let integ = await agent(INTEGRATOR_BRIEF(slices.filter(Boolean)), { label: 'Integrate', schema: INTEGRATION, effort: 'high' })
-for (let i = 0; i < 2 && !integ.all_green; i++)
-  integ = await agent(INTEGRATOR_RETRY(integ), { label: `Integrate ${i + 2}`, schema: INTEGRATION, effort: 'high' })
-
-phase('Verify')
-for (let round = 0; round < 2; round++) {
-  const found = (await parallel(REVIEWERS.map(r => () =>
-    agent(r.prompt, { label: r.id, phase: 'Verify', schema: FINDINGS, effort: 'high' }))))
-    .filter(Boolean).flatMap(x => x.findings).filter(f => f.severity !== 'low')
-  if (!found.length) break
-  if (found.length > 12) log(`verifying 12 of ${found.length} findings; remainder carried to the report`)
-  const checked = await pipeline(found.slice(0, 12), f =>
-    parallel([0, 1].map(k => () => agent(REFUTE(f, k), { phase: 'Verify', schema: VERDICT, effort: 'medium' })))
-      .then(v => ({ f, survives: v.filter(Boolean).some(x => !x.refuted) })))
-  const real = checked.filter(c => c && c.survives).map(c => c.f)
-  if (!real.length) break
-  const fixes = await parallel(groupByOwner(real).map(g => () =>
-    agent(FIX(g), { label: `fix ${g.owner}`, phase: 'Verify', schema: REPORT, isolation: 'worktree' })))
-  integ = await agent(INTEGRATOR_RETRY(integ, fixes.filter(Boolean)), { label: `Re-integrate ${round + 1}`, schema: INTEGRATION, effort: 'high' })
+// Preflight (§4) and D1/D2 (§8) run in the orchestrator session. The script runs the agents.
+// PHASES is built from docs/progress.md: phases whose slices are all ticked are omitted;
+// a partly done phase is briefed with only its unticked slices.
+phase('Build')
+let prev = null
+for (const p of PHASES) {                                   // e.g. ['K', 'A', 'W', 'T']
+  prev = await agent(COMMON_BRIEF + SECTION[p] + UNTICKED[p] + (prev ? SUMMARY(prev) : ''),
+                     { label: p, phase: 'Build', schema: PHASE_REPORT, effort: 'high' })
+  if (!prev.make_check_passed || !prev.pushed) return { stopped_at: p, report: prev }
+  // after K the orchestrator runs §8.1 outside the script before A starts (two script runs, or a pause)
 }
-return { slices, integ }
+
+phase('Review')
+let findings = null, fixes = []
+for (let round = 0; round < 2; round++) {
+  findings = await agent(REVIEW_BRIEF, { label: `R${round + 1}`, phase: 'Review', schema: FINDINGS, effort: 'high' })
+  const real = findings.findings.filter(f => f.severity !== 'low')
+  if (!real.length) break
+  fixes.push(await agent(FIX_BRIEF(real), { label: `F${round + 1}`, phase: 'Review', schema: PHASE_REPORT, effort: 'high' }))
+}
+return { phases: PHASES, findings, fixes }
 ```
+
+The simplest way to honour the D1 pause is two scripts: one that runs K, then the orchestrator does §8.1, then one that runs A, W, T, R, F. Both are driven from the ledger, so either can be re-run.
