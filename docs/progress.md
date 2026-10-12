@@ -46,7 +46,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Slice | What | Rows | Status |
 |---|---|---|---|
-| W1 | recap rules: training/recap.go, the deepest tables | — | todo |
+| W1 | recap rules: training/recap.go, the deepest tables | — | done 281803b (FuzzNormaliseSet; update and move effects in the same rule) |
 | W2 | record_workout, get_workout, list_recent_workouts, Workout builders, RecordWorkout fixture | A15–A25 A33 A35 A36 A43 A14b A32b | todo |
 | W3 | update_workout, delete_workout | A26 A27 | todo |
 | W4 | update_profile | A34 | todo |
