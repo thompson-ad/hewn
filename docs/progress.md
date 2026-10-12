@@ -19,7 +19,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Slice | What | Rows | Status |
 |---|---|---|---|
-| K1 | scaffold: go.mod, Makefile, lint, cmd/hewn run()+config+version | — | todo |
+| K1 | scaffold: go.mod, Makefile, lint, cmd/hewn run()+config+version | — | done 8423a55 (deps added when first imported; go fix -diff) |
 | K2 | storage: types/errors/ids, sqlite Open/Read/Write, migrator, 0001 whole schema, CHECKSUMS guard, sqlitetest, CLI migrate/user | — | todo |
 | K3 | edge: authn, mcpserver skeleton, get_profile, mcpservertest, hewntest Start/User, arch guard, edge scenarios | A38 A39 A40a A41 A42 | todo |
 | K4 | ops: deploy/, scripts/, CI, README, runbook; landing page at / | — | todo |
