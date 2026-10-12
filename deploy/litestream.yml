@@ -1,13 +1,12 @@
 # /etc/litestream.yml — installed by scripts/provision.sh (design §10.5). No secrets:
 # the two R2 keys come from /etc/hewn/litestream.env through the unit's environment.
-# <R2_ACCOUNT_ID> is filled in at D1; provision.sh refuses to run while it is a placeholder.
 dbs:
   - path: /var/lib/hewn/hewn.db
     replica:
       type: s3
       bucket: hewn-backups
       path: hewn
-      endpoint: https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
+      endpoint: https://1490d962028b985fd679a6caa7ce1f5c.r2.cloudflarestorage.com
       region: auto
       access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
       secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
