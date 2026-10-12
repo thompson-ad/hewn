@@ -72,7 +72,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Item | Status |
 |---|---|
-| D2-deploy: final sha live, restore-check | todo |
+| D2-deploy: final sha live, restore-check | done da69361 (/up ok da69361; metadata exact; 401 + resource_metadata; Litestream replicating; restore-check integrity ok, every table live = restored) |
 | D2-qa: qa-script run with the owner, incl. redeploy mid-conversation | todo |
 | D2-tag: `make baseline`, `v0.1.0` tagged and pushed | todo |
 | D2-report: final report delivered; §8.4 checklist handed over | todo |
