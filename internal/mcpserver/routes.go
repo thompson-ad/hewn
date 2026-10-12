@@ -48,13 +48,19 @@ func (s *server) routes(verifier auth.TokenVerifier) http.Handler {
 	return s.logRequests(mux)
 }
 
-// up is the health check: the reader answers SELECT 1. The body names the
-// running revision so a deploy can wait for exactly its own build.
+// up is the health check: the reader answers SELECT 1 and the library is
+// loaded. The body names the running revision so a deploy can wait for
+// exactly its own build.
 func (s *server) up(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := s.db.Ping(r.Context()); err != nil {
 		s.log.ErrorContext(r.Context(), "health check failed", "error", err.Error())
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if s.lib == nil || s.lib.Len() == 0 {
+		s.log.ErrorContext(r.Context(), "health check failed", "error", "the movement library is not loaded")
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}

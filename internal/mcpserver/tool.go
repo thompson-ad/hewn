@@ -56,7 +56,11 @@ type call struct {
 // enumSchemas declares every enum type's values (design §7.2). A pointer to
 // one of these types is nullable, and nullEnums adds null to its values.
 var enumSchemas = map[reflect.Type]*jsonschema.Schema{
-	reflect.TypeFor[training.LoadUnit](): enumOf(training.LoadUnits),
+	reflect.TypeFor[training.LoadUnit]():      enumOf(training.LoadUnits),
+	reflect.TypeFor[training.MeasureUnit]():   enumOf(training.MeasureUnits),
+	reflect.TypeFor[training.Laterality]():    enumOf(training.Lateralities),
+	reflect.TypeFor[training.Equipment]():     enumOf(training.EquipmentValues),
+	reflect.TypeFor[training.SessionStatus](): enumOf(training.SessionStatuses),
 }
 
 func enumOf[T ~string](values []T) *jsonschema.Schema {

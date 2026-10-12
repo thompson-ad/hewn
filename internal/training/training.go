@@ -39,3 +39,66 @@ func DefaultProfile(updatedAt string) Profile {
 func Timestamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
+
+// MeasureUnit is what a set or a prescription counts. Extensible (UX §9):
+// only reps and seconds exist in step 1.
+type MeasureUnit string
+
+// The measure units.
+const (
+	Reps    MeasureUnit = "reps"
+	Seconds MeasureUnit = "seconds"
+)
+
+// MeasureUnits lists every MeasureUnit, in the order schemas show them.
+var MeasureUnits = []MeasureUnit{Reps, Seconds}
+
+// Laterality says whether a movement is done one side at a time.
+type Laterality string
+
+// The lateralities.
+const (
+	Bilateral   Laterality = "bilateral"
+	Unilateral  Laterality = "unilateral"
+	Alternating Laterality = "alternating"
+)
+
+// Lateralities lists every Laterality, in the order schemas show them.
+var Lateralities = []Laterality{Bilateral, Unilateral, Alternating}
+
+// Equipment is one thing a library movement needs (design §5.8).
+type Equipment string
+
+// EquipmentValues is the library's equipment vocabulary.
+var EquipmentValues = []Equipment{
+	"back_extension_bench", "band", "barbell", "bodyweight", "box", "cable", "dip_station", "dumbbell", "ez_bar",
+	"ghd", "kettlebell", "machine", "preacher_bench", "pull_up_bar", "smith_machine", "trap_bar", "trx",
+}
+
+// Prescription is a slot's dose: sets of a rep or seconds range.
+type Prescription struct {
+	Sets int         `json:"sets" jsonschema:"number of sets; for a unilateral movement, sets per side"`
+	Min  int         `json:"min" jsonschema:"bottom of the rep or seconds range"`
+	Max  int         `json:"max" jsonschema:"top of the rep or seconds range; equal to min for a single number"`
+	Unit MeasureUnit `json:"unit" jsonschema:"what min and max count"`
+}
+
+// LibraryBrief is the part of a library entry a read returns with a movement.
+type LibraryBrief struct {
+	ID              string      `json:"id" jsonschema:"the library entry's id"`
+	Name            string      `json:"name" jsonschema:"the library entry's name"`
+	Family          string      `json:"family" jsonschema:"substitution group: movements in one family fill the same slot"`
+	Equipment       []Equipment `json:"equipment" jsonschema:"everything the movement needs"`
+	DemoURL         string      `json:"demo_url" jsonschema:"demo video"`
+	LoadProgression string      `json:"load_progression" jsonschema:"how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only"`
+	CautionTags     []string    `json:"caution_tags" jsonschema:"screening flags such as axial_compression or deep_knee_flexion; empty when none"`
+}
+
+// MovementBrief is one of the user's movements as reads return it.
+type MovementBrief struct {
+	ID         string        `json:"id" jsonschema:"the movement's id"`
+	Name       string        `json:"name" jsonschema:"the movement's name"`
+	Laterality Laterality    `json:"laterality" jsonschema:"unilateral movements are recorded per side"`
+	RepUnit    MeasureUnit   `json:"rep_unit" jsonschema:"what its sets count"`
+	Library    *LibraryBrief `json:"library" jsonschema:"the library entry it links to; null when unlinked"`
+}

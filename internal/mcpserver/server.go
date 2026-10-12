@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thompson-ad/hewn/internal/sqlite"
+	"github.com/thompson-ad/hewn/internal/training"
 )
 
 // Config is what the edge needs to know about where it is deployed.
@@ -39,6 +40,7 @@ type Config struct {
 type server struct {
 	cfg     Config
 	db      *sqlite.DB
+	lib     *training.Library
 	now     func() time.Time
 	log     *slog.Logger
 	mcp     *mcp.Server
@@ -46,14 +48,16 @@ type server struct {
 }
 
 // New builds the whole HTTP handler: every route in routes.go, behind the
-// request log. now may be nil (time.Now).
-func New(cfg Config, db *sqlite.DB, verifier auth.TokenVerifier, now func() time.Time, log *slog.Logger) http.Handler {
+// request log. lib is the movement library (training.LoadLibrary); now may
+// be nil (time.Now).
+func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVerifier, now func() time.Time, log *slog.Logger) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
 	s := &server{
 		cfg:     cfg,
 		db:      db,
+		lib:     lib,
 		now:     now,
 		log:     log,
 		unknown: &subjectLog{last: map[string]time.Time{}},

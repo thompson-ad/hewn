@@ -16,6 +16,7 @@ import (
 	"github.com/thompson-ad/hewn/internal/authn"
 	"github.com/thompson-ad/hewn/internal/mcpserver"
 	"github.com/thompson-ad/hewn/internal/sqlite"
+	"github.com/thompson-ad/hewn/internal/training"
 )
 
 // shutdownBudget is how long in-flight requests get after a signal; systemd
@@ -52,6 +53,11 @@ func runServe(ctx context.Context, cfg config, stderr io.Writer) error {
 		log.Info("migrated", "from", res.From, "to", res.To, "snapshot", res.Snapshot)
 	}
 
+	lib, err := training.LoadLibrary()
+	if err != nil {
+		return fmt.Errorf("movement library: %w", err)
+	}
+
 	ac := authn.Config{Issuer: cfg.Issuer, Audience: cfg.Audience, JWKSURL: cfg.JWKSURL, Log: log}
 	if cfg.Env == envDevelopment {
 		ac.DevToken, ac.DevSubject = cfg.DevToken, cfg.DevSubject
@@ -66,7 +72,7 @@ func runServe(ctx context.Context, cfg config, stderr io.Writer) error {
 		PublicURL:           cfg.PublicURL,
 		Issuer:              cfg.Issuer,
 		LocalhostProtection: cfg.Env == envDevelopment,
-	}, db, verifier.Verify, nil, log)
+	}, db, lib, verifier.Verify, nil, log)
 
 	srv := &http.Server{
 		Handler:           handler,

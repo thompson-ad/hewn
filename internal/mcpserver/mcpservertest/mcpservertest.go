@@ -21,6 +21,7 @@ import (
 	"github.com/thompson-ad/hewn/internal/mcpserver"
 	"github.com/thompson-ad/hewn/internal/sqlite"
 	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
+	"github.com/thompson-ad/hewn/internal/training"
 )
 
 // Options vary the server under test.
@@ -53,6 +54,10 @@ func Start(tb testing.TB, opts Options) *Server {
 	if err != nil {
 		tb.Fatalf("mcpservertest: verifier: %v", err)
 	}
+	lib, err := training.LoadLibrary()
+	if err != nil {
+		tb.Fatalf("mcpservertest: library: %v", err)
+	}
 	version := opts.Version
 	if version == "" {
 		version = "test"
@@ -63,7 +68,7 @@ func Start(tb testing.TB, opts Options) *Server {
 		Issuer:              iss.URL,
 		LocalhostProtection: true,
 		PanicToolForTests:   opts.PanicTool,
-	}, db, verifier.Verify, opts.Now, log)
+	}, db, lib, verifier.Verify, opts.Now, log)
 	ts.Start()
 	tb.Cleanup(ts.Close)
 	return &Server{URL: url, DB: db, Issuer: iss, Logs: logs}

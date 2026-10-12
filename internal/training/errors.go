@@ -81,3 +81,16 @@ func Internal(requestID string) *Error {
 	return &Error{Code: CodeInternal, Message: "something went wrong on the server (request " + requestID + ")",
 		Hint: "retry once; if it fails again, tell the user and quote the request id"}
 }
+
+// Under returns a copy of e whose field sits under prefix: "id" under
+// "resolutions[2].movement" is "resolutions[2].movement.id".
+func (e *Error) Under(prefix string) *Error {
+	c := *e
+	switch {
+	case c.Field == "":
+		c.Field = prefix
+	case prefix != "":
+		c.Field = prefix + "." + c.Field
+	}
+	return &c
+}

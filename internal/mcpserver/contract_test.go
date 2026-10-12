@@ -3,7 +3,9 @@ package mcpserver_test
 import (
 	"bufio"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +18,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thompson-ad/hewn/internal/authn/authntest"
+	"github.com/thompson-ad/hewn/internal/mcpserver"
 	"github.com/thompson-ad/hewn/internal/mcpserver/mcpservertest"
+	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
+	"github.com/thompson-ad/hewn/internal/training"
 )
 
 var update = os.Getenv("HEWN_UPDATE_GOLDEN") == "1"
@@ -213,5 +218,18 @@ func TestMCPRejectsGETInStatelessMode(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET /mcp = %d, want 405", resp.StatusCode)
+	}
+}
+
+// /up is 503 unless the movement library is loaded (design §10.2).
+func TestUpNeedsTheLibrary(t *testing.T) {
+	t.Parallel()
+	for name, lib := range map[string]*training.Library{"nil": nil, "empty": {}} {
+		h := mcpserver.New(mcpserver.Config{Version: "v"}, sqlitetest.Open(t), lib, nil, nil, slog.New(slog.DiscardHandler))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/up", nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s library: /up = %d, want 503", name, rec.Code)
+		}
 	}
 }

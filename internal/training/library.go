@@ -1,0 +1,174 @@
+package training
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// LibraryMovement is one entry of the shared, read-only movement library
+// (docs/movement-schema.md). It supplies metadata; it never owns history.
+type LibraryMovement struct {
+	ID                string      `json:"id"`
+	Name              string      `json:"name"`
+	SourceName        string      `json:"source_name,omitzero"`
+	BodyRegion        string      `json:"body_region"`
+	PrimaryMuscles    []string    `json:"primary_muscles"`
+	SecondaryMuscles  []string    `json:"secondary_muscles"`
+	MovementPattern   string      `json:"movement_pattern"`
+	Family            string      `json:"family"`
+	Equipment         []Equipment `json:"equipment"`
+	Mechanic          string      `json:"mechanic"`
+	Laterality        Laterality  `json:"laterality"`
+	ResistanceProfile string      `json:"resistance_profile"`
+	FatigueCost       string      `json:"fatigue_cost"`
+	SkillDemand       string      `json:"skill_demand"`
+	RepRangeFit       []int       `json:"rep_range_fit"`
+	RepUnit           MeasureUnit `json:"rep_unit"`
+	LoadProgression   string      `json:"load_progression"`
+	CautionTags       []string    `json:"caution_tags"`
+	ClientDemo        string      `json:"client_demo"`
+}
+
+// Brief is the part of the entry a read returns with a movement.
+func (m LibraryMovement) Brief() LibraryBrief {
+	return LibraryBrief{
+		ID:              m.ID,
+		Name:            m.Name,
+		Family:          m.Family,
+		Equipment:       nonNil(m.Equipment),
+		DemoURL:         m.ClientDemo,
+		LoadProgression: m.LoadProgression,
+		CautionTags:     nonNil(m.CautionTags),
+	}
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// UsableWith reports whether every piece of equipment m needs is available;
+// bodyweight always is.
+func UsableWith(m LibraryMovement, available []Equipment) bool {
+	for _, e := range m.Equipment {
+		if e != "bodyweight" && !slices.Contains(available, e) {
+			return false
+		}
+	}
+	return true
+}
+
+// Library is the loaded movement library with its indexes.
+type Library struct {
+	version   string
+	movements []LibraryMovement
+	byID      map[string]int
+	byKey     map[string]int // Key(name) and Key(source_name) → index
+	families  []string
+}
+
+//go:embed library.json
+var libraryJSON []byte
+
+// LoadLibrary parses the embedded library once per process.
+var LoadLibrary = sync.OnceValues(func() (*Library, error) { return ParseLibrary(libraryJSON) })
+
+// ParseLibrary parses and validates a library document (design §5.8): the
+// schema version is 1.x; ids are unique; no two entries share a Key of their
+// name or source name; equipment, laterality and rep_unit are known values.
+func ParseLibrary(data []byte) (*Library, error) {
+	var doc struct {
+		SchemaVersion string            `json:"schema_version"`
+		Generated     string            `json:"generated"`
+		MovementCount *int              `json:"movement_count"`
+		Movements     []LibraryMovement `json:"movements"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("library: %w", err)
+	}
+	if !strings.HasPrefix(doc.SchemaVersion, "1.") {
+		return nil, fmt.Errorf("library: schema_version %q is not 1.x", doc.SchemaVersion)
+	}
+	if doc.MovementCount != nil && *doc.MovementCount != len(doc.Movements) {
+		return nil, fmt.Errorf("library: movement_count is %d but there are %d movements", *doc.MovementCount, len(doc.Movements))
+	}
+	lib := &Library{
+		version:   doc.SchemaVersion + "+" + doc.Generated,
+		movements: doc.Movements,
+		byID:      map[string]int{},
+		byKey:     map[string]int{},
+	}
+	families := map[string]bool{}
+	for i, m := range doc.Movements {
+		if m.ID == "" {
+			return nil, fmt.Errorf("library: an entry has no id (entry %d)", i)
+		}
+		if _, dup := lib.byID[m.ID]; dup {
+			return nil, fmt.Errorf("library: id %q appears twice", m.ID)
+		}
+		lib.byID[m.ID] = i
+		for _, e := range m.Equipment {
+			if !slices.Contains(EquipmentValues, e) {
+				return nil, fmt.Errorf("library: %s: unknown equipment %q", m.ID, e)
+			}
+		}
+		if !slices.Contains(Lateralities, m.Laterality) {
+			return nil, fmt.Errorf("library: %s: unknown laterality %q", m.ID, m.Laterality)
+		}
+		if !slices.Contains(MeasureUnits, m.RepUnit) {
+			return nil, fmt.Errorf("library: %s: unknown rep_unit %q", m.ID, m.RepUnit)
+		}
+		for _, name := range []string{m.Name, m.SourceName} {
+			if name == "" {
+				continue
+			}
+			k := Key(name)
+			if j, taken := lib.byKey[k]; taken && j != i {
+				return nil, fmt.Errorf("library: %q (%s) and %q (%s) share the key %q", name, m.ID, doc.Movements[j].Name, doc.Movements[j].ID, k)
+			}
+			lib.byKey[k] = i
+		}
+		families[m.Family] = true
+	}
+	for f := range families {
+		lib.families = append(lib.families, f)
+	}
+	slices.Sort(lib.families)
+	return lib, nil
+}
+
+// Version is "<schema_version>+<generated>", e.g. 1.0.0+2026-07-04.
+func (l *Library) Version() string { return l.version }
+
+// Len is the number of entries.
+func (l *Library) Len() int { return len(l.movements) }
+
+// All is every entry, in file order. Callers must not modify it.
+func (l *Library) All() []LibraryMovement { return l.movements }
+
+// Families lists the family values, sorted.
+func (l *Library) Families() []string { return l.families }
+
+// ByID finds an entry by id.
+func (l *Library) ByID(id string) (LibraryMovement, bool) {
+	i, ok := l.byID[id]
+	if !ok {
+		return LibraryMovement{}, false
+	}
+	return l.movements[i], true
+}
+
+// Match finds the entry whose name or source name has the same Key as name.
+func (l *Library) Match(name string) (LibraryMovement, bool) {
+	i, ok := l.byKey[Key(name)]
+	if !ok {
+		return LibraryMovement{}, false
+	}
+	return l.movements[i], true
+}
