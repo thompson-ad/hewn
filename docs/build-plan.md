@@ -70,7 +70,7 @@ Anything on the box in neither list goes under *Not legacy Hewn, to be kept* in 
 - `ssh-add -l` lists the spotr key, and `ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 true` succeeds. If not, the owner runs `ssh-add --apple-use-keychain ~/.ssh/spotr`; nobody else can type the passphrase. Every SSH call in the scripts uses `-o BatchMode=yes`.
 - Every pin resolves: in a scratch module, `go get` the three direct dependencies at the design's versions, and check `proxy.golang.org` lists golangci-lint/v2 v2.14.0.
 - `git status` clean on `main`. `MY INPUTS` all filled; `test -s ~/.config/hewn/litestream.env` succeeds (never read it).
-- **Create and push the repo now**: `gh repo create thompson-ad/hewn --private --source ~/code/hewn --push`. From here, every commit is pushed as it is made.
+- **The repo exists**: `thompson-ad/hewn`, private, with `origin` set and `main` tracking it (ledger item P-repo). Confirm `git fetch origin && git status -sb` shows `main...origin/main` with nothing behind. From here, every commit is pushed as it is made.
 
 ### 4.2 Droplet inventory (read-only, redacted)
 

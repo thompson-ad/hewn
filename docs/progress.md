@@ -9,7 +9,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 | Item | Status |
 |---|---|
 | P-laptop: toolchain, pins, ssh-agent key, inputs present | todo |
-| P-repo: `thompson-ad/hewn` created, first commit pushed | todo |
+| P-repo: `thompson-ad/hewn` created, first commit pushed | done d5589fd (private; origin = git@github.com:thompson-ad/hewn.git; main tracks origin/main) |
 | P-inventory: `docs/droplet-inventory.md` committed | todo |
 | P-backup: legacy dump + configs in `~/code/hewn-legacy/archive/` | todo |
 | P-wipe: `scripts/wipe-legacy.sh` run and committed | todo |
