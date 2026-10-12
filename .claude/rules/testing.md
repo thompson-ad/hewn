@@ -17,7 +17,7 @@ The full strategy is `docs/system-design.md` §11. These are the rules that appl
 - **Fixtures** (`hewntest`) reach state through the real tools, never SQL, and are self-verifying: they assert the state they created before returning. Add one only when a second scenario would repeat setup. Raw seeders live in `sqlitetest` and are used only by `sqlite`'s own tests.
 - **Builders** compose inputs: `Program()…Markdown()`, `Workout()…Build()`, `Sets()`. Prefer a builder call to a hand-written JSON literal.
 - **Readability over DRY.** Duplication in a test is fine. A helper more complex than the behaviour under test is not. Don't export private functions to test them.
-- **Time** is injected: tests pass `now`; expiry and refresh tests run in `synctest` bubbles. Nothing calls `time.Now()`.
+- **Time.** Rules and tool handlers get `now` injected (`hewntest.WithClock`, `mcpservertest.Options.Now`); a rule never reads the clock. Tokens are verified against the real clock (decision 0022), so token helpers (`hewntest.Expired`, `authntest`) and log-polling loops read `time.Now()`; never inject a fixed clock into token expiry. Expiry and refresh tests run in `synctest` bubbles.
 - **Inside a `synctest` bubble nothing listens on a socket** (`httptest.NewServer`): a goroutine blocked on the network stops fake time. Use `authntest.NewInMemoryIssuer` and `httptest.NewRecorder`.
 - **Middleware is tested directly over HTTP** (A38): it runs on every request.
 - **The request log line is written after the response is sent**: a test that reads it must poll the log, not read it once.

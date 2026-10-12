@@ -87,7 +87,10 @@ It restores the latest replica to `/var/lib/hewn/restore-check.db`, runs `PRAGMA
 
 ```
 sudo systemctl stop hewn
-cd /var/lib/hewn && sudo mkdir -p aside && sudo mv hewn.db hewn.db-wal hewn.db-shm .hewn.db-litestream aside/ 2>/dev/null
+# /var/lib/hewn is 0700 hewn:hewn, so every step runs under sudo with absolute paths (no cd)
+sudo mkdir -p /var/lib/hewn/aside
+sudo sh -c 'for f in hewn.db hewn.db-wal hewn.db-shm .hewn.db-litestream; do [ -e "/var/lib/hewn/$f" ] && mv "/var/lib/hewn/$f" /var/lib/hewn/aside/; done; true'
+sudo ls -A /var/lib/hewn   # hewn.db must not be listed before you restore
 sudo systemd-run --wait --pty --uid=hewn --gid=hewn -p EnvironmentFile=/etc/hewn/litestream.env \
   /usr/bin/litestream restore -config /etc/litestream.yml /var/lib/hewn/hewn.db
 # point in time: add -timestamp 2026-10-12T06:00:00Z before the path
@@ -95,7 +98,7 @@ sudo -u hewn sqlite3 /var/lib/hewn/hewn.db 'PRAGMA integrity_check'
 sudo systemctl start hewn
 ```
 
-Pre-migration snapshots (`/var/lib/hewn/snapshots/pre-migrate-<from>-to-<to>-<UTC>.db`) are a second, local way back from a bad migration: stop `hewn`, move the live files aside as above, copy the snapshot to `hewn.db` as `hewn`, start the previous release with `make rollback`.
+Pre-migration snapshots (`/var/lib/hewn/snapshots/pre-migrate-<from>-to-<to>-<UTC>.db`) are a second, local way back from a bad migration: stop `hewn`, move the live files aside as above, `sudo -u hewn cp /var/lib/hewn/snapshots/<snapshot>.db /var/lib/hewn/hewn.db`, start the previous release with `make rollback`.
 
 ## Local agent QA
 
