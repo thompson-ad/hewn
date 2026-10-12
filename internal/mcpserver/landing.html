@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hewn</title>
+<meta name="description" content="Hewn is a workout tracker you use through your AI assistant: it keeps your program and what you lifted, and your assistant does the talking.">
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1b; --bg: #fbfaf7; --muted: #5d5b55; --rule: #dedbd2; --code: #f0ede5; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #ecebe6; --bg: #171715; --muted: #a8a59c; --rule: #33322e; --code: #23221f; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 40rem; margin: 0 auto; padding: 3rem 1rem 4rem; }
+  h1 { font-size: 2.2rem; margin: 0 0 .25rem; letter-spacing: -.02em; }
+  h2 { font-size: 1.15rem; margin: 2.25rem 0 .5rem; }
+  p, li { color: var(--fg); }
+  .lede { color: var(--muted); font-size: 1.1rem; margin-top: 0; }
+  code { background: var(--code); padding: .1rem .35rem; border-radius: 4px; font-size: .95em; overflow-wrap: anywhere; }
+  .url { display: block; padding: .75rem 1rem; margin: .75rem 0; background: var(--code); border-radius: 6px; font: 1rem ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  ol { padding-left: 1.25rem; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .9rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+<h1>Hewn</h1>
+<p class="lede">A workout tracker you use through your AI assistant.</p>
+
+<p>Hewn keeps your training program, your lifts and what you actually did, and nothing else. There is no app to open: you ask Claude or ChatGPT for today's session before you train, tell it how it went afterwards (a voice note is fine), and it records the workout once you've confirmed it. History stays with each of your movements, so it carries across programs and gyms.</p>
+<p>Hewn stores facts and gives them back. It never tells you what to lift; you decide.</p>
+
+<h2>Connect it</h2>
+<p>Hewn is an MCP server. Its address is:</p>
+<code class="url">{{.MCPURL}}</code>
+
+<p><strong>Claude</strong> (web, desktop or mobile)</p>
+<ol>
+  <li>Open <em>Settings → Connectors</em> and choose <em>Add custom connector</em>.</li>
+  <li>Name it Hewn and paste the address above.</li>
+  <li>Choose <em>Connect</em> and sign in when asked.</li>
+</ol>
+
+<p><strong>ChatGPT</strong></p>
+<ol>
+  <li>Open <em>Settings → Apps &amp; Connectors</em>; under <em>Advanced settings</em>, turn on developer mode.</li>
+  <li>Choose <em>Create</em>, name it Hewn, paste the address above and pick OAuth for authentication.</li>
+  <li>Sign in when asked, then turn Hewn on in a chat.</li>
+</ol>
+
+<p>Hewn is invite-only for now. After you first sign in, the owner enables your account; until then every request politely says so.</p>
+
+<h2>Then try</h2>
+<ul>
+  <li>“Here's my program, import it into Hewn.”</li>
+  <li>“What's my next session?”</li>
+  <li>“Log today: bench 3 × 8 at 80 kg, skipped the last accessory for time.”</li>
+  <li>“How has my squat gone over the last two months?”</li>
+</ul>
+
+<footer>
+  <p>Source and docs: <a href="https://github.com/thompson-ad/hewn">github.com/thompson-ad/hewn</a>. This page is the only one there is; everything else happens in your assistant.</p>
+</footer>
+</main>
+</body>
+</html>

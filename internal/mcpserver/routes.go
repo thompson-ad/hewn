@@ -43,6 +43,7 @@ func (s *server) routes(verifier auth.TokenVerifier) http.Handler {
 	mux.Handle("/.well-known/oauth-protected-resource", metadata)
 
 	mux.HandleFunc("GET /up", s.up)
+	mux.HandleFunc("GET /{$}", s.landing())
 
 	return s.logRequests(mux)
 }

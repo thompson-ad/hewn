@@ -1,0 +1,9 @@
+# /etc/caddy/Caddyfile — installed by scripts/provision.sh (design §10.4).
+# Automatic HTTPS for app.hewn.me; while hewn restarts, Caddy retries the
+# refused connection for up to 15s, so a deploy is a pause, not an error.
+app.hewn.me {
+	reverse_proxy 127.0.0.1:8080 {
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
+}

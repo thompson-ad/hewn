@@ -1,0 +1,126 @@
+# Hewn — runbook
+
+How to run Hewn in production and locally. The design behind it is `docs/system-design.md` §10; the host as it was found and wiped is `docs/droplet-inventory.md`.
+
+**Where:** DigitalOcean droplet `165.227.236.140` (Ubuntu 24.04, amd64), `app.hewn.me`. SSH as `aaron` with `~/.ssh/spotr`, which is passphrase-protected and must be in ssh-agent (`ssh-add --apple-use-keychain ~/.ssh/spotr`). Every script uses `-o BatchMode=yes`, so a missing key fails at once instead of prompting. The Makefile's `HOST` and `SSH_KEY` hold the address and key.
+
+**What runs:** one systemd unit, `hewn.service`, in which Litestream (`/usr/bin/litestream replicate -exec …`) supervises `/opt/hewn/current/hewn serve` and streams `/var/lib/hewn/hewn.db` to the R2 bucket `hewn-backups`. Caddy terminates HTTPS and proxies to `127.0.0.1:8080`.
+
+| Path on the host | Contents |
+|---|---|
+| `/opt/hewn/releases/<sha>/hewn` | one root-owned binary per deployed commit |
+| `/opt/hewn/current` | symlink to the live release |
+| `/var/lib/hewn/` | `hewn.db` and its WAL, `snapshots/` (pre-migration copies, newest 5), Litestream's state |
+| `/etc/hewn/hewn.env` | non-secret config, from `deploy/hewn.env` |
+| `/etc/hewn/litestream.env` | the two R2 keys (0600), from `~/.config/hewn/litestream.env` on the laptop |
+| `/etc/litestream.yml`, `/etc/caddy/Caddyfile`, `/etc/systemd/system/hewn.service` | from `deploy/` |
+
+## Provision (once; orchestrator)
+
+Prerequisites: `deploy/hewn.env` has the real `OAUTH_ISSUER` and `deploy/litestream.yml` the real R2 account id, committed; `~/.config/hewn/litestream.env` holds `LITESTREAM_ACCESS_KEY_ID=…` and `LITESTREAM_SECRET_ACCESS_KEY=…` (mode 0600; never print it).
+
+```
+make provision
+```
+
+It refuses while a `<…>` placeholder remains or anything but Caddy listens on 80/443; installs `sqlite3`, `curl` and Caddy (adding Caddy's apt origin to unattended-upgrades); creates the `hewn` system user and the directories; installs Litestream 0.5.17 from `litestream-0.5.17-linux-x86_64.deb`, checksum-verified, and disables the packaged `litestream.service`; installs the config files and streams the secrets file over stdin; validates the Caddyfile and the unit on the host; enables Caddy and `hewn`. It does not start `hewn`: the first deploy does. Re-running it pushes changed config.
+
+After the first deploy, record the unit's exposure score here:
+
+```
+ssh -i ~/.ssh/spotr aaron@165.227.236.140 'systemd-analyze security hewn.service | tail -1'
+```
+
+Security score: _not yet recorded (D1)_.
+
+## Deploy
+
+```
+make deploy
+```
+
+From a clean, committed tree only. It builds the static linux/amd64 binary stamped with the commit, uploads it to `/opt/hewn/releases/<sha>/`, switches `current` atomically, restarts `hewn` (which snapshots and migrates before it listens) and waits up to 30 s for `/up` to answer `ok <sha>`. Caddy holds requests for up to 15 s while `hewn` restarts, so clients see a pause, not an error. On success it keeps the newest five releases.
+
+On a failed health check it prints the last 50 journal lines and the exact rollback command, and exits non-zero.
+
+## Roll back
+
+```
+make rollback SHA=<sha>
+```
+
+Points `current` at that release (a unique prefix is enough), restarts and health-checks it. A migration that already ran stays applied: migrations are additive, so the older binary starts against the newer schema (it logs a warning and carries on).
+
+## Enable a user (orchestrator)
+
+A new user connects Claude or ChatGPT to `https://app.hewn.me/mcp` and signs in through AuthKit. Their calls answer `forbidden … (subject <sub>)`, and the journal has a warn line `unknown subject <sub>` (at most once per subject per hour). Then:
+
+```
+make logs                                   # find "unknown subject user_…"
+make user-add SUBJECT=user_01… NAME=Aaron   # sudo -u hewn /opt/hewn/current/hewn user add …
+scripts/remote.sh users                     # list enabled users
+```
+
+`hewn user remove --subject <sub>` disables a user who has no training data; it refuses otherwise (decision 0017).
+
+## Logs
+
+```
+make logs        # journalctl -u hewn -f -o cat, over SSH
+```
+
+One JSON line per request: method, path, status, duration, user id, tool, error code, request id. An `internal` error quoted by an agent carries a request id; search the journal for it to find the stack. Tokens, `Authorization` headers, profile bodies and notes are never logged.
+
+## Backups and restore
+
+Litestream replicates continuously to `s3://hewn-backups/hewn` on Cloudflare R2. Exactly one replicator runs: the `hewn.service` process. Litestream adds `_litestream_seq` and `_litestream_lock` tables; ignore them in row counts.
+
+**Check a restore** without touching the live database:
+
+```
+make restore-check
+```
+
+It restores the latest replica to `/var/lib/hewn/restore-check.db`, runs `PRAGMA integrity_check`, prints per-table row counts next to the live database's (excluding `_litestream_*`), and deletes the copy. Run it once at go-live and whenever you want reassurance.
+
+**Restore for real** (on the host):
+
+```
+sudo systemctl stop hewn
+cd /var/lib/hewn && sudo mkdir -p aside && sudo mv hewn.db hewn.db-wal hewn.db-shm .hewn.db-litestream aside/ 2>/dev/null
+sudo systemd-run --wait --pty --uid=hewn --gid=hewn -p EnvironmentFile=/etc/hewn/litestream.env \
+  /usr/bin/litestream restore -config /etc/litestream.yml /var/lib/hewn/hewn.db
+# point in time: add -timestamp 2026-10-12T06:00:00Z before the path
+sudo -u hewn sqlite3 /var/lib/hewn/hewn.db 'PRAGMA integrity_check'
+sudo systemctl start hewn
+```
+
+Pre-migration snapshots (`/var/lib/hewn/snapshots/pre-migrate-<from>-to-<to>-<UTC>.db`) are a second, local way back from a bad migration: stop `hewn`, move the live files aside as above, copy the snapshot to `hewn.db` as `hewn`, start the previous release with `make rollback`.
+
+## Local agent QA
+
+```
+make run-dev
+```
+
+Starts `hewn serve` on `127.0.0.1:8080` with `HEWN_ENV=development`, a database in `build/dev/` and a dev token (printed; kept in `build/dev/token`). Enable the dev user once, in another terminal:
+
+```
+HEWN_DB_PATH=build/dev/hewn.db go run ./cmd/hewn user add --subject dev --name Dev
+```
+
+Add it to Claude Code as an HTTP MCP server:
+
+```
+claude mcp add --transport http hewn-dev http://127.0.0.1:8080/mcp --header "Authorization: Bearer $(cat build/dev/token)"
+```
+
+Then run `docs/qa-script.md` (from T4) against it before deploying. The dev token works only when `HEWN_ENV=development`; `serve` refuses to start with a dev token in production.
+
+## Smoke test
+
+```
+make smoke
+```
+
+Builds the binary for this machine and checks it end to end on a free loopback port: `/up`, the landing page, both metadata documents, the 401, `tools/list` (one tool per snapshot file), `user add` and `user list`, and a clean exit on SIGTERM. CI runs it on every push.

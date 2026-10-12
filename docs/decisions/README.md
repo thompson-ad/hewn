@@ -40,3 +40,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0017](0017-operator-cli-never-migrates-or-deletes-history.md) | The operator CLI enables and disables accounts; it never migrates or deletes history |
 | [0018](0018-the-edge-as-the-pinned-sdk-runs-it.md) | The edge as go-sdk v1.8.0 actually runs it: rebinding guard, protocol, request log, JWKS, test seams |
 | [0019](0019-toolchain-go1272-for-standard-library-fixes.md) | Build with toolchain go1.27.2 for standard-library security fixes |
+| [0020](0020-ops-as-built-for-the-skeleton.md) | Operations as built for the skeleton: landing template, Litestream asset, shared switch path |

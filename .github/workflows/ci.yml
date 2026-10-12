@@ -1,0 +1,47 @@
+# CI (design §10.7): make check, lint, shellcheck, the unit verified with
+# stubs, and the binary smoke test. One job on the droplet's Ubuntu release.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly, so govulncheck sees new advisories without a push
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: make check
+        run: make check
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: systemd-analyze verify (with stubs)
+        run: |
+          sudo install -d /opt/hewn/current /etc/hewn
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /opt/hewn/current/hewn /usr/bin/litestream >/dev/null
+          sudo chmod 0755 /opt/hewn/current/hewn /usr/bin/litestream
+          sudo touch /etc/hewn/hewn.env /etc/hewn/litestream.env
+          id hewn >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin hewn
+          systemd-analyze verify deploy/hewn.service
+
+      - name: make smoke
+        run: make smoke

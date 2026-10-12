@@ -52,7 +52,7 @@ build:
 # Local server for agent QA through Claude Code (docs/runbook.md).
 run-dev:
 	@mkdir -p $(DEV_DIR)
-	@test -s $(DEV_DIR)/token || (LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 32 > $(DEV_DIR)/token)
+	@test -s $(DEV_DIR)/token || (od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > $(DEV_DIR)/token)
 	@echo "dev token (Authorization: Bearer <token>): $$(cat $(DEV_DIR)/token)"
 	@echo "MCP URL: http://$(DEV_ADDR)/mcp   enable the dev user once: HEWN_DB_PATH=$(DEV_DB) go run ./cmd/hewn user add --subject dev --name Dev"
 	HEWN_ENV=development HEWN_ADDR=$(DEV_ADDR) HEWN_PUBLIC_URL=http://$(DEV_ADDR) HEWN_DB_PATH=$(DEV_DB) \

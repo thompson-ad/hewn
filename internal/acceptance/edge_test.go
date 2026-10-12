@@ -252,3 +252,37 @@ func logLine(t *testing.T, logs, msg string) map[string]any {
 	t.Fatalf("no log line with msg %q in:\n%s", msg, logs)
 	return nil
 }
+
+// The front door (design §10.2, decision 0014): a visitor to the domain sees
+// what Hewn is and how to connect, with no scripts and no user data.
+func TestLanding_FrontDoorSaysHowToConnect(t *testing.T) {
+	t.Parallel()
+	// Given a server with an enabled user
+	srv := hewntest.Start(t)
+	srv.User(t, "Aaron")
+
+	// When a browser asks for /
+	resp := srv.Get(t, "/")
+
+	// Then it is an HTML page naming the MCP URL and both hosts, cached for an hour
+	if resp.Status != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("GET / = %d %s", resp.Status, resp.Header.Get("Content-Type"))
+	}
+	for _, want := range []string{srv.URL() + "/mcp", "Claude", "ChatGPT", "github.com/thompson-ad/hewn"} {
+		if !strings.Contains(resp.Body, want) {
+			t.Errorf("the page does not mention %q", want)
+		}
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=3600" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	// And it carries no scripts and nothing about any user
+	if strings.Contains(strings.ToLower(resp.Body), "<script") || strings.Contains(resp.Body, "Aaron") {
+		t.Error("the landing page has a script or user data")
+	}
+
+	// And only the root is the page: anything else is not found
+	if resp := srv.Get(t, "/nothing-here"); resp.Status != 404 {
+		t.Errorf("GET /nothing-here = %d, want 404", resp.Status)
+	}
+}

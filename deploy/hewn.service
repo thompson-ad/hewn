@@ -1,0 +1,39 @@
+# /etc/systemd/system/hewn.service — installed by scripts/provision.sh (design §10.4).
+# One unit: Litestream supervises the app as its child and replicates its database.
+[Unit]
+Description=Hewn MCP server (Litestream supervises and replicates)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=hewn
+Group=hewn
+EnvironmentFile=/etc/hewn/hewn.env
+EnvironmentFile=/etc/hewn/litestream.env
+ExecStart=/usr/bin/litestream replicate -exec "/opt/hewn/current/hewn serve"
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15s
+StateDirectory=hewn
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/hewn
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
