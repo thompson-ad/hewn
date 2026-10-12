@@ -11,7 +11,7 @@ import (
 // ProgramSlots loads every slot of the user's program, by session ordinal,
 // each with its movement.
 func (tx *Tx) ProgramSlots(userID, programID string) (map[int][]training.Slot, error) {
-	rows, err := tx.slots(userID, programID, nil)
+	rows, err := tx.slots(userID, programID, nil, nil)
 	if err != nil {
 		return nil, err
 	}

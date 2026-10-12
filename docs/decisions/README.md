@@ -45,3 +45,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0022](0022-recaps-as-built.md) | Recaps as built: the normalisation's edges, WorkoutOut's timestamps, the echo read back |
 | [0023](0023-corrections-as-built.md) | Corrections as built: an update stays in its workout's program; a delete previews what goes |
 | [0024](0024-profile-update-as-built.md) | Profile update as built: replace is exact, append trims, and the body has a ceiling |
+| [0025](0025-session-read-as-built.md) | Session read as built: what a status means, what counts as history, and in what order |

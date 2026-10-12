@@ -71,6 +71,7 @@ var enumSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[training.Reason]():            enumOf(training.Reasons),
 	reflect.TypeFor[training.Side]():              enumOf(training.Sides),
 	reflect.TypeFor[training.ProfileMode]():       enumOf(training.ProfileModes),
+	reflect.TypeFor[training.ReadStatus]():        enumOf(training.ReadStatuses),
 	reflect.TypeFor[programStatus]():              enumOf([]programStatus{programOK, noActiveProgram}),
 }
 

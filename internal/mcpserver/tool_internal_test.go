@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -68,5 +69,14 @@ func TestSchemaForMakesNullableEnumsAcceptNull(t *testing.T) {
 	}
 	if err := resolved.Validate(v); err != nil {
 		t.Errorf("null in a nullable enum failed validation: %v", err)
+	}
+}
+
+// The version get_next_session reports is the one the manual's title gives.
+func TestManualVersionMatchesItsTitle(t *testing.T) {
+	t.Parallel()
+	title, _, _ := strings.Cut(manualText, "\n")
+	if !strings.HasSuffix(title, "("+manualVersion+")") {
+		t.Errorf("manual title %q does not end with (%s)", title, manualVersion)
 	}
 }

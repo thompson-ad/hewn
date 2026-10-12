@@ -1,0 +1,129 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/thompson-ad/hewn/internal/training"
+)
+
+// PastPerformances loads the user's performances of the given movements,
+// newest first: by the workout's date, then by when it was recorded, then
+// later in the workout first. A dropped performance has no movement, so it
+// never appears. It returns at most limit.
+func (tx *Tx) PastPerformances(userID string, movementIDs []string, limit int) ([]training.PastPerformance, error) {
+	ids, err := json.Marshal(movementIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
+			p.status, m.id, m.name, p.notes
+		FROM performances p
+		JOIN workouts w ON w.id = p.workout_id
+		JOIN movements m ON m.id = p.movement_id AND m.user_id = w.user_id
+		LEFT JOIN sessions s ON s.program_id = w.program_id AND s.ordinal = w.ordinal
+		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?))
+		ORDER BY w.performed_on DESC, w.created_at DESC, w.id DESC, p.position DESC
+		LIMIT ?`, userID, string(ids), limit)
+	if err != nil {
+		return nil, fmt.Errorf("past performances: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []training.PastPerformance{}
+	var performanceIDs []string
+	for rows.Next() {
+		var (
+			pid                     string
+			p                       training.PastPerformance
+			programID, title, notes sql.NullString
+			ordinal, week, day      sql.NullInt64
+			status                  string
+		)
+		if err := rows.Scan(&pid, &p.WorkoutID, &p.PerformedOn, &p.Gym, &programID, &ordinal, &week, &day, &title,
+			&status, &p.Movement.ID, &p.Movement.Name, &notes); err != nil {
+			return nil, err
+		}
+		p.ProgramID, p.Status, p.Notes = nullString(programID), training.PerformanceStatus(status), nullString(notes)
+		if ordinal.Valid {
+			p.Session = &training.SessionOut{Ordinal: int(ordinal.Int64), Week: nullInt(week), Day: nullInt(day), Title: nullString(title)}
+		}
+		p.Sets = []training.SetOut{}
+		performanceIDs = append(performanceIDs, pid)
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sets, err := tx.setsOf(userID, performanceIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, pid := range performanceIDs {
+		if s, ok := sets[pid]; ok {
+			out[i].Sets = s
+		}
+	}
+	return out, nil
+}
+
+// setsOf loads the sets of the user's performances, by performance id, in order.
+func (tx *Tx) setsOf(userID string, performanceIDs []string) (map[string][]training.SetOut, error) {
+	out := map[string][]training.SetOut{}
+	if len(performanceIDs) == 0 {
+		return out, nil
+	}
+	ids, err := json.Marshal(performanceIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT s.performance_id, s.position, s.side, s.value, s.unit, s.load, s.load_unit, s.notes
+		FROM sets s JOIN performances p ON p.id = s.performance_id JOIN workouts w ON w.id = p.workout_id
+		WHERE w.user_id = ? AND s.performance_id IN (SELECT value FROM json_each(?))
+		ORDER BY s.performance_id, s.position`, userID, string(ids))
+	if err != nil {
+		return nil, fmt.Errorf("sets: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			pid, side, unit string
+			s               training.SetOut
+			load            sql.NullFloat64
+			loadUnit, notes sql.NullString
+		)
+		if err := rows.Scan(&pid, &s.Position, &side, &s.Value, &unit, &load, &loadUnit, &notes); err != nil {
+			return nil, err
+		}
+		s.Side, s.Unit, s.Notes = training.Side(side), training.MeasureUnit(unit), nullString(notes)
+		if load.Valid {
+			s.Load = new(load.Float64)
+		}
+		if loadUnit.Valid {
+			s.LoadUnit = new(training.LoadUnit(loadUnit.String))
+		}
+		out[pid] = append(out[pid], s)
+	}
+	return out, rows.Err()
+}
+
+// LatestBodyweight loads the user's latest bodyweight entry, by the date it
+// was measured and then by when it was recorded (design §5.7); nil when
+// there is none.
+func (tx *Tx) LatestBodyweight(userID string) (*training.BodyweightEntry, error) {
+	var (
+		b    training.BodyweightEntry
+		unit string
+	)
+	err := tx.tx.QueryRowContext(tx.ctx, `SELECT value, unit, measured_on FROM bodyweight_entries WHERE user_id = ?
+		ORDER BY measured_on DESC, created_at DESC, id DESC LIMIT 1`, userID).Scan(&b.Value, &unit, &b.MeasuredOn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest bodyweight: %w", err)
+	}
+	b.Unit = training.LoadUnit(unit)
+	return &b, nil
+}

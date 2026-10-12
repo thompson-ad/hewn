@@ -244,3 +244,31 @@ type WorkoutOut struct {
 	CreatedAt    string           `json:"created_at,omitzero" jsonschema:"when it was first recorded, UTC RFC 3339; absent in a preview"`
 	UpdatedAt    string           `json:"updated_at,omitzero" jsonschema:"when it last changed, UTC RFC 3339; absent in a preview"`
 }
+
+// MovementName names one of the user's movements in a past performance.
+type MovementName struct {
+	ID   string `json:"id" jsonschema:"the movement's id"`
+	Name string `json:"name" jsonschema:"the movement's name"`
+}
+
+// PastPerformance is one earlier performance of a movement, as the session
+// read and progression return it (design §7.3): its sets per side, the
+// date and gym it was done at, and the session it answered.
+type PastPerformance struct {
+	WorkoutID   string            `json:"workout_id" jsonschema:"the workout it belongs to"`
+	PerformedOn string            `json:"performed_on" jsonschema:"the local date it was done"`
+	Gym         string            `json:"gym" jsonschema:"where it was done; machine loads differ between gyms"`
+	ProgramID   *string           `json:"program_id" jsonschema:"the program of the session the workout answered"`
+	Session     *SessionOut       `json:"session" jsonschema:"the session the workout answered"`
+	Status      PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped in for another slot's movement, or added"`
+	Movement    MovementName      `json:"movement" jsonschema:"the movement performed"`
+	Sets        []SetOut          `json:"sets" jsonschema:"the sets in order, each with its side"`
+	Notes       *string           `json:"notes" jsonschema:"the performance's note; null when none"`
+}
+
+// BodyweightEntry is a stored bodyweight reading with the date it was measured.
+type BodyweightEntry struct {
+	Value      float64  `json:"value" jsonschema:"the user's bodyweight"`
+	Unit       LoadUnit `json:"unit" jsonschema:"its unit"`
+	MeasuredOn string   `json:"measured_on" jsonschema:"the local date it was measured"`
+}

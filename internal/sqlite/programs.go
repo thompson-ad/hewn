@@ -148,19 +148,34 @@ func (tx *Tx) ProgramWeeks(userID, programID string) ([]ProgramWeek, error) {
 // WeekSlots loads the slots of one week's sessions, by ordinal then position,
 // each with its movement.
 func (tx *Tx) WeekSlots(userID, programID string, week int) ([]ProgramSlot, error) {
-	return tx.slots(userID, programID, &week)
+	return tx.slots(userID, programID, &week, nil)
 }
 
-// slots loads a program's slots, or one week's when week is not nil.
-func (tx *Tx) slots(userID, programID string, week *int) ([]ProgramSlot, error) {
+// SessionSlots loads one session's slots in position order, each with its
+// movement.
+func (tx *Tx) SessionSlots(userID, programID string, ordinal int) ([]training.Slot, error) {
+	rows, err := tx.slots(userID, programID, nil, &ordinal)
+	if err != nil {
+		return nil, err
+	}
+	out := []training.Slot{}
+	for _, sl := range rows {
+		out = append(out, training.Slot{Position: sl.Position, DocumentName: sl.DocumentName, Prescription: sl.Prescription, Movement: sl.Movement})
+	}
+	return out, nil
+}
+
+// slots loads a program's slots: one week's when week is not nil, one
+// session's when ordinal is not nil.
+func (tx *Tx) slots(userID, programID string, week, ordinal *int) ([]ProgramSlot, error) {
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT sl.ordinal, sl.position, sl.document_name, sl.sets, sl.min_value, sl.max_value, sl.unit,
 			m.id, m.name, m.library_id, m.rep_unit, m.laterality
 		FROM slots sl
 		JOIN sessions s ON s.program_id = sl.program_id AND s.ordinal = sl.ordinal
 		JOIN programs p ON p.id = sl.program_id
 		JOIN movements m ON m.id = sl.movement_id AND m.user_id = p.user_id
-		WHERE p.user_id = ? AND sl.program_id = ? AND (? IS NULL OR s.week = ?)
-		ORDER BY sl.ordinal, sl.position`, userID, programID, week, week)
+		WHERE p.user_id = ? AND sl.program_id = ? AND (? IS NULL OR s.week = ?) AND (? IS NULL OR sl.ordinal = ?)
+		ORDER BY sl.ordinal, sl.position`, userID, programID, week, week, ordinal, ordinal)
 	if err != nil {
 		return nil, fmt.Errorf("slots: %w", err)
 	}
