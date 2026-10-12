@@ -55,7 +55,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Slice | What | Rows | Status |
 |---|---|---|---|
-| T1 | get_next_session, last performances | A06 A10 A11 A12 A13 A20 A40b | todo |
+| T1 | get_next_session, last performances | A06 A10 A11 A12 A13 A20 A40b | done 7fb4d27 (decision 0025; also A14 in the read; A06 progression half in T2) |
 | T2 | get_progression, list_movements, search_library, link_movement | A28 A29 A30 A31 A04b | todo |
 | T3 | sweep (A24 all writes, A37 all tools, A40 WRITE sentence, A41 all snapshots, A12 all reads), journey test, contract-compat guard + `make baseline`, smoke = 16 | sweep | todo |
 | T4 | docs: qa-script, runbook, README, CLAUDE.md final, decisions reconciled | — | todo |
