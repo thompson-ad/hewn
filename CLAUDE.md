@@ -57,4 +57,4 @@ make baseline     freeze the tool-contract baseline (at a tag)
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
 
-- (none yet)
+- A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.

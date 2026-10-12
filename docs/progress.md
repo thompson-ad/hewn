@@ -8,12 +8,12 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Item | Status |
 |---|---|
-| P-laptop: toolchain, pins, ssh-agent key, inputs present | todo |
+| P-laptop: toolchain, pins, ssh-agent key, inputs present | done 4d3cc22 (go1.27.1, make 3.81, gh ok, spotr key in agent, pins resolve, golangci-lint v2.14.0 on proxy, inputs present) |
 | P-repo: `thompson-ad/hewn` created, first commit pushed | done d5589fd (private; origin = git@github.com:thompson-ad/hewn.git; main tracks origin/main) |
-| P-inventory: `docs/droplet-inventory.md` committed | todo |
-| P-backup: legacy dump + configs in `~/code/hewn-legacy/archive/` | todo |
-| P-wipe: `scripts/wipe-legacy.sh` run and committed | todo |
-| P-baseline: updates, ufw, time sync, reboot if required | todo |
+| P-inventory: `docs/droplet-inventory.md` committed | done 4d3cc22 |
+| P-backup: legacy dump + configs in `~/code/hewn-legacy/archive/` | done 4d3cc22 (spotr_prod dump 28 tables, gunzip -t ok; ~/.kamal, init sql, daemon.json) |
+| P-wipe: `scripts/wipe-legacy.sh` run and committed | done 4d3cc22 (exit 0; nothing on 80/443/5432; docker gone) |
+| P-baseline: updates, ufw, time sync, reboot if required | done 4d3cc22 (upgraded, rebooted to 6.8.0-146; fstab swap line repaired, see inventory) |
 
 ## K — skeleton (one agent)
 
