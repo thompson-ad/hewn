@@ -37,7 +37,7 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Slice | What | Rows | Status |
 |---|---|---|---|
-| A1 | parser: programdoc, golden, fuzz | — | todo |
+| A1 | parser: programdoc, golden, fuzz | — | done b0f7b7b |
 | A2 | domain core: library, Key, MovementRef resolution, position, SessionRef, vocabulary | — | todo |
 | A3 | import + preview: addWriteTool, preview_write, import_program, get_program, fixtures | A01 A02 A03 A04a A05 A07 A08 A09 A14a A24 A44 | todo |
 | A4 | skip_session | A32a | todo |
