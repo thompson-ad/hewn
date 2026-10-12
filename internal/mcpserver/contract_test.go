@@ -156,7 +156,14 @@ func TestRequestLogLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	logs := srv.Logs.String()
+	// The request line is written after the response is sent, so the client
+	// can see the result before the line exists: wait for it.
+	var logs string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if logs = srv.Logs.String(); strings.Contains(logs, `"tool":"get_profile"`) {
+			break
+		}
+	}
 	if strings.Contains(logs, token) || strings.Contains(strings.ToLower(logs), "authorization") {
 		t.Error("the log contains the token or an Authorization header")
 	}
