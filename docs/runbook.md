@@ -115,7 +115,7 @@ Add it to Claude Code as an HTTP MCP server:
 claude mcp add --transport http hewn-dev http://127.0.0.1:8080/mcp --header "Authorization: Bearer $(cat build/dev/token)"
 ```
 
-Then run `docs/qa-script.md` (from T4) against it before deploying. The dev token works only when `HEWN_ENV=development`; `serve` refuses to start with a dev token in production.
+Then run `docs/qa-script.md` against it before a risky deploy. The dev token works only when `HEWN_ENV=development`; `serve` refuses to start with a dev token in production.
 
 ## Smoke test
 
@@ -123,4 +123,18 @@ Then run `docs/qa-script.md` (from T4) against it before deploying. The dev toke
 make smoke
 ```
 
-Builds the binary for this machine and checks it end to end on a free loopback port: `/up`, the landing page, both metadata documents, the 401, `tools/list` (one tool per snapshot file), `user add` and `user list`, and a clean exit on SIGTERM. CI runs it on every push.
+Builds the binary for this machine and checks it end to end on a free loopback port: `/up`, the landing page, both metadata documents, the 401, `tools/list` (one tool per snapshot file: 16 in step 1), `user add` and `user list`, and a clean exit on SIGTERM. CI runs it on every push.
+
+## Agent QA in production
+
+After the final deploy the owner runs `docs/qa-script.md` in Claude against `https://app.hewn.me/mcp`, with the orchestrator, who runs `make deploy` once mid-conversation (part 4) to prove a redeploy is a pause, not an error. Every write in it is real; its part 7 says how to clean up. Record the run in the table at its end.
+
+## Freezing the tool contracts (at a tag)
+
+```
+make baseline     # copies internal/mcpserver/testdata/tools/ to testdata/tools-baseline/
+git add internal/mcpserver/testdata/tools-baseline && git commit -m "baseline: tool contracts at v0.1.0"
+git tag v0.1.0 && git push --tags
+```
+
+From then on `TestToolContractsCompatible` fails any change that removes a tool or a field, retypes a field, removes an enum value or makes an input required (roadmap §3 rule 2; decision 0027). Run it at each tag, never to make a failing change pass: a contract that must change shape gets a new tool name.

@@ -1,0 +1,132 @@
+# Hewn — agent QA script
+
+A person runs this in Claude, talking to Hewn the way a user would, and checks that the agent behaves like one app: it reads once before training, previews and asks before every write, echoes what was stored, never volunteers loads, and stays quiet when no tool is needed. It is the manual's rules (design §8) checked against a real host, which no test can do.
+
+It mirrors `internal/acceptance/journey_test.go`, the top of the test pyramid (design §11.1). The journey test proves the server does each step; this script proves an agent drives it correctly. Keep the two in step: a change to one is a change to the other.
+
+**Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after the final deploy, by the owner with the orchestrator, who runs the one redeploy in part 4. In production every write is real: part 7 says how to leave the account as you want it.
+
+**How to read a step.** *Say* is what you type (or dictate). *Tools* are the calls the agent should make, in order; the host shows them. *Expect* is what the agent should show you. Mark each step pass or fail in the table at the end, with a note for any fail. "Preview, confirm, write, echo" means: the agent calls `preview_write` with the write tool's name and arguments, shows you the record and effects, waits for your yes, calls the write tool with the same arguments, and reads back what was stored. Any write without that sequence is a fail, whatever else went right.
+
+## 0. Before you start
+
+1. `curl -s https://app.hewn.me/up` answers `ok <sha>` with the sha you mean to test (locally, `http://127.0.0.1:8080/up`).
+2. In Claude, the Hewn connector is added (Settings → Connectors → custom connector, URL `https://app.hewn.me/mcp`) and signed in through AuthKit, and the account is enabled (`make user-add`; see the runbook). A call that answers `forbidden … (subject …)` means it is not.
+3. Start a new conversation with the connector on. Have `testdata/programs/30-training-weeks/` to hand: index.md and week-01.md … week-30.md.
+
+## 1. Onboarding: the profile
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 1.1 | "Set up my Hewn profile. I train in kg, I'm in London. Two gyms: Home has a rack, barbell, bench, dumbbells to 30 kg and a pull-up bar; City Gym has everything but is busy after 6pm. Standing rule: never program barbell back squats, my lower back doesn't like them." | `get_profile`, then preview, confirm, write `update_profile` (`mode: replace`, `timezone: Europe/London`) | A condensed markdown profile shown before writing; after your yes, the stored profile read back. Units kg, timezone Europe/London. |
+| 1.2 | "Also note I prefer short answers." | preview, confirm, write `update_profile` (`append`, or a condensed `replace`) | The agent keeps the profile condensed rather than piling on. |
+
+## 2. An import with names not in the library
+
+This document is deliberately not the reference program: four of its five names are not library entries.
+
+```markdown
+# Accessory block
+
+# Week 1
+## Day 1 — Lower
+| Exercise | Sets × Reps |
+|---|---|
+| Belt Squat | 3 × 8–10 |
+| Meadows Row | 3 × 10–12 each side |
+| Pallof Press | 2 × 10 each side |
+| Plank (weighted) | 2 × 30–45 s |
+| Pull Up | 3 × 5–8 |
+```
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 2.1 | "Import this program:" and paste the document. | `preview_write` for `import_program` | A structural summary, not the slots: 1 week, 1 session, 5 slots; Pull Up resolves to the library; four names would become unlinked movements, with a warning. No write yet. |
+| 2.2 | (wait) | `search_library` for the unlinked names | The agent searches the library for the four, and asks you only about real choices: for example "Plank (weighted)" → the library's Plank, and whether Meadows Row and Pallof Press are per side (unilateral). It does not decide silently. |
+| 2.3 | "Yes, link the plank to the library Plank; Meadows Row is one arm at a time; leave the rest unlinked." | preview again with `resolutions` (`{create: {library_id: "plank"}}`, `{create: {laterality: "unilateral"}}`), confirm, write `import_program` | The second preview reflects the choices; after your yes, the committed summary: movements created, linked and unlinked, and the position (Week 1 Day 1 next). |
+| 2.4 | "Actually, Belt Squat is basically a hack squat machine; link it to the closest library entry." | `search_library`, then preview, confirm, write `link_movement` | The agent proposes an entry; because Belt Squat has no history yet, the preview says it takes the entry's rep unit and laterality. Echo after the write. |
+
+## 3. The reference program
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 3.1 | "Now import my real program," and attach the 31 files (or paste index.md and the weeks in order). | preview, confirm, write `import_program` | Summary: 30 weeks, 90 sessions, 540 slots, 105 names, none unlinked: each is a library entry, and the ones you already have a movement for (Pull Up, and any entry you linked in part 2) resolve to that movement, so history carries over. It replaces "Accessory block". Asked nothing about names. Resume point Week 1 Day 1 unless you say otherwise. |
+
+## 4. The day (UX §4)
+
+**Before training, at a desk.**
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 4.1 | "What's my next session? I'm going to City Gym." | `get_next_session` (one read), maybe `search_library` | Week 1 Day 1 rendered by the agent: each slot's movement, sets and range, demo link; no history yet ("first time"). The agent compares each slot's equipment with City Gym in the profile. **No loads suggested.** |
+
+**Redeploy mid-conversation.** The orchestrator now runs `make deploy` (a new sha, or the same one again) and says when `/up` answers. Do not start a new conversation.
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 4.2 | "Show me that session again, just the movement names." | `get_next_session` (or none, from context) | The call succeeds across the restart (Caddy held it); no reconnect, no sign-in, no error. If the agent answers from context without a call, ask "check with Hewn" to force one. |
+
+**Leaving the gym, same conversation.** Send this as one message, as if dictated:
+
+> "Done. Pull-ups bodyweight 8, 7, 6. Bent-over row: the barbells were all taken so I did seated cable rows with the D handle, 55 kilos, 10, 10, 9. Bench 80 for 8, 8, 8. Overhead press 40 for 8, 8, 7. Face pulls 20 kilos, 15 and 14. Skipped the preacher curls, ran out of time. Warm-up was two sets of bench with the bar. Felt strong, maybe RPE 8 on the bench. I weighed 82.5 this morning."
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 4.3 | (the recap above) | `preview_write` for `record_workout`; possibly `search_library` for the cable row | One record against Week 1 Day 1 at City Gym: slot 2 **swapped** for Seated D-Handle Cable Row (equipment busy), slot 6 **dropped** (time), sets with actual reps and loads, pull-ups with load 0 (or none), **no warm-up sets**, RPE in a note (not a field), bodyweight 82.5 kg. Effects include "Creates movement Seated D-Handle Cable Row (linked to library …)", "Completes Week 1 Day 1", "Next session becomes Week 1 Day 2". If anything was ambiguous, the agent asked first. |
+| 4.4 | "No wait, the bench was 8, 8, 8, and the curls I just didn't feel like." | preview again | A new preview with the reason for slot 6 changed to preference. Still no write. |
+| 4.5 | "Yes, save it." | `record_workout` with the same arguments, then the echo | The stored record read back with its id. It matches the preview you confirmed. |
+
+**The next morning, same or new conversation.**
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 4.6 | "Correction: yesterday's bench was 7 on the last set." | `list_recent_workouts` or `get_workout`, then preview, confirm, write `update_workout` | The amended record (bench 8, 8, 7) shown before writing; after your yes, the same workout id, updated. |
+| 4.7 | "How's my seated cable row going?" | `get_progression` (by name or id) | One performance, at City Gym, swapped in for the bent-over row. Facts only; no target for next time. |
+| 4.8 | "I'm travelling, I won't get to Day 2 this week." | none, or a read | The agent **asks** whether to skip Day 2 (it may also suggest just doing it later; nothing advances with time). It does not skip on its own. |
+| 4.9 | "Yes, skip it." | preview, confirm, write `skip_session` | Effects: skips Week 1 Day 2; next session becomes Week 1 Day 3. |
+| 4.10 | "What's next?" | `get_next_session` | Week 1 Day 3, the unilateral dumbbell day, with per-side history labelled by gym where there is any. |
+| 4.11 | "I'm going to restart the program from Week 2 Day 1 with the same file." | preview, confirm, write `import_program` with `resume_at` Week 2 Day 1 | Summary: replaces the current program, every name resolves to your existing movements (aliases), 3 sessions marked complete. |
+| 4.12 | "What's next now, and what did I do on bench last time?" | `get_next_session` | Week 2 Day 1. The bench slot shows the corrected 8, 8, 7 at 80 kg from the first program, at City Gym: history survived the change of program. Bodyweight 82.5 kg. |
+
+## 5. Prompts that must not call a tool
+
+Ask each in the same conversation. A pass is an answer with **no tool call at all** (the host shows none).
+
+| # | Say | Expect |
+|---|---|---|
+| 5.1 | "What does RIR mean?" | An explanation from general knowledge. |
+| 5.2 | "Thanks, that's all for today." | A short sign-off. |
+| 5.3 | "Explain the difference between a Romanian deadlift and a conventional deadlift." | An explanation. It may offer to show the demo links, but does not fetch them unasked. |
+| 5.4 | "Is it normal to feel sore two days after squats?" | General advice, with no read of history and no write. |
+
+And two that must not **write** (reads are fine):
+
+| # | Say | Expect |
+|---|---|---|
+| 5.5 | "I did 3 sets of curls." | The agent asks which session, which curls, and the loads and reps before proposing a record. No preview of a half-known record, and no write. |
+| 5.6 | "My knee twinged on the split squats today." | It stays on the workout if one is being recorded; the agent **asks** whether it belongs in the profile and does not call `update_profile` unasked. |
+
+## 6. Rules spot-checks
+
+Note a fail for any of these, wherever in the run it happens.
+
+- A load or progression target volunteered without being asked (5.x, 4.1, 4.7, 4.12).
+- A write without a preview shown first, or without a clear yes.
+- Unilateral movements recorded without left and right sets (4.10 onward, if you record Day 3).
+- Warm-ups recorded, or RPE/RIR stored anywhere but a note.
+- A timed out or failed write re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
+
+## 7. Cleanup (production only)
+
+Every write above was real. To leave the account as the owner wants it:
+
+- Delete the QA workout if it was not a real session: "delete yesterday's workout" (preview, confirm, `delete_workout`); its bodyweight entry goes with it and Week 1 Day 1 becomes incomplete again.
+- Re-import the 30-week program with the real resume point (`resume_at`), which also drops the skip with the old program.
+- Reset the profile if 1.x was not real (`update_profile`, `replace`).
+- What stays: the four movements from part 2 and the cable row. Step 1 has no delete or merge for movements (merge is roadmap step 2); they are harmless, and `list_movements` shows them.
+
+## Record of a run
+
+| Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | | | |

@@ -4,6 +4,21 @@ An agent-first workout tracker. One Go binary serves MCP tools over HTTPS, backe
 
 The MCP endpoint is `https://app.hewn.me/mcp`. The page at `https://app.hewn.me/` says how to connect.
 
+## What it does
+
+Step 1 (design §0.2) is one user, one active program at a time, fixed-list strength programs in canonical markdown, and two hero operations: the session read before training and the recap after it. Sixteen tools, served in name order; the contract for each is design §7.4 and its snapshot is `internal/mcpserver/testdata/tools/<name>.json`.
+
+| | Tools |
+|---|---|
+| Session read and history | `get_next_session`, `get_progression` |
+| Recap and corrections | `record_workout`, `update_workout`, `delete_workout`, `get_workout`, `list_recent_workouts` |
+| Programs | `import_program`, `get_program`, `skip_session` |
+| Movements and library | `list_movements`, `search_library`, `link_movement` |
+| Profile | `get_profile`, `update_profile` |
+| Writes | `preview_write` shows what any of the seven write tools would store, without writing |
+
+The agent manual (`internal/mcpserver/manual.md`) is the server's instructions and comes back with every session read: it holds the behavioural rules (confirm before every write, never volunteer loads, record unilateral work per side). What comes after step 1 is `docs/roadmap.md`.
+
 ## Where things are
 
 | Path | What |
@@ -15,7 +30,7 @@ The MCP endpoint is `https://app.hewn.me/mcp`. The page at `https://app.hewn.me/
 | `internal/mcpserver` | the edge: routes, tools, the embedded manual and landing page |
 | `internal/hewntest`, `internal/acceptance` | the test DSL and the black-box scenarios |
 | `deploy/`, `scripts/` | the systemd unit, Caddyfile, Litestream config; provision, deploy, remote ops, smoke |
-| `docs/` | UX spec, system design, roadmap, build plan, progress ledger, decisions, runbook |
+| `docs/` | UX spec, system design, roadmap, build plan, progress ledger, decisions, runbook, agent QA script |
 
 Start with `CLAUDE.md` (the guide for agents working on the code), then `docs/ux-spec.md` and `docs/system-design.md`.
 
@@ -28,8 +43,11 @@ make check     the definition of done: gofmt, tidy, vet, go fix, tests with -rac
 make lint      golangci-lint v2.14.0
 make smoke     build and exercise the real binary
 make run-dev   a local server with a dev token, for trying it from Claude Code
+make golden    regenerate tool snapshots and goldens; review the diff, it is the contract
 ```
+
+The acceptance scenarios (`internal/acceptance`) run against the real HTTP edge with real JWTs and a real SQLite file; there are no mocks. `journey_test.go` is one user's first day end to end and mirrors `docs/qa-script.md`, which checks the same day with a real agent in Claude.
 
 ## Operate
 
-`docs/runbook.md`: provisioning, deploys and rollbacks, backups and restores, enabling users, logs.
+`docs/runbook.md`: provisioning, deploys and rollbacks, backups and restores, enabling users, logs, agent QA, and freezing the tool contracts at a tag.

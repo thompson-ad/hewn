@@ -54,6 +54,5 @@ make logs         journalctl -f over SSH    make restore-check    make baseline 
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
 - A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.
-- Production runs with `mcpserver.Config.LocalhostProtection` off: Caddy sends `Host: app.hewn.me` to loopback and the SDK's rebinding guard would 403 it (decision 0018).
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
-- `jsonschema.For` shares sub-schemas between calls: clone (`CloneSchemas`) before changing one, or `-race` fails when two servers start at once.
+- `make check` fails on `go fix -diff` (modernize: embedded fields in composite literals, and more): run `go fix ./...` before it.

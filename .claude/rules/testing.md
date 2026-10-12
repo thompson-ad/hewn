@@ -22,5 +22,6 @@ The full strategy is `docs/system-design.md` §11. These are the rules that appl
 - **Middleware is tested directly over HTTP** (A38): it runs on every request.
 - **The request log line is written after the response is sent**: a test that reads it must poll the log, not read it once.
 - **Fuzz** seeds found by the fuzzer are committed. `FuzzParse` and `FuzzPrescription` must stay green.
+- **The sweep** (`acceptance/sweep_test.go`) checks rules that hold for every tool (A12, A24, A37, A40, A41) over the list the server serves; its tables must name every tool, so a new tool brings its cases.
 - **One journey test** (`acceptance/journey_test.go`) mirrors `docs/qa-script.md` and is the top of the pyramid; keep the two in step.
 - **Guards** (`TestMigrationsImmutable`, `TestImportBoundaries`, `TestToolContractsCompatible`) are never skipped or weakened to make a change pass. If one fails, the change is wrong.
