@@ -3,6 +3,7 @@ package acceptance
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -655,4 +656,208 @@ func TestA43_NullEnumsPassOutputValidation(t *testing.T) {
 func itoaf(f float64) string {
 	b, _ := json.Marshal(f)
 	return string(b)
+}
+
+// clock is a time source a scenario can move forward.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+func TestA26_UpdateReplacesTheWorkoutByID(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 with the bench press at "8, 8, 8"
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 8)).Bodyweight(82).Build())
+	before := getWorkout(t, aaron, rec.ID)
+
+	// When, the next morning, they correct the last bench set to 7 and the bodyweight to 81.5
+	clk.advance(14 * time.Hour)
+	updated := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID,
+		hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 7)).Bodyweight(81.5).On("2026-10-12").Build()))
+
+	// Then the workout keeps its id and created_at, and updated_at moves on
+	w := getWorkout(t, aaron, rec.ID)
+	if w.ID != rec.ID || w.CreatedAt != before.CreatedAt || w.CreatedAt != "2026-10-12T18:00:00Z" || w.UpdatedAt != "2026-10-13T08:00:00Z" {
+		t.Errorf("id %s created %s updated %s; before created %s", w.ID, w.CreatedAt, w.UpdatedAt, before.CreatedAt)
+	}
+	// And its performances, sets and bodyweight are the corrected ones
+	if diff := cmp.Diff([]float64{8, 8, 7}, values(w.Performances[2].Sets)); diff != "" {
+		t.Errorf("bench (-want +got):\n%s", diff)
+	}
+	if w.Bodyweight == nil || w.Bodyweight.Value != 81.5 || srv.RowCounts(t)["bodyweight_entries"] != 1 {
+		t.Errorf("bodyweight = %+v, entries %d", w.Bodyweight, srv.RowCounts(t)["bodyweight_entries"])
+	}
+	// And the effects say what changed, without claiming a new completion
+	want := []string{"Updates workout " + rec.ID + ": Week 1 Day 1 on 2026-10-12 at Home", "Records bodyweight 81.5 kg"}
+	if diff := cmp.Diff(want, updated.Effects); diff != "" || len(updated.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, updated.Warnings)
+	}
+	if status, n := sessionStatus(t, aaron, 1); status != "completed" || n != 1 {
+		t.Errorf("Week 1 Day 1 = %s with %d workouts", status, n)
+	}
+
+	// When they update an id that isn't theirs, or isn't a workout id
+	bea := srv.User(t, "Bea")
+	args := hewntest.Week1Day1().Build()
+	args["workout_id"] = rec.ID
+	for _, res := range []hewntest.Result{bea.Preview(t, "update_workout", args), bea.Call(t, "update_workout", args)} {
+		// Then it is not_found
+		if !res.IsError || !strings.HasPrefix(res.Text, "not_found: workout_id:") {
+			t.Errorf("another user's update = %+v", res)
+		}
+	}
+	args["workout_id"] = "mov_" + strings.Repeat("0", 26)
+	if res := aaron.Call(t, "update_workout", args); !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: workout_id: expected a workout id (wo_…), got mov_…") {
+		t.Errorf("update with a movement id = %+v", res)
+	}
+}
+
+func TestA26_UpdateCanMoveAWorkoutToAnotherSession(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 3 by mistake, meaning Day 2
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	wrong := aaron.RecordWorkout(t, hewntest.Week1Day3().Build())
+
+	// When they correct it to Week 1 Day 2
+	moved := committedWorkout(t, aaron.UpdateWorkout(t, wrong.ID, hewntest.Week1Day2().Build()))
+
+	// Then Day 3 becomes incomplete again, Day 2 is complete, and Day 3 is next
+	want := []string{
+		"Updates workout " + wrong.ID + ": Week 1 Day 2 on " + moved.Record.PerformedOn + " at Home",
+		"Moves it from Week 1 Day 3 to Week 1 Day 2",
+		"Week 1 Day 3 becomes incomplete again",
+		"Completes Week 1 Day 2",
+		"Next session becomes Week 1 Day 3",
+	}
+	if diff := cmp.Diff(want, moved.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if n := moved.Position.Next; n == nil || n.Ordinal != 3 {
+		t.Errorf("position = %+v", moved.Position)
+	}
+	if s, _ := sessionStatus(t, aaron, 3); s != "pending" {
+		t.Errorf("Week 1 Day 3 = %s", s)
+	}
+}
+
+func TestA27_ADuplicateWarnsAndDeletingItRecomputesCompletion(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 today
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	first := aaron.RecordWorkout(t, hewntest.Week1Day1().On("2026-10-10").Build())
+
+	// When the same recap is previewed again for the same date
+	args := hewntest.Week1Day1().On("2026-10-10").Build()
+	var preview workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", args), &preview)
+
+	// Then the preview warns that it may be a duplicate
+	if !containsAll(strings.Join(preview.Warnings, "\n"), "there is already a workout for Week 1 Day 1 on 2026-10-10 ("+first.ID+"); this may be a duplicate") {
+		t.Errorf("warnings = %q", preview.Warnings)
+	}
+
+	// When it is written anyway, then the duplicate is deleted
+	dup := aaron.RecordWorkout(t, args)
+	deleted := committedWorkout(t, aaron.DeleteWorkout(t, dup.ID))
+
+	// Then the effects say what went, and the session stays complete through the first workout
+	if diff := cmp.Diff([]string{"Deletes workout " + dup.ID + ": Week 1 Day 1 on 2026-10-10 at Home"}, deleted.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if deleted.Record.ID != dup.ID || len(deleted.Record.Performances) != 6 {
+		t.Errorf("deleted record = %+v", deleted.Record)
+	}
+	if s, n := sessionStatus(t, aaron, 1); s != "completed" || n != 1 {
+		t.Errorf("Week 1 Day 1 = %s with %d workouts", s, n)
+	}
+
+	// When the first is deleted too
+	last := committedWorkout(t, aaron.DeleteWorkout(t, first.ID))
+
+	// Then the session becomes incomplete again, and is next
+	want := []string{
+		"Deletes workout " + first.ID + ": Week 1 Day 1 on 2026-10-10 at Home",
+		"Week 1 Day 1 becomes incomplete again",
+		"Next session becomes Week 1 Day 1",
+	}
+	if diff := cmp.Diff(want, last.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if n := last.Position.Next; n == nil || n.Ordinal != 1 || last.Position.CompletedSessions != 0 {
+		t.Errorf("position = %+v", last.Position)
+	}
+	// And nothing of either workout is left
+	if counts := srv.RowCounts(t); counts["workouts"] != 0 || counts["performances"] != 0 || counts["sets"] != 0 {
+		t.Errorf("row counts = %v", counts)
+	}
+	// And deleting it again is not_found
+	if res := aaron.Call(t, "delete_workout", map[string]any{"workout_id": first.ID}); !res.IsError || !strings.HasPrefix(res.Text, "not_found: workout_id:") {
+		t.Errorf("second delete = %+v", res)
+	}
+}
+
+func TestA20_DeletingAWorkoutDeletesItsBodyweight(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded a workout with a bodyweight
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Bodyweight(82.4).Build())
+
+	// When they delete the workout
+	deleted := committedWorkout(t, aaron.DeleteWorkout(t, rec.ID))
+
+	// Then the bodyweight entry goes with it, and the effects say so
+	if n := srv.RowCounts(t)["bodyweight_entries"]; n != 0 {
+		t.Errorf("bodyweight entries = %d, want 0", n)
+	}
+	if !containsAll(strings.Join(deleted.Effects, "\n"), "Deletes the bodyweight recorded with it (82.4 kg)") {
+		t.Errorf("effects = %q", deleted.Effects)
+	}
+}
+
+func TestA24_PreviewingAnUpdateOrADeleteWritesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user with a recorded workout
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Bodyweight(80).Build())
+	before := srv.RowCounts(t)
+
+	// When they preview an update that creates a movement and a delete
+	update := hewntest.Week1Day1().Dropped(6, "time").
+		Added(hewntest.Movement().Create("Sled Push").RepUnit("reps").Laterality("bilateral"), "other", hewntest.Sets(2, 20, 100)).Build()
+	update["workout_id"] = rec.ID
+	var up, del workoutPreview
+	decode(t, aaron.Preview(t, "update_workout", update), &up)
+	decode(t, aaron.Preview(t, "delete_workout", map[string]any{"workout_id": rec.ID}), &del)
+
+	// Then the previews describe the changes
+	if len(up.Record.Performances) != 7 || !containsAll(strings.Join(up.Effects, "\n"), "Creates movement Sled Push (unlinked)") {
+		t.Errorf("update preview = %+v", up)
+	}
+	if del.Record.ID != rec.ID || !strings.HasPrefix(strings.Join(del.Effects, "\n"), "Deletes workout "+rec.ID) {
+		t.Errorf("delete preview = %+v", del)
+	}
+	// And no row changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
+	}
 }

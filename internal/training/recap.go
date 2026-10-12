@@ -297,6 +297,46 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	return plan, nil
 }
 
+// DeletePlan is a planned delete_workout: what it does, and the program's
+// position afterwards.
+type DeletePlan struct {
+	Effects  []string
+	Position Position
+}
+
+// PlanDelete decides the effects of deleting w (design §5.5): its
+// performances, sets and bodyweight go with it, and the session it answered
+// becomes incomplete again if nothing else completes it. program is the
+// workout's program, or nil when it has none.
+func PlanDelete(w StoredWorkout, program *ProgramSnapshot) DeletePlan {
+	var p DeletePlan
+	if w.Session != nil {
+		p.Effects = append(p.Effects, fmt.Sprintf("Deletes workout %s: %s on %s at %s", w.ID, SessionLabel(*w.Session), w.PerformedOn, w.Gym))
+	} else {
+		p.Effects = append(p.Effects, fmt.Sprintf("Deletes workout %s on %s at %s", w.ID, w.PerformedOn, w.Gym))
+	}
+	if b := w.Bodyweight; b != nil {
+		p.Effects = append(p.Effects, fmt.Sprintf("Deletes the bodyweight recorded with it (%s %s)", number(b.Value), b.Unit))
+	}
+	if program == nil || w.Session == nil {
+		return p
+	}
+	after := slices.Clone(program.Sessions)
+	for i := range after {
+		if after[i].Ordinal == w.Session.Ordinal {
+			after[i].Workouts--
+			if StatusOf(after[i], program.ResumeOrdinal) == StatusPending {
+				p.Effects = append(p.Effects, SessionLabel(after[i].SessionOut)+" becomes incomplete again")
+			}
+		}
+	}
+	p.Position = ComputePosition(after, program.ResumeOrdinal)
+	if program.Active {
+		p.Effects = append(p.Effects, nextEffect(ComputePosition(program.Sessions, program.ResumeOrdinal), p.Position)...)
+	}
+	return p
+}
+
 // nextEffect says how the next session changes, if it does.
 func nextEffect(before, after Position) []string {
 	switch {

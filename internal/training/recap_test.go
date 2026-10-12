@@ -763,3 +763,68 @@ func FuzzNormaliseSet(f *testing.F) {
 		}
 	})
 }
+
+// Design §5.5, delete_workout: the effects say what goes and whether the
+// session becomes incomplete again.
+func TestPlanDelete(t *testing.T) {
+	t.Parallel()
+	stored := func(ordinal int, bw *Bodyweight) StoredWorkout {
+		return StoredWorkout{ID: "wo_x", ProgramID: "prg_test", Session: new(Labelled(ordinal, 1, ordinal, "")), PerformedOn: "2026-10-10", Gym: "Home", Bodyweight: bw}
+	}
+	only := recapProgram()
+	only.Sessions[0].Workouts = 1
+	only.Workouts = []WorkoutRef{{ID: "wo_x", Ordinal: 1, PerformedOn: "2026-10-10"}}
+
+	twice := recapProgram()
+	twice.Sessions[0].Workouts = 2
+	twice.Workouts = []WorkoutRef{{ID: "wo_first", Ordinal: 1, PerformedOn: "2026-10-09"}, {ID: "wo_x", Ordinal: 1, PerformedOn: "2026-10-10"}}
+
+	resumed := recapProgram()
+	resumed.ResumeOrdinal = 2
+	resumed.Sessions[0].Workouts = 1
+
+	outOfOrder := recapProgram()
+	outOfOrder.Sessions[2].Workouts = 1
+
+	inactive := recapProgram()
+	inactive.Active = false
+	inactive.Sessions[0].Workouts = 1
+
+	tests := []struct {
+		name     string
+		w        StoredWorkout
+		program  *ProgramSnapshot
+		want     []string
+		wantNext int // 0: complete or no program
+	}{
+		{"the session's only workout", stored(1, nil), only, []string{
+			"Deletes workout wo_x: Week 1 Day 1 on 2026-10-10 at Home", "Week 1 Day 1 becomes incomplete again", "Next session becomes Week 1 Day 1",
+		}, 1},
+		{"a duplicate", stored(1, nil), twice, []string{"Deletes workout wo_x: Week 1 Day 1 on 2026-10-10 at Home"}, 2},
+		{"a repeat before the resume point", stored(1, nil), resumed, []string{"Deletes workout wo_x: Week 1 Day 1 on 2026-10-10 at Home"}, 2},
+		{"a later session done out of order", stored(3, nil), outOfOrder, []string{
+			"Deletes workout wo_x: Week 1 Day 3 on 2026-10-10 at Home", "Week 1 Day 3 becomes incomplete again",
+		}, 1},
+		{"with a bodyweight", stored(1, &Bodyweight{Value: 82.4, Unit: KG}), twice, []string{
+			"Deletes workout wo_x: Week 1 Day 1 on 2026-10-10 at Home", "Deletes the bodyweight recorded with it (82.4 kg)",
+		}, 2},
+		{"in an inactive program", stored(1, nil), inactive, []string{
+			"Deletes workout wo_x: Week 1 Day 1 on 2026-10-10 at Home", "Week 1 Day 1 becomes incomplete again",
+		}, 1},
+		{"without a program", StoredWorkout{ID: "wo_x", PerformedOn: "2026-10-10", Gym: "Park"}, nil, []string{
+			"Deletes workout wo_x on 2026-10-10 at Park",
+		}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := PlanDelete(tt.w, tt.program)
+			if diff := cmp.Diff(tt.want, p.Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+			if got := p.Position.Next; (got == nil) != (tt.wantNext == 0) || got != nil && got.Ordinal != tt.wantNext {
+				t.Errorf("next = %+v, want %d", got, tt.wantNext)
+			}
+		})
+	}
+}

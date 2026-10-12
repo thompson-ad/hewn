@@ -67,6 +67,63 @@ func (tx *Tx) SaveWorkout(userID string, plan training.WorkoutPlan, now string) 
 	return id, nil
 }
 
+// ReplaceWorkout replaces one of the user's workouts with a planned one
+// (update_workout, design §5.5): it creates the planned movements, rewrites
+// the workout's own row (keeping its id and created_at), and replaces all its
+// performances, sets and bodyweight entry.
+func (tx *Tx) ReplaceWorkout(userID, id string, plan training.WorkoutPlan, now string) error {
+	created, err := tx.createMovements(userID, plan.Create, now)
+	if err != nil {
+		return err
+	}
+	w := plan.Workout
+	var ordinal any
+	if w.Session != nil {
+		ordinal = w.Session.Ordinal
+	}
+	res, err := tx.tx.ExecContext(tx.ctx, `UPDATE workouts SET program_id = ?, ordinal = ?, performed_on = ?, gym = ?, notes = ?, updated_at = ?
+		WHERE user_id = ? AND id = ?`, nullable(w.ProgramID), ordinal, w.PerformedOn, w.Gym, nullable(w.Notes), now, userID, id)
+	if err != nil {
+		return fmt.Errorf("update workout: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("update workout: %d rows, %w", n, err)
+	}
+	if err := tx.clearWorkoutBody(userID, id); err != nil {
+		return err
+	}
+	return tx.insertWorkoutBody(userID, id, plan, created, now)
+}
+
+// DeleteWorkout deletes one of the user's workouts with its performances,
+// sets and bodyweight entry.
+func (tx *Tx) DeleteWorkout(userID, id string) error {
+	if err := tx.clearWorkoutBody(userID, id); err != nil {
+		return err
+	}
+	res, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM workouts WHERE user_id = ? AND id = ?`, userID, id)
+	if err != nil {
+		return fmt.Errorf("delete workout: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("delete workout: %d rows, %w", n, err)
+	}
+	return nil
+}
+
+// clearWorkoutBody deletes a workout's performances (their sets cascade)
+// and its bodyweight entry.
+func (tx *Tx) clearWorkoutBody(userID, id string) error {
+	if _, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM performances
+		WHERE workout_id IN (SELECT id FROM workouts WHERE user_id = ? AND id = ?)`, userID, id); err != nil {
+		return fmt.Errorf("delete performances: %w", err)
+	}
+	if _, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM bodyweight_entries WHERE user_id = ? AND workout_id = ?`, userID, id); err != nil {
+		return fmt.Errorf("delete bodyweight: %w", err)
+	}
+	return nil
+}
+
 // insertWorkoutBody inserts a planned workout's performances, sets and
 // bodyweight entry under workoutID. created are the ids of plan.Create.
 func (tx *Tx) insertWorkoutBody(userID, workoutID string, plan training.WorkoutPlan, created []string, now string) error {

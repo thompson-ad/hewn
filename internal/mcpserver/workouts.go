@@ -19,6 +19,23 @@ func (s *server) addWorkoutTools() {
 		kind: kindWrite,
 	}, s.previewRecord, s.recordWorkout)
 
+	addWriteTool(s, tool{
+		name:  "update_workout",
+		title: "Correct a workout",
+		description: "Corrects a recorded workout by id: replaces its session, date, gym, notes, bodyweight and every performance and set " +
+			"with the recap given, keeping its id and when it was first recorded. Takes record_workout's recap plus workout_id. " +
+			"Not for recording a new workout.",
+		kind: kindWriteDestructive,
+	}, s.previewUpdate, s.updateWorkout)
+
+	addWriteTool(s, tool{
+		name:  "delete_workout",
+		title: "Delete a workout",
+		description: "Deletes a recorded workout by id, with its performances, sets and the bodyweight recorded with it; the session it answered " +
+			"becomes incomplete again unless something else completes it. Not for skipping a session.",
+		kind: kindWriteDestructive,
+	}, s.previewDelete, s.deleteWorkout)
+
 	addTool(s, tool{
 		name:  "get_workout",
 		title: "Get a workout",
@@ -42,8 +59,11 @@ type recordWorkoutOut struct {
 	Position training.Position `json:"position" jsonschema:"where the user is in the active program afterwards"`
 }
 
-// recap loads what a recap is normalised against and plans it.
-func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now time.Time) (training.WorkoutPlan, error) {
+// recap loads what a recap is normalised against and plans it. A new
+// workout answers a session of the active program; an update (replacing
+// not nil) answers one of the program its workout already belongs to,
+// active or not, so correcting an old workout never moves it to a new program.
+func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now time.Time, replacing *training.StoredWorkout) (training.WorkoutPlan, error) {
 	profile, err := tx.Profile(userID)
 	if err != nil {
 		return training.WorkoutPlan{}, err
@@ -53,12 +73,23 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 		return training.WorkoutPlan{}, err
 	}
 	r := training.Recap{In: in, Movements: ms, Profile: profile}
-	active, ok, err := tx.ActiveProgram(userID)
+	var (
+		program sqlite.Program
+		ok      bool
+	)
+	switch {
+	case replacing == nil:
+		program, ok, err = tx.ActiveProgram(userID)
+	case replacing.ProgramID != "" && replacing.Session != nil:
+		r.Replacing = &training.WorkoutRef{ID: replacing.ID, Ordinal: replacing.Session.Ordinal, PerformedOn: replacing.PerformedOn}
+		program, err = tx.Program(userID, replacing.ProgramID)
+		ok = err == nil
+	}
 	if err != nil {
 		return training.WorkoutPlan{}, err
 	}
 	if ok {
-		if r.Program, err = loadSnapshot(tx, userID, active, true); err != nil {
+		if r.Program, err = loadSnapshot(tx, userID, program); err != nil {
 			return training.WorkoutPlan{}, err
 		}
 	}
@@ -70,12 +101,12 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 }
 
 // loadSnapshot loads a program as a recap needs it.
-func loadSnapshot(tx *sqlite.Tx, userID string, p sqlite.Program, active bool) (*training.ProgramSnapshot, error) {
+func loadSnapshot(tx *sqlite.Tx, userID string, p sqlite.Program) (*training.ProgramSnapshot, error) {
 	sessions, err := tx.ProgramSessions(userID, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	snap := &training.ProgramSnapshot{ID: p.ID, Title: p.Title, ResumeOrdinal: p.ResumeOrdinal, Active: active}
+	snap := &training.ProgramSnapshot{ID: p.ID, Title: p.Title, ResumeOrdinal: p.ResumeOrdinal, Active: p.Active}
 	for _, ps := range sessions {
 		snap.Sessions = append(snap.Sessions, ps.SessionState)
 	}
@@ -91,7 +122,7 @@ func loadSnapshot(tx *sqlite.Tx, userID string, p sqlite.Program, active bool) (
 func (s *server) previewRecord(ctx context.Context, c call, in training.WorkoutIn) (preview, error) {
 	var plan training.WorkoutPlan
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
-		plan, err = s.recap(tx, c.userID, in, c.now)
+		plan, err = s.recap(tx, c.userID, in, c.now, nil)
 		return err
 	})
 	if err != nil {
@@ -103,7 +134,7 @@ func (s *server) previewRecord(ctx context.Context, c call, in training.WorkoutI
 func (s *server) recordWorkout(ctx context.Context, c call, in training.WorkoutIn) (recordWorkoutOut, error) {
 	var out recordWorkoutOut
 	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
-		plan, err := s.recap(tx, c.userID, in, c.now)
+		plan, err := s.recap(tx, c.userID, in, c.now, nil)
 		if err != nil {
 			return err
 		}
@@ -138,6 +169,109 @@ func currentPosition(tx *sqlite.Tx, userID string) (training.Position, error) {
 		return training.Position{}, err
 	}
 	return training.ComputePosition(active.Sessions, active.ResumeOrdinal), nil
+}
+
+// updateWorkoutIn is update_workout's input: a recap and the workout it replaces.
+type updateWorkoutIn struct {
+	WorkoutID string `json:"workout_id" jsonschema:"the workout to correct (wo_…)"`
+	training.WorkoutIn
+}
+
+// planUpdate loads the workout an update replaces and plans the update.
+func (s *server) planUpdate(tx *sqlite.Tx, c call, in updateWorkoutIn) (training.WorkoutPlan, error) {
+	if err := (workoutIDIn{in.WorkoutID}).check(); err != nil {
+		return training.WorkoutPlan{}, err
+	}
+	stored, err := tx.Workout(c.userID, in.WorkoutID)
+	if err != nil {
+		return training.WorkoutPlan{}, err
+	}
+	return s.recap(tx, c.userID, in.WorkoutIn, c.now, &stored)
+}
+
+func (s *server) previewUpdate(ctx context.Context, c call, in updateWorkoutIn) (preview, error) {
+	var plan training.WorkoutPlan
+	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
+		plan, err = s.planUpdate(tx, c, in)
+		return err
+	})
+	if err != nil {
+		return preview{}, err
+	}
+	return preview{Record: plan.Workout.Out(s.lib), Effects: plan.Effects, Warnings: plan.Warnings}, nil
+}
+
+func (s *server) updateWorkout(ctx context.Context, c call, in updateWorkoutIn) (recordWorkoutOut, error) {
+	var out recordWorkoutOut
+	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+		plan, err := s.planUpdate(tx, c, in)
+		if err != nil {
+			return err
+		}
+		if err := tx.ReplaceWorkout(c.userID, in.WorkoutID, plan, training.Timestamp(c.now)); err != nil {
+			return err
+		}
+		out, err = s.echoWorkout(tx, c.userID, in.WorkoutID, plan.Effects, plan.Warnings)
+		return err
+	})
+	return out, err
+}
+
+// planDelete loads the workout a delete removes and decides its effects.
+func (s *server) planDelete(tx *sqlite.Tx, c call, in workoutIDIn) (training.StoredWorkout, training.DeletePlan, error) {
+	if err := in.check(); err != nil {
+		return training.StoredWorkout{}, training.DeletePlan{}, err
+	}
+	stored, err := tx.Workout(c.userID, in.WorkoutID)
+	if err != nil {
+		return training.StoredWorkout{}, training.DeletePlan{}, err
+	}
+	var snap *training.ProgramSnapshot
+	if stored.ProgramID != "" {
+		p, err := tx.Program(c.userID, stored.ProgramID)
+		if err != nil {
+			return training.StoredWorkout{}, training.DeletePlan{}, err
+		}
+		if snap, err = loadSnapshot(tx, c.userID, p); err != nil {
+			return training.StoredWorkout{}, training.DeletePlan{}, err
+		}
+	}
+	return stored, training.PlanDelete(stored, snap), nil
+}
+
+func (s *server) previewDelete(ctx context.Context, c call, in workoutIDIn) (preview, error) {
+	var (
+		stored training.StoredWorkout
+		plan   training.DeletePlan
+	)
+	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
+		stored, plan, err = s.planDelete(tx, c, in)
+		return err
+	})
+	if err != nil {
+		return preview{}, err
+	}
+	return preview{Record: stored.Out(s.lib), Effects: plan.Effects}, nil
+}
+
+func (s *server) deleteWorkout(ctx context.Context, c call, in workoutIDIn) (recordWorkoutOut, error) {
+	var out recordWorkoutOut
+	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+		stored, plan, err := s.planDelete(tx, c, in)
+		if err != nil {
+			return err
+		}
+		if err := tx.DeleteWorkout(c.userID, in.WorkoutID); err != nil {
+			return err
+		}
+		pos, err := currentPosition(tx, c.userID)
+		if err != nil {
+			return err
+		}
+		out = recordWorkoutOut{Committed: training.Commit(stored.Out(s.lib), plan.Effects, nil), Position: pos}
+		return nil
+	})
+	return out, err
 }
 
 // workoutIDIn names one workout.

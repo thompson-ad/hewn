@@ -125,3 +125,70 @@ func TestSaveWorkoutAndReadItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplaceAndDeleteWorkout(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+	const later = "2026-10-02T09:00:00Z"
+
+	var (
+		saved sqlite.SavedImport
+		id    string
+	)
+	plan := func(pullUp training.Movement, value float64, bw *training.Bodyweight) training.WorkoutPlan {
+		return training.WorkoutPlan{
+			Workout: training.StoredWorkout{ProgramID: saved.ProgramID, Session: &training.SessionOut{Ordinal: 1}, PerformedOn: "2026-10-01", Gym: "Home",
+				Bodyweight: bw, Performances: []training.StoredPerformance{{Slot: 1, Status: training.Done, Movement: &pullUp, Prescribed: &pullUp,
+					Sets: []training.SetOut{{Position: 1, Side: training.None, Value: value, Unit: training.Reps}}}}},
+			Targets: []training.MovementTarget{{ID: pullUp.ID, New: -1}},
+		}
+	}
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		if saved, err = tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		pullUp := training.Movement{ID: saved.Created[0], Name: "Pull Up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		if id, err = tx.SaveWorkout(a.ID, plan(pullUp, 8, &training.Bodyweight{Value: 80, Unit: training.KG}), sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		// B can neither replace nor delete it.
+		if err := tx.ReplaceWorkout(b.ID, id, plan(pullUp, 1, nil), later); err == nil {
+			t.Error("B replaced A's workout")
+		}
+		if err := tx.DeleteWorkout(b.ID, id); err == nil {
+			t.Error("B deleted A's workout")
+		}
+		if err := tx.ReplaceWorkout(a.ID, id, plan(pullUp, 7, nil), later); err != nil {
+			return err
+		}
+		w, err := tx.Workout(a.ID, id)
+		if err != nil {
+			return err
+		}
+		if w.CreatedAt != sqlitetest.SeedTime || w.UpdatedAt != later || w.Bodyweight != nil || len(w.Performances) != 1 || w.Performances[0].Sets[0].Value != 7 {
+			t.Errorf("replaced workout = %+v", w)
+		}
+		p, err := tx.Program(a.ID, saved.ProgramID)
+		if err != nil || !p.Active || p.Title != "First" {
+			t.Errorf("program = %+v, %v", p, err)
+		}
+		if _, err := tx.Program(b.ID, saved.ProgramID); err == nil {
+			t.Error("B loads A's program")
+		}
+		return tx.DeleteWorkout(a.ID, id)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts, err := db.RowCounts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"workouts", "performances", "sets", "bodyweight_entries"} {
+		if counts[table] != 0 {
+			t.Errorf("%s has %d rows after the delete", table, counts[table])
+		}
+	}
+}

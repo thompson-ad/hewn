@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -318,6 +319,54 @@ type Recorded struct {
 func (u *User) RecordWorkout(tb testing.TB, args map[string]any) Recorded {
 	tb.Helper()
 	return u.writeWorkout(tb, "record_workout", args)
+}
+
+// UpdateWorkout previews update_workout for workout id with args (a
+// record_workout input), commits it, and checks it as RecordWorkout does.
+func (u *User) UpdateWorkout(tb testing.TB, id string, args map[string]any) Recorded {
+	tb.Helper()
+	args = maps.Clone(args)
+	args["workout_id"] = id
+	rec := u.writeWorkout(tb, "update_workout", args)
+	if rec.ID != id {
+		tb.Fatalf("hewntest: update_workout echoed workout %s, want %s", rec.ID, id)
+	}
+	return rec
+}
+
+// DeleteWorkout previews deleting workout id, commits it, and checks that
+// the commit echoes the record and effects the preview showed and that
+// get_workout no longer finds it.
+func (u *User) DeleteWorkout(tb testing.TB, id string) Recorded {
+	tb.Helper()
+	args := map[string]any{"workout_id": id}
+	pre := u.Preview(tb, "delete_workout", args)
+	if pre.IsError {
+		tb.Fatalf("hewntest: preview delete_workout: %s", pre.Text)
+	}
+	res := u.Call(tb, "delete_workout", args)
+	if res.IsError {
+		tb.Fatalf("hewntest: delete_workout: %s", res.Text)
+	}
+	var preview, committed struct {
+		Mode     string          `json:"mode"`
+		Record   json.RawMessage `json:"record"`
+		Effects  []string        `json:"effects"`
+		Warnings []string        `json:"warnings"`
+	}
+	if err := json.Unmarshal(pre.Structured, &preview); err != nil || preview.Mode != "preview" {
+		tb.Fatalf("hewntest: preview output %s: %v", pre.Structured, err)
+	}
+	if err := json.Unmarshal(res.Structured, &committed); err != nil || committed.Mode != "committed" {
+		tb.Fatalf("hewntest: delete_workout output %s: %v", res.Structured, err)
+	}
+	if string(preview.Record) != string(committed.Record) || mustJSON(tb, preview.Effects) != mustJSON(tb, committed.Effects) {
+		tb.Fatalf("hewntest: delete_workout echoed %s %q, but the preview showed %s %q", committed.Record, committed.Effects, preview.Record, preview.Effects)
+	}
+	if r := u.Call(tb, "get_workout", args); !r.IsError || !strings.HasPrefix(r.Text, "not_found:") {
+		tb.Fatalf("hewntest: after delete_workout, get_workout(%s) = %+v", id, r)
+	}
+	return Recorded{ID: id, Output: res.Structured}
 }
 
 func (u *User) writeWorkout(tb testing.TB, tool string, args map[string]any) Recorded {

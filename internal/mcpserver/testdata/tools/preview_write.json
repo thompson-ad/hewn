@@ -17,9 +17,11 @@
       "tool": {
         "description": "the write tool to preview",
         "enum": [
+          "delete_workout",
           "import_program",
           "record_workout",
-          "skip_session"
+          "skip_session",
+          "update_workout"
         ],
         "type": "string"
       }

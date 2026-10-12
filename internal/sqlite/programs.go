@@ -15,6 +15,7 @@ type Program struct {
 	CreatedAt      string
 	LibraryVersion string
 	ResumeOrdinal  int
+	Active         bool
 }
 
 // ProgramSession is a session with its state and the counts an overview shows.
@@ -42,9 +43,9 @@ type ProgramSlot struct {
 
 // ActiveProgram loads the user's active program; ok is false when there is none.
 func (tx *Tx) ActiveProgram(userID string) (p Program, ok bool, err error) {
-	err = tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal
+	err = tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
 		FROM programs WHERE user_id = ? AND is_active = 1`, userID).
-		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal)
+		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Program{}, false, nil
 	}
@@ -54,9 +55,24 @@ func (tx *Tx) ActiveProgram(userID string) (p Program, ok bool, err error) {
 	return p, true, nil
 }
 
+// Program loads one of the user's programs, active or not.
+func (tx *Tx) Program(userID, programID string) (Program, error) {
+	var p Program
+	err := tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
+		FROM programs WHERE user_id = ? AND id = ?`, userID, programID).
+		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Program{}, training.NotFound("", "no such program")
+	}
+	if err != nil {
+		return Program{}, fmt.Errorf("program: %w", err)
+	}
+	return p, nil
+}
+
 // PreviousPrograms lists the user's inactive programs, newest first.
 func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
 		FROM programs WHERE user_id = ? AND is_active = 0 ORDER BY created_at DESC, id DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("previous programs: %w", err)
@@ -65,7 +81,7 @@ func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
 	out := []Program{}
 	for rows.Next() {
 		var p Program
-		if err := rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

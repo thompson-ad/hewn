@@ -1,0 +1,844 @@
+{
+  "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+  },
+  "description": "Corrects a recorded workout by id: replaces its session, date, gym, notes, bodyweight and every performance and set with the recap given, keeping its id and when it was first recorded. Takes record_workout's recap plus workout_id. Not for recording a new workout. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "bodyweight": {
+        "additionalProperties": false,
+        "description": "the user's bodyweight, if they mentioned it",
+        "properties": {
+          "unit": {
+            "description": "defaults to the profile's units",
+            "enum": [
+              "kg",
+              "lb"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "the user's bodyweight, more than 0",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "gym": {
+        "description": "where it was done, as the user names the gym",
+        "type": "string"
+      },
+      "notes": {
+        "description": "anything about the workout as a whole",
+        "type": "string"
+      },
+      "performances": {
+        "description": "one per slot of the session, in any order, plus any added work",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "movement": {
+              "additionalProperties": false,
+              "description": "the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped",
+              "properties": {
+                "create": {
+                  "additionalProperties": false,
+                  "description": "a new movement, created only when the write commits",
+                  "properties": {
+                    "laterality": {
+                      "description": "required without library_id unless it can be inferred",
+                      "enum": [
+                        "bilateral",
+                        "unilateral",
+                        "alternating"
+                      ],
+                      "type": "string"
+                    },
+                    "library_id": {
+                      "description": "library entry to link; rep_unit and laterality then come from it",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "defaults to the library entry's name",
+                      "type": "string"
+                    },
+                    "rep_unit": {
+                      "description": "what its sets count; required without library_id unless it can be inferred",
+                      "enum": [
+                        "reps",
+                        "seconds"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "id": {
+                  "description": "one of the user's movement ids (mov_…)",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "a name: matched against the user's aliases, then the library",
+                  "type": "string"
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "notes": {
+              "description": "anything about this performance",
+              "type": "string"
+            },
+            "reason": {
+              "description": "why it deviates: required when swapped, dropped or added; absent when done",
+              "enum": [
+                "equipment_busy",
+                "equipment_unavailable",
+                "time",
+                "pain",
+                "preference",
+                "fatigue",
+                "other"
+              ],
+              "type": "string"
+            },
+            "sets": {
+              "description": "the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "load": {
+                    "description": "external load: omitted or null when not recorded, 0 unloaded, negative assisted",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "load_unit": {
+                    "description": "the load's unit; defaults to the profile's units; only with a load",
+                    "enum": [
+                      "kg",
+                      "lb"
+                    ],
+                    "type": "string"
+                  },
+                  "notes": {
+                    "description": "anything about this set, such as why its load is unknown",
+                    "type": "string"
+                  },
+                  "side": {
+                    "description": "left or right for a unilateral movement (required there); none or omitted otherwise",
+                    "enum": [
+                      "left",
+                      "right",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "what value counts; defaults to the movement's rep_unit and must equal it",
+                    "enum": [
+                      "reps",
+                      "seconds"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "description": "reps or seconds actually done: whole reps 0–1000, or seconds 0–7200",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "slot": {
+              "description": "the slot's position in the session; required unless added, absent when added",
+              "type": "integer"
+            },
+            "status": {
+              "description": "done as prescribed, swapped for another movement, dropped, or added with no slot",
+              "enum": [
+                "done",
+                "swapped",
+                "dropped",
+                "added"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "performed_on": {
+        "description": "the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone; never in the future",
+        "type": "string"
+      },
+      "session": {
+        "additionalProperties": false,
+        "description": "the session of the active program this workout answers, by ordinal or by week and day",
+        "properties": {
+          "day": {
+            "description": "the session's day within its week; give with week",
+            "type": "integer"
+          },
+          "ordinal": {
+            "description": "the session's position in program order, from 1; give this, or week and day",
+            "type": "integer"
+          },
+          "week": {
+            "description": "the session's week; give with day",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "workout_id": {
+        "description": "the workout to correct (wo_…)",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workout_id",
+      "session",
+      "gym",
+      "performances"
+    ],
+    "type": "object"
+  },
+  "name": "update_workout",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write did, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always committed: the write was stored",
+        "type": "string"
+      },
+      "position": {
+        "additionalProperties": false,
+        "description": "where the user is in the active program afterwards",
+        "properties": {
+          "completed_sessions": {
+            "description": "sessions with a workout, a skip, or before the resume point",
+            "type": "integer"
+          },
+          "next": {
+            "additionalProperties": false,
+            "description": "the first session in program order that is not completed; null when the program is complete",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "program_complete": {
+            "description": "every session is completed",
+            "type": "boolean"
+          },
+          "total_sessions": {
+            "description": "sessions in the program",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next",
+          "completed_sessions",
+          "total_sessions",
+          "program_complete"
+        ],
+        "type": "object"
+      },
+      "record": {
+        "additionalProperties": false,
+        "description": "what was stored",
+        "properties": {
+          "bodyweight": {
+            "additionalProperties": false,
+            "description": "the bodyweight recorded with it; null when none",
+            "properties": {
+              "unit": {
+                "description": "its unit",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "description": "the user's bodyweight",
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "unit"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "created_at": {
+            "description": "when it was first recorded, UTC RFC 3339; absent in a preview",
+            "type": "string"
+          },
+          "gym": {
+            "description": "where it was done",
+            "type": "string"
+          },
+          "id": {
+            "description": "the workout's id; absent in a preview",
+            "type": "string"
+          },
+          "notes": {
+            "description": "the workout's note; null when none",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performances": {
+            "description": "what was done, in the order given",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "the performance's id; absent in a preview",
+                  "type": "string"
+                },
+                "movement": {
+                  "additionalProperties": false,
+                  "description": "the movement performed; null when dropped",
+                  "properties": {
+                    "id": {
+                      "description": "the movement's id",
+                      "type": "string"
+                    },
+                    "laterality": {
+                      "description": "unilateral movements are recorded per side",
+                      "enum": [
+                        "bilateral",
+                        "unilateral",
+                        "alternating"
+                      ],
+                      "type": "string"
+                    },
+                    "library": {
+                      "additionalProperties": false,
+                      "description": "the library entry it links to; null when unlinked",
+                      "properties": {
+                        "caution_tags": {
+                          "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        },
+                        "demo_url": {
+                          "description": "demo video",
+                          "type": "string"
+                        },
+                        "equipment": {
+                          "description": "everything the movement needs",
+                          "items": {
+                            "enum": [
+                              "back_extension_bench",
+                              "band",
+                              "barbell",
+                              "bodyweight",
+                              "box",
+                              "cable",
+                              "dip_station",
+                              "dumbbell",
+                              "ez_bar",
+                              "ghd",
+                              "kettlebell",
+                              "machine",
+                              "preacher_bench",
+                              "pull_up_bar",
+                              "smith_machine",
+                              "trap_bar",
+                              "trx"
+                            ],
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        },
+                        "family": {
+                          "description": "substitution group: movements in one family fill the same slot",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "the library entry's id",
+                          "type": "string"
+                        },
+                        "load_progression": {
+                          "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "the library entry's name",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "family",
+                        "equipment",
+                        "demo_url",
+                        "load_progression",
+                        "caution_tags"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "name": {
+                      "description": "the movement's name",
+                      "type": "string"
+                    },
+                    "rep_unit": {
+                      "description": "what its sets count",
+                      "enum": [
+                        "reps",
+                        "seconds"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "laterality",
+                    "rep_unit",
+                    "library"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "notes": {
+                  "description": "the performance's note; null when none",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "position": {
+                  "description": "the performance's place in the workout, from 1",
+                  "type": "integer"
+                },
+                "prescribed": {
+                  "additionalProperties": false,
+                  "description": "the slot's movement when this was recorded; null when added",
+                  "properties": {
+                    "id": {
+                      "description": "the movement's id",
+                      "type": "string"
+                    },
+                    "laterality": {
+                      "description": "unilateral movements are recorded per side",
+                      "enum": [
+                        "bilateral",
+                        "unilateral",
+                        "alternating"
+                      ],
+                      "type": "string"
+                    },
+                    "library": {
+                      "additionalProperties": false,
+                      "description": "the library entry it links to; null when unlinked",
+                      "properties": {
+                        "caution_tags": {
+                          "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        },
+                        "demo_url": {
+                          "description": "demo video",
+                          "type": "string"
+                        },
+                        "equipment": {
+                          "description": "everything the movement needs",
+                          "items": {
+                            "enum": [
+                              "back_extension_bench",
+                              "band",
+                              "barbell",
+                              "bodyweight",
+                              "box",
+                              "cable",
+                              "dip_station",
+                              "dumbbell",
+                              "ez_bar",
+                              "ghd",
+                              "kettlebell",
+                              "machine",
+                              "preacher_bench",
+                              "pull_up_bar",
+                              "smith_machine",
+                              "trap_bar",
+                              "trx"
+                            ],
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        },
+                        "family": {
+                          "description": "substitution group: movements in one family fill the same slot",
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "the library entry's id",
+                          "type": "string"
+                        },
+                        "load_progression": {
+                          "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "the library entry's name",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "family",
+                        "equipment",
+                        "demo_url",
+                        "load_progression",
+                        "caution_tags"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "name": {
+                      "description": "the movement's name",
+                      "type": "string"
+                    },
+                    "rep_unit": {
+                      "description": "what its sets count",
+                      "enum": [
+                        "reps",
+                        "seconds"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "laterality",
+                    "rep_unit",
+                    "library"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "reason": {
+                  "description": "why it deviates; null when done",
+                  "enum": [
+                    "equipment_busy",
+                    "equipment_unavailable",
+                    "time",
+                    "pain",
+                    "preference",
+                    "fatigue",
+                    "other",
+                    null
+                  ],
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "sets": {
+                  "description": "the sets in order; empty when dropped",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "load": {
+                        "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                        "type": [
+                          "null",
+                          "number"
+                        ]
+                      },
+                      "load_unit": {
+                        "description": "the load's unit; null when there is no load",
+                        "enum": [
+                          "kg",
+                          "lb",
+                          null
+                        ],
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "notes": {
+                        "description": "the set's note; null when none",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "position": {
+                        "description": "the set's place in the performance, from 1",
+                        "type": "integer"
+                      },
+                      "side": {
+                        "description": "left or right for a unilateral movement, none otherwise",
+                        "enum": [
+                          "left",
+                          "right",
+                          "none"
+                        ],
+                        "type": "string"
+                      },
+                      "unit": {
+                        "description": "what value counts",
+                        "enum": [
+                          "reps",
+                          "seconds"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "reps or seconds actually done",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "position",
+                      "side",
+                      "value",
+                      "unit",
+                      "load",
+                      "load_unit",
+                      "notes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "slot": {
+                  "description": "the slot's position in the session; null when added",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "status": {
+                  "description": "done, swapped, dropped or added",
+                  "enum": [
+                    "done",
+                    "swapped",
+                    "dropped",
+                    "added"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "position",
+                "slot",
+                "status",
+                "movement",
+                "prescribed",
+                "reason",
+                "notes",
+                "sets"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "performed_on": {
+            "description": "the local date it was done",
+            "type": "string"
+          },
+          "program_id": {
+            "description": "the program the session belongs to",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "session": {
+            "additionalProperties": false,
+            "description": "the session this workout answers",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "updated_at": {
+            "description": "when it last changed, UTC RFC 3339; absent in a preview",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program_id",
+          "session",
+          "performed_on",
+          "gym",
+          "notes",
+          "bodyweight",
+          "performances"
+        ],
+        "type": "object"
+      },
+      "warnings": {
+        "description": "things worth telling the user; none of them stopped the write",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "record",
+      "effects",
+      "warnings",
+      "position"
+    ],
+    "type": "object"
+  },
+  "title": "Correct a workout"
+}
