@@ -1,0 +1,662 @@
+title "30 Training Weeks — Index"
+problem line 3: warning: table ignored: it is not inside a day section
+week 1 "Week 1" line 36 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 2 "Week 2" line 73 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 3 "Week 3" line 110 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 4 "Week 4" line 147 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 5 "Week 5" line 184 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 6 "Week 6" line 221 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 7 "Week 7" line 258 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 8 "Week 8" line 295 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 9 "Week 9" line 332 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 10 "Week 10" line 369 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 11 "Week 11" line 406 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 12 "Week 12" line 443 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 13 "Week 13" line 480 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 14 "Week 14" line 517 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 15 "Week 15" line 554 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 16 "Week 16" line 591 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 17 "Week 17" line 628 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 18 "Week 18" line 665 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 19 "Week 19" line 702 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 20 "Week 20" line 739 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 21 "Week 21" line 776 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 22 "Week 22" line 813 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 23 "Week 23" line 850 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 24 "Week 24" line 887 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 25 "Week 25" line 924 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 26 "Week 26" line 961 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 27 "Week 27" line 998 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 28 "Week 28" line 1035 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 29 "Week 29" line 1072 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+week 30 "Week 30" line 1109 notes "Perform in the order listed. Rest 2–3 min after the big lifts, ~90 s after everything else."
+session 1 week 1 day 1 "Push / Pull · Barbell bench & overhead press" line 40
+  slot 1 "Pull Up" 3 × 5–8 reps line 44
+  slot 2 "BB Bent Over Row" 3 × 6–10 reps line 45
+  slot 3 "Flat BB Bench Press" 3 × 5–8 reps line 46
+  slot 4 "Standing BB Shoulder Press" 3 × 6–10 reps line 47
+  slot 5 "Cable Face Pulls" 2 × 12–15 reps line 48
+  slot 6 "EZ Bar Preacher Curl" 2 × 10–12 reps line 49
+session 2 week 1 day 2 "Legs & Core · Deadlift & leg press" line 51
+  slot 1 "Deadlift" 3 × 3–6 reps line 55
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 56
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 57
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 58
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 59
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 60
+session 3 week 1 day 3 "Challenge · Unilateral dumbbell challenge" line 62
+  slot 1 "Single Leg Dumbbell RDL" 3 × 6–10 reps line 66
+  slot 2 "DB Split Squat (Opposite Hand)" 3 × 8–10 reps line 67
+  slot 3 "One-Arm DB Row" 3 × 8–12 reps line 68
+  slot 4 "Single Arm Press Around" 3 × 10–15 reps line 69
+  slot 5 "Machine Lat Pulldown Single Arm" 2 × 10–12 reps line 70
+  slot 6 "Side Plank" 2 × 30–45 seconds line 71
+session 4 week 2 day 1 "Push / Pull · Barbell bench & overhead press" line 77
+  slot 1 "Pull Up" 3 × 5–8 reps line 81
+  slot 2 "BB Bent Over Row" 3 × 6–10 reps line 82
+  slot 3 "Flat BB Bench Press" 3 × 5–8 reps line 83
+  slot 4 "Standing BB Shoulder Press" 3 × 6–10 reps line 84
+  slot 5 "Cable Face Pulls" 2 × 12–15 reps line 85
+  slot 6 "EZ Bar Preacher Curl" 2 × 10–12 reps line 86
+session 5 week 2 day 2 "Legs & Core · Romanian deadlift & back squat" line 88
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 92
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 93
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 94
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 95
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 96
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 97
+session 6 week 2 day 3 "Challenge · Power day — swings & push press" line 99
+  slot 1 "Kettlebell Swing" 4 × 10–15 reps line 103
+  slot 2 "BB Push Press" 4 × 3–6 reps line 104
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 105
+  slot 4 "BB Pendlay Row" 3 × 6–8 reps line 106
+  slot 5 "Kettlebell Swing - Single Arm" 3 × 10–12 reps line 107
+  slot 6 "Plank - Long Lever" 2 × 30–45 seconds line 108
+session 7 week 3 day 1 "Push / Pull · Barbell bench & overhead press" line 114
+  slot 1 "Pull Up" 3 × 5–8 reps line 118
+  slot 2 "BB Bent Over Row" 3 × 6–10 reps line 119
+  slot 3 "Flat BB Bench Press" 3 × 5–8 reps line 120
+  slot 4 "Standing BB Shoulder Press" 3 × 6–10 reps line 121
+  slot 5 "Cable Face Pulls" 2 × 12–15 reps line 122
+  slot 6 "EZ Bar Preacher Curl" 2 × 10–12 reps line 123
+session 8 week 3 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 125
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 129
+  slot 2 "Hack Squat" 3 × 8–12 reps line 130
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 131
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 132
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 133
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 134
+session 9 week 3 day 3 "Challenge · Unilateral cable & balance challenge" line 136
+  slot 1 "Single Leg Cable RDL" 3 × 6–10 reps line 140
+  slot 2 "Hover Step Up" 3 × 8–10 reps line 141
+  slot 3 "Single Arm Seated Cable Row" 3 × 10–12 reps line 142
+  slot 4 "Single Arm Incline Press Around" 3 × 10–15 reps line 143
+  slot 5 "Standing Single Arm Y Raise" 2 × 12–15 reps line 144
+  slot 6 "Side Plank - With Straight Arm + Hip Drop" 2 × 8–12 reps line 145
+session 10 week 4 day 1 "Push / Pull · Barbell bench & overhead press" line 151
+  slot 1 "Pull Up" 3 × 5–8 reps line 155
+  slot 2 "BB Bent Over Row" 3 × 6–10 reps line 156
+  slot 3 "Flat BB Bench Press" 3 × 5–8 reps line 157
+  slot 4 "Standing BB Shoulder Press" 3 × 6–10 reps line 158
+  slot 5 "Cable Face Pulls" 2 × 12–15 reps line 159
+  slot 6 "EZ Bar Preacher Curl" 2 × 10–12 reps line 160
+session 11 week 4 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 162
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 166
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 167
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 168
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 169
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 170
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 171
+session 12 week 4 day 3 "Challenge · Power day — explosive mix" line 173
+  slot 1 "BB Push Press" 4 × 3–6 reps line 177
+  slot 2 "Kettlebell Swing - Alt Arm" 3 × 10–15 reps line 178
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 179
+  slot 4 "High Step Up" 3 × 8–10 reps line 180
+  slot 5 "Single Arm Cable Rowdown" 3 × 10–12 reps line 181
+  slot 6 "Side Plank - Straight Arm" 2 × 30–45 seconds line 182
+session 13 week 5 day 1 "Push / Pull · Barbell bench & overhead press" line 188
+  slot 1 "Pull Up" 3 × 5–8 reps line 192
+  slot 2 "BB Bent Over Row" 3 × 6–10 reps line 193
+  slot 3 "Flat BB Bench Press" 3 × 5–8 reps line 194
+  slot 4 "Standing BB Shoulder Press" 3 × 6–10 reps line 195
+  slot 5 "Cable Face Pulls" 2 × 12–15 reps line 196
+  slot 6 "EZ Bar Preacher Curl" 2 × 10–12 reps line 197
+session 14 week 5 day 2 "Legs & Core · Sumo deadlift & smith squat" line 199
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 203
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 204
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 205
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 206
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 207
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 208
+session 15 week 5 day 3 "Challenge · Bodyweight & TRX skill day" line 210
+  slot 1 "D Handle Pull Up" 3 × 5–8 reps line 214
+  slot 2 "TRX Push Ups" 3 × 8–12 reps line 215
+  slot 3 "Push Up - Pike" 3 × 6–10 reps line 216
+  slot 4 "Heel Floating B Stance Body Weight Squat" 3 × 8–12 reps line 217
+  slot 5 "Heel Floating RDL - B Stance" 3 × 8–12 reps line 218
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 219
+session 16 week 6 day 1 "Push / Pull · Incline barbell & dips" line 225
+  slot 1 "Lat Pulldown" 3 × 8–10 reps line 229
+  slot 2 "Chest Supported T-Bar Row" 3 × 8–10 reps line 230
+  slot 3 "Incline BB Bench Press" 3 × 5–8 reps line 231
+  slot 4 "Chest Focus Dips" 3 × 6–10 reps line 232
+  slot 5 "Standing DB Y-Raise" 2 × 12–15 reps line 233
+  slot 6 "DB Standing Bicep Curl" 2 × 10–12 reps line 234
+session 17 week 6 day 2 "Legs & Core · Deadlift & leg press" line 236
+  slot 1 "Deadlift" 3 × 3–6 reps line 240
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 241
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 242
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 243
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 244
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 245
+session 18 week 6 day 3 "Challenge · Balance & floating-heel challenge" line 247
+  slot 1 "Single Leg DB RDL With Heel Raise" 3 × 6–10 reps line 251
+  slot 2 "Lateral Step Up" 3 × 8–10 reps line 252
+  slot 3 "3-Point DB Row" 3 × 8–12 reps line 253
+  slot 4 "Single Arm Decline Press Around" 3 × 10–15 reps line 254
+  slot 5 "45 Degree Hip Extension (Single Leg)" 2 × 8–12 reps line 255
+  slot 6 "Plank - With Shoulder Tap" 2 × 8–12 reps line 256
+session 19 week 7 day 1 "Push / Pull · Incline barbell & dips" line 262
+  slot 1 "Lat Pulldown" 3 × 8–10 reps line 266
+  slot 2 "Chest Supported T-Bar Row" 3 × 8–10 reps line 267
+  slot 3 "Incline BB Bench Press" 3 × 5–8 reps line 268
+  slot 4 "Chest Focus Dips" 3 × 6–10 reps line 269
+  slot 5 "Standing DB Y-Raise" 2 × 12–15 reps line 270
+  slot 6 "DB Standing Bicep Curl" 2 × 10–12 reps line 271
+session 20 week 7 day 2 "Legs & Core · Romanian deadlift & back squat" line 273
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 277
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 278
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 279
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 280
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 281
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 282
+session 21 week 7 day 3 "Challenge · Zercher & good morning novelty" line 284
+  slot 1 "Barbell Zercher Squat" 3 × 5–8 reps line 288
+  slot 2 "Good Morning" 3 × 6–8 reps line 289
+  slot 3 "Smith Machine DY Bent Over Row" 3 × 8–10 reps line 290
+  slot 4 "Push Up - Feet Elevated" 3 × 8–12 reps line 291
+  slot 5 "Kneeling Elbow Cuffed Y Raise" 2 × 12–15 reps line 292
+  slot 6 "Cable Rope Crunch" 2 × 10–15 reps line 293
+session 22 week 8 day 1 "Push / Pull · Incline barbell & dips" line 299
+  slot 1 "Lat Pulldown" 3 × 8–10 reps line 303
+  slot 2 "Chest Supported T-Bar Row" 3 × 8–10 reps line 304
+  slot 3 "Incline BB Bench Press" 3 × 5–8 reps line 305
+  slot 4 "Chest Focus Dips" 3 × 6–10 reps line 306
+  slot 5 "Standing DB Y-Raise" 2 × 12–15 reps line 307
+  slot 6 "DB Standing Bicep Curl" 2 × 10–12 reps line 308
+session 23 week 8 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 310
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 314
+  slot 2 "Hack Squat" 3 × 8–12 reps line 315
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 316
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 317
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 318
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 319
+session 24 week 8 day 3 "Challenge · Unilateral dumbbell challenge" line 321
+  slot 1 "Single Leg Dumbbell RDL" 3 × 6–10 reps line 325
+  slot 2 "DB Split Squat (Opposite Hand)" 3 × 8–10 reps line 326
+  slot 3 "One-Arm DB Row" 3 × 8–12 reps line 327
+  slot 4 "Single Arm Press Around" 3 × 10–15 reps line 328
+  slot 5 "Machine Lat Pulldown Single Arm" 2 × 10–12 reps line 329
+  slot 6 "Side Plank" 2 × 30–45 seconds line 330
+session 25 week 9 day 1 "Push / Pull · Incline barbell & dips" line 336
+  slot 1 "Lat Pulldown" 3 × 8–10 reps line 340
+  slot 2 "Chest Supported T-Bar Row" 3 × 8–10 reps line 341
+  slot 3 "Incline BB Bench Press" 3 × 5–8 reps line 342
+  slot 4 "Chest Focus Dips" 3 × 6–10 reps line 343
+  slot 5 "Standing DB Y-Raise" 2 × 12–15 reps line 344
+  slot 6 "DB Standing Bicep Curl" 2 × 10–12 reps line 345
+session 26 week 9 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 347
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 351
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 352
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 353
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 354
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 355
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 356
+session 27 week 9 day 3 "Challenge · Power day — swings & push press" line 358
+  slot 1 "Kettlebell Swing" 4 × 10–15 reps line 362
+  slot 2 "BB Push Press" 4 × 3–6 reps line 363
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 364
+  slot 4 "BB Pendlay Row" 3 × 6–8 reps line 365
+  slot 5 "Kettlebell Swing - Single Arm" 3 × 10–12 reps line 366
+  slot 6 "Plank - Long Lever" 2 × 30–45 seconds line 367
+session 28 week 10 day 1 "Push / Pull · Incline barbell & dips" line 373
+  slot 1 "Lat Pulldown" 3 × 8–10 reps line 377
+  slot 2 "Chest Supported T-Bar Row" 3 × 8–10 reps line 378
+  slot 3 "Incline BB Bench Press" 3 × 5–8 reps line 379
+  slot 4 "Chest Focus Dips" 3 × 6–10 reps line 380
+  slot 5 "Standing DB Y-Raise" 2 × 12–15 reps line 381
+  slot 6 "DB Standing Bicep Curl" 2 × 10–12 reps line 382
+session 29 week 10 day 2 "Legs & Core · Sumo deadlift & smith squat" line 384
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 388
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 389
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 390
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 391
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 392
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 393
+session 30 week 10 day 3 "Challenge · Heavy barbell skill day" line 395
+  slot 1 "Barbell Front Squat" 4 × 4–6 reps line 399
+  slot 2 "Snatch Grip BB RDL" 3 × 6–8 reps line 400
+  slot 3 "BB Pendlay Row" 3 × 6–8 reps line 401
+  slot 4 "Standing BB Shoulder Press" 3 × 5–8 reps line 402
+  slot 5 "Barbell Floor Press" 3 × 6–8 reps line 403
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 404
+session 31 week 11 day 1 "Push / Pull · Dumbbell press day" line 410
+  slot 1 "Neutral Grip Lat Pulldown" 3 × 8–10 reps line 414
+  slot 2 "Bent Over DB Row" 3 × 8–10 reps line 415
+  slot 3 "Low Incline DB Press" 3 × 6–10 reps line 416
+  slot 4 "Seated DB Shoulder Press" 3 × 6–10 reps line 417
+  slot 5 "Cable Face Pull With External Rotation" 2 × 12–15 reps line 418
+  slot 6 "Overhead EZ Bar Tricep Extension" 2 × 10–12 reps line 419
+session 32 week 11 day 2 "Legs & Core · Deadlift & leg press" line 421
+  slot 1 "Deadlift" 3 × 3–6 reps line 425
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 426
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 427
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 428
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 429
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 430
+session 33 week 11 day 3 "Challenge · Unilateral cable & balance challenge" line 432
+  slot 1 "Single Leg Cable RDL" 3 × 6–10 reps line 436
+  slot 2 "Hover Step Up" 3 × 8–10 reps line 437
+  slot 3 "Single Arm Seated Cable Row" 3 × 10–12 reps line 438
+  slot 4 "Single Arm Incline Press Around" 3 × 10–15 reps line 439
+  slot 5 "Standing Single Arm Y Raise" 2 × 12–15 reps line 440
+  slot 6 "Side Plank - With Straight Arm + Hip Drop" 2 × 8–12 reps line 441
+session 34 week 12 day 1 "Push / Pull · Dumbbell press day" line 447
+  slot 1 "Neutral Grip Lat Pulldown" 3 × 8–10 reps line 451
+  slot 2 "Bent Over DB Row" 3 × 8–10 reps line 452
+  slot 3 "Low Incline DB Press" 3 × 6–10 reps line 453
+  slot 4 "Seated DB Shoulder Press" 3 × 6–10 reps line 454
+  slot 5 "Cable Face Pull With External Rotation" 2 × 12–15 reps line 455
+  slot 6 "Overhead EZ Bar Tricep Extension" 2 × 10–12 reps line 456
+session 35 week 12 day 2 "Legs & Core · Romanian deadlift & back squat" line 458
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 462
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 463
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 464
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 465
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 466
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 467
+session 36 week 12 day 3 "Challenge · Power day — explosive mix" line 469
+  slot 1 "BB Push Press" 4 × 3–6 reps line 473
+  slot 2 "Kettlebell Swing - Alt Arm" 3 × 10–15 reps line 474
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 475
+  slot 4 "High Step Up" 3 × 8–10 reps line 476
+  slot 5 "Single Arm Cable Rowdown" 3 × 10–12 reps line 477
+  slot 6 "Side Plank - Straight Arm" 2 × 30–45 seconds line 478
+session 37 week 13 day 1 "Push / Pull · Dumbbell press day" line 484
+  slot 1 "Neutral Grip Lat Pulldown" 3 × 8–10 reps line 488
+  slot 2 "Bent Over DB Row" 3 × 8–10 reps line 489
+  slot 3 "Low Incline DB Press" 3 × 6–10 reps line 490
+  slot 4 "Seated DB Shoulder Press" 3 × 6–10 reps line 491
+  slot 5 "Cable Face Pull With External Rotation" 2 × 12–15 reps line 492
+  slot 6 "Overhead EZ Bar Tricep Extension" 2 × 10–12 reps line 493
+session 38 week 13 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 495
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 499
+  slot 2 "Hack Squat" 3 × 8–12 reps line 500
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 501
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 502
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 503
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 504
+session 39 week 13 day 3 "Challenge · Bodyweight & TRX skill day" line 506
+  slot 1 "D Handle Pull Up" 3 × 5–8 reps line 510
+  slot 2 "TRX Push Ups" 3 × 8–12 reps line 511
+  slot 3 "Push Up - Pike" 3 × 6–10 reps line 512
+  slot 4 "Heel Floating B Stance Body Weight Squat" 3 × 8–12 reps line 513
+  slot 5 "Heel Floating RDL - B Stance" 3 × 8–12 reps line 514
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 515
+session 40 week 14 day 1 "Push / Pull · Dumbbell press day" line 521
+  slot 1 "Neutral Grip Lat Pulldown" 3 × 8–10 reps line 525
+  slot 2 "Bent Over DB Row" 3 × 8–10 reps line 526
+  slot 3 "Low Incline DB Press" 3 × 6–10 reps line 527
+  slot 4 "Seated DB Shoulder Press" 3 × 6–10 reps line 528
+  slot 5 "Cable Face Pull With External Rotation" 2 × 12–15 reps line 529
+  slot 6 "Overhead EZ Bar Tricep Extension" 2 × 10–12 reps line 530
+session 41 week 14 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 532
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 536
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 537
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 538
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 539
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 540
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 541
+session 42 week 14 day 3 "Challenge · Balance & floating-heel challenge" line 543
+  slot 1 "Single Leg DB RDL With Heel Raise" 3 × 6–10 reps line 547
+  slot 2 "Lateral Step Up" 3 × 8–10 reps line 548
+  slot 3 "3-Point DB Row" 3 × 8–12 reps line 549
+  slot 4 "Single Arm Decline Press Around" 3 × 10–15 reps line 550
+  slot 5 "45 Degree Hip Extension (Single Leg)" 2 × 8–12 reps line 551
+  slot 6 "Plank - With Shoulder Tap" 2 × 8–12 reps line 552
+session 43 week 15 day 1 "Push / Pull · Dumbbell press day" line 558
+  slot 1 "Neutral Grip Lat Pulldown" 3 × 8–10 reps line 562
+  slot 2 "Bent Over DB Row" 3 × 8–10 reps line 563
+  slot 3 "Low Incline DB Press" 3 × 6–10 reps line 564
+  slot 4 "Seated DB Shoulder Press" 3 × 6–10 reps line 565
+  slot 5 "Cable Face Pull With External Rotation" 2 × 12–15 reps line 566
+  slot 6 "Overhead EZ Bar Tricep Extension" 2 × 10–12 reps line 567
+session 44 week 15 day 2 "Legs & Core · Sumo deadlift & smith squat" line 569
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 573
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 574
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 575
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 576
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 577
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 578
+session 45 week 15 day 3 "Challenge · Zercher & good morning novelty" line 580
+  slot 1 "Barbell Zercher Squat" 3 × 5–8 reps line 584
+  slot 2 "Good Morning" 3 × 6–8 reps line 585
+  slot 3 "Smith Machine DY Bent Over Row" 3 × 8–10 reps line 586
+  slot 4 "Push Up - Feet Elevated" 3 × 8–12 reps line 587
+  slot 5 "Kneeling Elbow Cuffed Y Raise" 2 × 12–15 reps line 588
+  slot 6 "Cable Rope Crunch" 2 × 10–15 reps line 589
+session 46 week 16 day 1 "Push / Pull · Machine & pin-loaded strength" line 595
+  slot 1 "Machine Lat Pulldown" 3 × 8–10 reps line 599
+  slot 2 "Chest Supported Machine Row" 3 × 8–10 reps line 600
+  slot 3 "Pin Loaded Chest Press" 3 × 6–10 reps line 601
+  slot 4 "Seated Shoulder Press" 3 × 6–10 reps line 602
+  slot 5 "Braced Cable Protraction" 2 × 12–15 reps line 603
+  slot 6 "Machine Preacher Curl - Single Arm" 2 × 10–12 reps line 604
+session 47 week 16 day 2 "Legs & Core · Deadlift & leg press" line 606
+  slot 1 "Deadlift" 3 × 3–6 reps line 610
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 611
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 612
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 613
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 614
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 615
+session 48 week 16 day 3 "Challenge · Unilateral dumbbell challenge" line 617
+  slot 1 "Single Leg Dumbbell RDL" 3 × 6–10 reps line 621
+  slot 2 "DB Split Squat (Opposite Hand)" 3 × 8–10 reps line 622
+  slot 3 "One-Arm DB Row" 3 × 8–12 reps line 623
+  slot 4 "Single Arm Press Around" 3 × 10–15 reps line 624
+  slot 5 "Machine Lat Pulldown Single Arm" 2 × 10–12 reps line 625
+  slot 6 "Side Plank" 2 × 30–45 seconds line 626
+session 49 week 17 day 1 "Push / Pull · Machine & pin-loaded strength" line 632
+  slot 1 "Machine Lat Pulldown" 3 × 8–10 reps line 636
+  slot 2 "Chest Supported Machine Row" 3 × 8–10 reps line 637
+  slot 3 "Pin Loaded Chest Press" 3 × 6–10 reps line 638
+  slot 4 "Seated Shoulder Press" 3 × 6–10 reps line 639
+  slot 5 "Braced Cable Protraction" 2 × 12–15 reps line 640
+  slot 6 "Machine Preacher Curl - Single Arm" 2 × 10–12 reps line 641
+session 50 week 17 day 2 "Legs & Core · Romanian deadlift & back squat" line 643
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 647
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 648
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 649
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 650
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 651
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 652
+session 51 week 17 day 3 "Challenge · Power day — swings & push press" line 654
+  slot 1 "Kettlebell Swing" 4 × 10–15 reps line 658
+  slot 2 "BB Push Press" 4 × 3–6 reps line 659
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 660
+  slot 4 "BB Pendlay Row" 3 × 6–8 reps line 661
+  slot 5 "Kettlebell Swing - Single Arm" 3 × 10–12 reps line 662
+  slot 6 "Plank - Long Lever" 2 × 30–45 seconds line 663
+session 52 week 18 day 1 "Push / Pull · Machine & pin-loaded strength" line 669
+  slot 1 "Machine Lat Pulldown" 3 × 8–10 reps line 673
+  slot 2 "Chest Supported Machine Row" 3 × 8–10 reps line 674
+  slot 3 "Pin Loaded Chest Press" 3 × 6–10 reps line 675
+  slot 4 "Seated Shoulder Press" 3 × 6–10 reps line 676
+  slot 5 "Braced Cable Protraction" 2 × 12–15 reps line 677
+  slot 6 "Machine Preacher Curl - Single Arm" 2 × 10–12 reps line 678
+session 53 week 18 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 680
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 684
+  slot 2 "Hack Squat" 3 × 8–12 reps line 685
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 686
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 687
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 688
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 689
+session 54 week 18 day 3 "Challenge · Heavy barbell skill day" line 691
+  slot 1 "Barbell Front Squat" 4 × 4–6 reps line 695
+  slot 2 "Snatch Grip BB RDL" 3 × 6–8 reps line 696
+  slot 3 "BB Pendlay Row" 3 × 6–8 reps line 697
+  slot 4 "Standing BB Shoulder Press" 3 × 5–8 reps line 698
+  slot 5 "Barbell Floor Press" 3 × 6–8 reps line 699
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 700
+session 55 week 19 day 1 "Push / Pull · Machine & pin-loaded strength" line 706
+  slot 1 "Machine Lat Pulldown" 3 × 8–10 reps line 710
+  slot 2 "Chest Supported Machine Row" 3 × 8–10 reps line 711
+  slot 3 "Pin Loaded Chest Press" 3 × 6–10 reps line 712
+  slot 4 "Seated Shoulder Press" 3 × 6–10 reps line 713
+  slot 5 "Braced Cable Protraction" 2 × 12–15 reps line 714
+  slot 6 "Machine Preacher Curl - Single Arm" 2 × 10–12 reps line 715
+session 56 week 19 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 717
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 721
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 722
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 723
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 724
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 725
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 726
+session 57 week 19 day 3 "Challenge · Unilateral cable & balance challenge" line 728
+  slot 1 "Single Leg Cable RDL" 3 × 6–10 reps line 732
+  slot 2 "Hover Step Up" 3 × 8–10 reps line 733
+  slot 3 "Single Arm Seated Cable Row" 3 × 10–12 reps line 734
+  slot 4 "Single Arm Incline Press Around" 3 × 10–15 reps line 735
+  slot 5 "Standing Single Arm Y Raise" 2 × 12–15 reps line 736
+  slot 6 "Side Plank - With Straight Arm + Hip Drop" 2 × 8–12 reps line 737
+session 58 week 20 day 1 "Push / Pull · Machine & pin-loaded strength" line 743
+  slot 1 "Machine Lat Pulldown" 3 × 8–10 reps line 747
+  slot 2 "Chest Supported Machine Row" 3 × 8–10 reps line 748
+  slot 3 "Pin Loaded Chest Press" 3 × 6–10 reps line 749
+  slot 4 "Seated Shoulder Press" 3 × 6–10 reps line 750
+  slot 5 "Braced Cable Protraction" 2 × 12–15 reps line 751
+  slot 6 "Machine Preacher Curl - Single Arm" 2 × 10–12 reps line 752
+session 59 week 20 day 2 "Legs & Core · Sumo deadlift & smith squat" line 754
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 758
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 759
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 760
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 761
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 762
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 763
+session 60 week 20 day 3 "Challenge · Power day — explosive mix" line 765
+  slot 1 "BB Push Press" 4 × 3–6 reps line 769
+  slot 2 "Kettlebell Swing - Alt Arm" 3 × 10–15 reps line 770
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 771
+  slot 4 "High Step Up" 3 × 8–10 reps line 772
+  slot 5 "Single Arm Cable Rowdown" 3 × 10–12 reps line 773
+  slot 6 "Side Plank - Straight Arm" 2 × 30–45 seconds line 774
+session 61 week 21 day 1 "Push / Pull · Flat dumbbell bench & dips" line 780
+  slot 1 "Chin Up" 3 × 5–8 reps line 784
+  slot 2 "Seated Cable Row" 3 × 8–10 reps line 785
+  slot 3 "Flat DB Press" 3 × 6–10 reps line 786
+  slot 4 "Dips" 3 × 6–10 reps line 787
+  slot 5 "Chest Supported DB Y-Raise" 2 × 12–15 reps line 788
+  slot 6 "Seated DB Bicep Curl - Alt Supinated Grip" 2 × 10–12 reps line 789
+session 62 week 21 day 2 "Legs & Core · Deadlift & leg press" line 791
+  slot 1 "Deadlift" 3 × 3–6 reps line 795
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 796
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 797
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 798
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 799
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 800
+session 63 week 21 day 3 "Challenge · Bodyweight & TRX skill day" line 802
+  slot 1 "D Handle Pull Up" 3 × 5–8 reps line 806
+  slot 2 "TRX Push Ups" 3 × 8–12 reps line 807
+  slot 3 "Push Up - Pike" 3 × 6–10 reps line 808
+  slot 4 "Heel Floating B Stance Body Weight Squat" 3 × 8–12 reps line 809
+  slot 5 "Heel Floating RDL - B Stance" 3 × 8–12 reps line 810
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 811
+session 64 week 22 day 1 "Push / Pull · Flat dumbbell bench & dips" line 817
+  slot 1 "Chin Up" 3 × 5–8 reps line 821
+  slot 2 "Seated Cable Row" 3 × 8–10 reps line 822
+  slot 3 "Flat DB Press" 3 × 6–10 reps line 823
+  slot 4 "Dips" 3 × 6–10 reps line 824
+  slot 5 "Chest Supported DB Y-Raise" 2 × 12–15 reps line 825
+  slot 6 "Seated DB Bicep Curl - Alt Supinated Grip" 2 × 10–12 reps line 826
+session 65 week 22 day 2 "Legs & Core · Romanian deadlift & back squat" line 828
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 832
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 833
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 834
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 835
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 836
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 837
+session 66 week 22 day 3 "Challenge · Balance & floating-heel challenge" line 839
+  slot 1 "Single Leg DB RDL With Heel Raise" 3 × 6–10 reps line 843
+  slot 2 "Lateral Step Up" 3 × 8–10 reps line 844
+  slot 3 "3-Point DB Row" 3 × 8–12 reps line 845
+  slot 4 "Single Arm Decline Press Around" 3 × 10–15 reps line 846
+  slot 5 "45 Degree Hip Extension (Single Leg)" 2 × 8–12 reps line 847
+  slot 6 "Plank - With Shoulder Tap" 2 × 8–12 reps line 848
+session 67 week 23 day 1 "Push / Pull · Flat dumbbell bench & dips" line 854
+  slot 1 "Chin Up" 3 × 5–8 reps line 858
+  slot 2 "Seated Cable Row" 3 × 8–10 reps line 859
+  slot 3 "Flat DB Press" 3 × 6–10 reps line 860
+  slot 4 "Dips" 3 × 6–10 reps line 861
+  slot 5 "Chest Supported DB Y-Raise" 2 × 12–15 reps line 862
+  slot 6 "Seated DB Bicep Curl - Alt Supinated Grip" 2 × 10–12 reps line 863
+session 68 week 23 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 865
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 869
+  slot 2 "Hack Squat" 3 × 8–12 reps line 870
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 871
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 872
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 873
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 874
+session 69 week 23 day 3 "Challenge · Zercher & good morning novelty" line 876
+  slot 1 "Barbell Zercher Squat" 3 × 5–8 reps line 880
+  slot 2 "Good Morning" 3 × 6–8 reps line 881
+  slot 3 "Smith Machine DY Bent Over Row" 3 × 8–10 reps line 882
+  slot 4 "Push Up - Feet Elevated" 3 × 8–12 reps line 883
+  slot 5 "Kneeling Elbow Cuffed Y Raise" 2 × 12–15 reps line 884
+  slot 6 "Cable Rope Crunch" 2 × 10–15 reps line 885
+session 70 week 24 day 1 "Push / Pull · Flat dumbbell bench & dips" line 891
+  slot 1 "Chin Up" 3 × 5–8 reps line 895
+  slot 2 "Seated Cable Row" 3 × 8–10 reps line 896
+  slot 3 "Flat DB Press" 3 × 6–10 reps line 897
+  slot 4 "Dips" 3 × 6–10 reps line 898
+  slot 5 "Chest Supported DB Y-Raise" 2 × 12–15 reps line 899
+  slot 6 "Seated DB Bicep Curl - Alt Supinated Grip" 2 × 10–12 reps line 900
+session 71 week 24 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 902
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 906
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 907
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 908
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 909
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 910
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 911
+session 72 week 24 day 3 "Challenge · Unilateral dumbbell challenge" line 913
+  slot 1 "Single Leg Dumbbell RDL" 3 × 6–10 reps line 917
+  slot 2 "DB Split Squat (Opposite Hand)" 3 × 8–10 reps line 918
+  slot 3 "One-Arm DB Row" 3 × 8–12 reps line 919
+  slot 4 "Single Arm Press Around" 3 × 10–15 reps line 920
+  slot 5 "Machine Lat Pulldown Single Arm" 2 × 10–12 reps line 921
+  slot 6 "Side Plank" 2 × 30–45 seconds line 922
+session 73 week 25 day 1 "Push / Pull · Flat dumbbell bench & dips" line 928
+  slot 1 "Chin Up" 3 × 5–8 reps line 932
+  slot 2 "Seated Cable Row" 3 × 8–10 reps line 933
+  slot 3 "Flat DB Press" 3 × 6–10 reps line 934
+  slot 4 "Dips" 3 × 6–10 reps line 935
+  slot 5 "Chest Supported DB Y-Raise" 2 × 12–15 reps line 936
+  slot 6 "Seated DB Bicep Curl - Alt Supinated Grip" 2 × 10–12 reps line 937
+session 74 week 25 day 2 "Legs & Core · Sumo deadlift & smith squat" line 939
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 943
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 944
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 945
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 946
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 947
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 948
+session 75 week 25 day 3 "Challenge · Power day — swings & push press" line 950
+  slot 1 "Kettlebell Swing" 4 × 10–15 reps line 954
+  slot 2 "BB Push Press" 4 × 3–6 reps line 955
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 956
+  slot 4 "BB Pendlay Row" 3 × 6–8 reps line 957
+  slot 5 "Kettlebell Swing - Single Arm" 3 × 10–12 reps line 958
+  slot 6 "Plank - Long Lever" 2 × 30–45 seconds line 959
+session 76 week 26 day 1 "Push / Pull · Smith incline & cable press" line 965
+  slot 1 "Underhand Grip Lat Pulldown" 3 × 8–10 reps line 969
+  slot 2 "Seated Cable Row With Upper Back Focus" 3 × 8–10 reps line 970
+  slot 3 "Incline Smith Machine Bench Press" 3 × 6–10 reps line 971
+  slot 4 "Seated D-Handle Cable Shoulder Press" 3 × 8–12 reps line 972
+  slot 5 "Single Arm Press Around" 2 × 10–15 reps line 973
+  slot 6 "Long Rope Tricep Extension" 2 × 10–12 reps line 974
+session 77 week 26 day 2 "Legs & Core · Deadlift & leg press" line 976
+  slot 1 "Deadlift" 3 × 3–6 reps line 980
+  slot 2 "Plate Loaded Leg Press" 3 × 8–12 reps line 981
+  slot 3 "RFE DB Split Squat" 3 × 8–10 reps line 982
+  slot 4 "Barbell Hip Thrust" 3 × 8–12 reps line 983
+  slot 5 "Hip Adduction Machine" 2 × 12–15 reps line 984
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 985
+session 78 week 26 day 3 "Challenge · Heavy barbell skill day" line 987
+  slot 1 "Barbell Front Squat" 4 × 4–6 reps line 991
+  slot 2 "Snatch Grip BB RDL" 3 × 6–8 reps line 992
+  slot 3 "BB Pendlay Row" 3 × 6–8 reps line 993
+  slot 4 "Standing BB Shoulder Press" 3 × 5–8 reps line 994
+  slot 5 "Barbell Floor Press" 3 × 6–8 reps line 995
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 996
+session 79 week 27 day 1 "Push / Pull · Smith incline & cable press" line 1002
+  slot 1 "Underhand Grip Lat Pulldown" 3 × 8–10 reps line 1006
+  slot 2 "Seated Cable Row With Upper Back Focus" 3 × 8–10 reps line 1007
+  slot 3 "Incline Smith Machine Bench Press" 3 × 6–10 reps line 1008
+  slot 4 "Seated D-Handle Cable Shoulder Press" 3 × 8–12 reps line 1009
+  slot 5 "Single Arm Press Around" 2 × 10–15 reps line 1010
+  slot 6 "Long Rope Tricep Extension" 2 × 10–12 reps line 1011
+session 80 week 27 day 2 "Legs & Core · Romanian deadlift & back squat" line 1013
+  slot 1 "Barbell RDL" 3 × 6–8 reps line 1017
+  slot 2 "Barbell Back Squat" 3 × 5–8 reps line 1018
+  slot 3 "Barbell Reverse Lunge" 3 × 8–10 reps line 1019
+  slot 4 "Machine Hip Thrust" 3 × 8–12 reps line 1020
+  slot 5 "Copenhagen Plank Hold - Short Lever" 2 × 20–40 seconds line 1021
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 1022
+session 81 week 27 day 3 "Challenge · Unilateral cable & balance challenge" line 1024
+  slot 1 "Single Leg Cable RDL" 3 × 6–10 reps line 1028
+  slot 2 "Hover Step Up" 3 × 8–10 reps line 1029
+  slot 3 "Single Arm Seated Cable Row" 3 × 10–12 reps line 1030
+  slot 4 "Single Arm Incline Press Around" 3 × 10–15 reps line 1031
+  slot 5 "Standing Single Arm Y Raise" 2 × 12–15 reps line 1032
+  slot 6 "Side Plank - With Straight Arm + Hip Drop" 2 × 8–12 reps line 1033
+session 82 week 28 day 1 "Push / Pull · Smith incline & cable press" line 1039
+  slot 1 "Underhand Grip Lat Pulldown" 3 × 8–10 reps line 1043
+  slot 2 "Seated Cable Row With Upper Back Focus" 3 × 8–10 reps line 1044
+  slot 3 "Incline Smith Machine Bench Press" 3 × 6–10 reps line 1045
+  slot 4 "Seated D-Handle Cable Shoulder Press" 3 × 8–12 reps line 1046
+  slot 5 "Single Arm Press Around" 2 × 10–15 reps line 1047
+  slot 6 "Long Rope Tricep Extension" 2 × 10–12 reps line 1048
+session 83 week 28 day 2 "Legs & Core · Dumbbell RDL & hack squat" line 1050
+  slot 1 "Dumbbell RDL" 3 × 8–10 reps line 1054
+  slot 2 "Hack Squat" 3 × 8–12 reps line 1055
+  slot 3 "Smith Machine Reverse Lunge" 3 × 8–10 reps line 1056
+  slot 4 "45 Degree Hip Extension" 3 × 8–12 reps line 1057
+  slot 5 "Copenhagen Moving Plank - Short Lever" 2 × 8–12 reps line 1058
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 1059
+session 84 week 28 day 3 "Challenge · Power day — explosive mix" line 1061
+  slot 1 "BB Push Press" 4 × 3–6 reps line 1065
+  slot 2 "Kettlebell Swing - Alt Arm" 3 × 10–15 reps line 1066
+  slot 3 "Jump Lunge" 3 × 6–10 reps line 1067
+  slot 4 "High Step Up" 3 × 8–10 reps line 1068
+  slot 5 "Single Arm Cable Rowdown" 3 × 10–12 reps line 1069
+  slot 6 "Side Plank - Straight Arm" 2 × 30–45 seconds line 1070
+session 85 week 29 day 1 "Push / Pull · Smith incline & cable press" line 1076
+  slot 1 "Underhand Grip Lat Pulldown" 3 × 8–10 reps line 1080
+  slot 2 "Seated Cable Row With Upper Back Focus" 3 × 8–10 reps line 1081
+  slot 3 "Incline Smith Machine Bench Press" 3 × 6–10 reps line 1082
+  slot 4 "Seated D-Handle Cable Shoulder Press" 3 × 8–12 reps line 1083
+  slot 5 "Single Arm Press Around" 2 × 10–15 reps line 1084
+  slot 6 "Long Rope Tricep Extension" 2 × 10–12 reps line 1085
+session 86 week 29 day 2 "Legs & Core · Trap bar deadlift & goblet squat" line 1087
+  slot 1 "Trap Bar Deadlift" 3 × 4–6 reps line 1091
+  slot 2 "Goblet Squat" 3 × 10–12 reps line 1092
+  slot 3 "Barbell Step Up" 3 × 8–10 reps line 1093
+  slot 4 "Barbell Glute Bridge" 3 × 8–12 reps line 1094
+  slot 5 "Lying Hip Adduction Machine" 2 × 12–15 reps line 1095
+  slot 6 "Floor Lying Cable Hip Flexion" 2 × 10–15 reps line 1096
+session 87 week 29 day 3 "Challenge · Bodyweight & TRX skill day" line 1098
+  slot 1 "D Handle Pull Up" 3 × 5–8 reps line 1102
+  slot 2 "TRX Push Ups" 3 × 8–12 reps line 1103
+  slot 3 "Push Up - Pike" 3 × 6–10 reps line 1104
+  slot 4 "Heel Floating B Stance Body Weight Squat" 3 × 8–12 reps line 1105
+  slot 5 "Heel Floating RDL - B Stance" 3 × 8–12 reps line 1106
+  slot 6 "TRX Fall Out" 2 × 8–12 reps line 1107
+session 88 week 30 day 1 "Push / Pull · Smith incline & cable press" line 1113
+  slot 1 "Underhand Grip Lat Pulldown" 3 × 8–10 reps line 1117
+  slot 2 "Seated Cable Row With Upper Back Focus" 3 × 8–10 reps line 1118
+  slot 3 "Incline Smith Machine Bench Press" 3 × 6–10 reps line 1119
+  slot 4 "Seated D-Handle Cable Shoulder Press" 3 × 8–12 reps line 1120
+  slot 5 "Single Arm Press Around" 2 × 10–15 reps line 1121
+  slot 6 "Long Rope Tricep Extension" 2 × 10–12 reps line 1122
+session 89 week 30 day 2 "Legs & Core · Sumo deadlift & smith squat" line 1124
+  slot 1 "Sumo Deadlift" 3 × 3–6 reps line 1128
+  slot 2 "Smith Machine Glute Focused Back Squat" 3 × 8–12 reps line 1129
+  slot 3 "Glute Focused RFE DB Split Squat" 3 × 8–10 reps line 1130
+  slot 4 "Braced Cable Abs Crunch" 2 × 10–15 reps line 1131
+  slot 5 "Copenhagen Plank Hold - Long Lever" 2 × 20–40 seconds line 1132
+  slot 6 "Bench Lying Cable Hip Flexion" 2 × 10–15 reps line 1133
+session 90 week 30 day 3 "Challenge · Balance & floating-heel challenge" line 1135
+  slot 1 "Single Leg DB RDL With Heel Raise" 3 × 6–10 reps line 1139
+  slot 2 "Lateral Step Up" 3 × 8–10 reps line 1140
+  slot 3 "3-Point DB Row" 3 × 8–12 reps line 1141
+  slot 4 "Single Arm Decline Press Around" 3 × 10–15 reps line 1142
+  slot 5 "45 Degree Hip Extension (Single Leg)" 2 × 8–12 reps line 1143
+  slot 6 "Plank - With Shoulder Tap" 2 × 8–12 reps line 1144

@@ -1,0 +1,429 @@
+// Package programdoc parses Hewn's canonical program markdown (design §5.2)
+// into weeks, sessions and slots, deterministically, with every problem
+// reported against its line. It is pure and imports only the standard
+// library: the agent converts any other format into this grammar, and the
+// submitted text is kept alongside what is parsed from it.
+//
+//	# Optional Program Title
+//
+//	# Week 1
+//	_Week notes: any non-table text before the first day header._
+//
+//	## Day 1 — Push / Pull
+//	| # | Exercise   | Sets × Reps | Demo |
+//	|---|------------|-------------|------|
+//	| 1 | Pull Up    | 3 × 5–8     | …    |
+//	| 2 | Side Plank | 2 × 30–45 s | …    |
+package programdoc
+
+import (
+	"cmp"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// MaxBytes is the largest document Parse accepts.
+const MaxBytes = 1_000_000
+
+// The bounds a prescription and a header number must respect.
+const (
+	MaxSets    = 20
+	MaxReps    = 200
+	MaxSeconds = 3600
+	maxNumber  = 1000 // week and day numbers
+)
+
+// Unit is what a prescription counts: reps or seconds.
+type Unit string
+
+// The prescription units.
+const (
+	Reps    Unit = "reps"
+	Seconds Unit = "seconds"
+)
+
+// Document is a parsed program. Sessions are in program order, numbered by
+// Ordinal from 1; every session carries a week and a day.
+type Document struct {
+	Title    string // the first H1 that is not a week or day header; "" if none
+	Weeks    []Week // in week order
+	Sessions []Session
+}
+
+// Week is a week header and the notes before its first day.
+type Week struct {
+	Number int
+	Title  string // the header's remainder, or "Week N"
+	Notes  string // "" if none
+	Line   int
+}
+
+// Session is a day: its position in the program and its slots in order.
+type Session struct {
+	Ordinal int
+	Week    int
+	Day     int
+	Title   string // the header's remainder; "" if none
+	Line    int
+	Slots   []Slot
+}
+
+// Slot is one prescribed movement, as written.
+type Slot struct {
+	Position     int
+	Name         string
+	Prescription Prescription
+	Line         int
+}
+
+// Prescription is sets of a rep or seconds range.
+type Prescription struct {
+	Sets int
+	Min  int
+	Max  int
+	Unit Unit
+}
+
+// Severity says whether a problem stops the document being used.
+type Severity string
+
+// The severities.
+const (
+	Error   Severity = "error"
+	Warning Severity = "warning"
+)
+
+// Problem is something wrong with the document, at a line (1-based). A
+// problem about the whole document is at line 1.
+type Problem struct {
+	Line     int
+	Severity Severity
+	Message  string
+}
+
+func (p Problem) String() string {
+	if p.Severity == Warning {
+		return fmt.Sprintf("line %d: warning: %s", p.Line, p.Message)
+	}
+	return fmt.Sprintf("line %d: %s", p.Line, p.Message)
+}
+
+// HasErrors reports whether any problem is an error.
+func HasErrors(problems []Problem) bool {
+	return slices.ContainsFunc(problems, func(p Problem) bool { return p.Severity == Error })
+}
+
+var (
+	weekHeader   = regexp.MustCompile(`(?i)^#{1,3}\s*week\s+0*(\d+)\b(.*)$`)
+	dayHeader    = regexp.MustCompile(`(?i)^#{1,4}\s*day\s+0*(\d+)\b\s*[—–:-]?\s*(.*)$`)
+	h1           = regexp.MustCompile(`^#\s+(.*)$`)
+	link         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	prescription = regexp.MustCompile(`^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`)
+)
+
+// ParsePrescription reads a cell like "3 × 8–10" or "2 × 30–45 s".
+func ParsePrescription(cell string) (Prescription, error) {
+	m := prescription.FindStringSubmatch(strings.TrimSpace(strings.ToLower(cell)))
+	if m == nil {
+		return Prescription{}, fmt.Errorf("unparseable prescription %q", cell)
+	}
+	p := Prescription{Unit: Reps}
+	if m[4] != "" {
+		p.Unit = Seconds
+	}
+	maxValue := MaxReps
+	if p.Unit == Seconds {
+		maxValue = MaxSeconds
+	}
+	var ok bool
+	if p.Sets, ok = bounded(m[1], MaxSets); !ok {
+		return Prescription{}, fmt.Errorf("sets must be between 1 and %d, got %s", MaxSets, digits(m[1]))
+	}
+	if p.Min, ok = bounded(m[2], maxValue); !ok {
+		return Prescription{}, fmt.Errorf("%s must be between 1 and %d, got %s", p.Unit, maxValue, digits(m[2]))
+	}
+	p.Max = p.Min
+	if m[3] != "" {
+		if p.Max, ok = bounded(m[3], maxValue); !ok {
+			return Prescription{}, fmt.Errorf("%s must be between 1 and %d, got %s", p.Unit, maxValue, digits(m[3]))
+		}
+	}
+	if p.Max < p.Min {
+		return Prescription{}, fmt.Errorf("the range %d–%d runs backwards", p.Min, p.Max)
+	}
+	return p, nil
+}
+
+// bounded parses decimal digits as a number in 1..limit.
+func bounded(s string, limit int) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n >= 1 && n <= limit
+}
+
+// digits renders a run of digits without its leading zeros.
+func digits(s string) string {
+	if t := strings.TrimLeft(s, "0"); t != "" {
+		return t
+	}
+	return "0"
+}
+
+// cleanName turns a name cell into the name as written: links become their
+// text; *, _ and backticks go.
+func cleanName(cell string) string {
+	s := link.ReplaceAllString(cell, "$1")
+	s = strings.NewReplacer("*", "", "_", "", "`", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// headerTitle is a header's remainder without a leading separator.
+func headerTitle(rest string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(rest), "—–:-"))
+}
+
+type week struct {
+	Week
+	days   map[int]*day
+	sawDay bool
+}
+
+type day struct {
+	Session
+	sawRow bool
+}
+
+// parser holds the state of one Parse.
+type parser struct {
+	problems []Problem
+	title    string
+	weeks    map[int]*week
+	sawWeek  bool
+	week     *week // the current week; may be an orphan that is not kept
+	day      *day  // the current day; may be an orphan that is not kept
+}
+
+func (p *parser) errorf(line int, format string, args ...any) {
+	p.problems = append(p.problems, Problem{Line: line, Severity: Error, Message: fmt.Sprintf(format, args...)})
+}
+
+func (p *parser) warn(line int, message string) {
+	p.problems = append(p.problems, Problem{Line: line, Severity: Warning, Message: message})
+}
+
+// Parse reads a program document. The Document holds whatever could be
+// parsed; it is usable only when no problem is an error (HasErrors).
+func Parse(src string) (Document, []Problem) {
+	if len(src) > MaxBytes {
+		return Document{}, []Problem{{Line: 1, Severity: Error,
+			Message: fmt.Sprintf("the document is %d bytes; the limit is %d", len(src), MaxBytes)}}
+	}
+	p := &parser{weeks: map[int]*week{}}
+	var lines []string
+	for l := range strings.Lines(src) {
+		lines = append(lines, strings.TrimRight(l, "\r\n"))
+	}
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		n := i + 1
+		switch {
+		case strings.HasPrefix(line, "|"):
+			end := i
+			for end+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[end+1]), "|") {
+				end++
+			}
+			p.table(lines[i:end+1], n)
+			i = end
+		case weekHeader.MatchString(line):
+			m := weekHeader.FindStringSubmatch(line)
+			p.startWeek(m[1], m[2], n)
+		case dayHeader.MatchString(line):
+			m := dayHeader.FindStringSubmatch(line)
+			p.startDay(m[1], m[2], n)
+		default:
+			if m := h1.FindStringSubmatch(line); m != nil && p.title == "" {
+				p.title = strings.TrimSpace(m[1])
+			}
+			if line != "" && p.week != nil && p.day == nil {
+				note := strings.TrimSpace(strings.Trim(line, "_*"))
+				if note != "" {
+					p.week.Notes = strings.TrimPrefix(p.week.Notes+"\n"+note, "\n")
+				}
+			}
+		}
+	}
+	return p.document()
+}
+
+func (p *parser) startWeek(number, rest string, line int) {
+	p.sawWeek = true
+	p.day = nil
+	n, ok := bounded(number, maxNumber)
+	if !ok {
+		p.errorf(line, "week numbers run from 1 to %d, got %s", maxNumber, digits(number))
+		p.week = &week{days: map[int]*day{}} // an orphan: parsed, not kept
+		return
+	}
+	if w, dup := p.weeks[n]; dup {
+		p.errorf(line, "duplicate Week %d (first at line %d)", n, w.Line)
+		p.week = w
+		return
+	}
+	title := headerTitle(rest)
+	if title == "" {
+		title = fmt.Sprintf("Week %d", n)
+	}
+	p.week = &week{Number: n, Title: title, Line: line, days: map[int]*day{}}
+	p.weeks[n] = p.week
+}
+
+func (p *parser) startDay(number, rest string, line int) {
+	n, ok := bounded(number, maxNumber)
+	if p.week == nil {
+		p.errorf(line, "Day %s comes before any \"# Week N\" header", digits(number))
+		p.day = &day{}
+		return
+	}
+	p.week.sawDay = true
+	if !ok {
+		p.errorf(line, "day numbers run from 1 to %d, got %s", maxNumber, digits(number))
+		p.day = &day{}
+		return
+	}
+	if d, dup := p.week.days[n]; dup {
+		p.errorf(line, "duplicate Day %d in Week %d (first at line %d)", n, p.week.Number, d.Line)
+		p.day = d
+		return
+	}
+	p.day = &day{Week: p.week.Number, Day: n, Title: strings.TrimSpace(rest), Line: line}
+	p.week.days[n] = p.day
+}
+
+// table reads a run of lines starting with "|" that begins at line first.
+func (p *parser) table(rows []string, first int) {
+	if p.day == nil {
+		p.warn(first, "table ignored: it is not inside a day section")
+		return
+	}
+	if len(rows) < 2 || !isSeparator(cells(rows[1])) {
+		p.warn(first, "table ignored: its second row is not a header separator such as |---|---|")
+		return
+	}
+	nameCol, doseCol := columns(cells(rows[0]))
+	const (
+		noName = "no exercise column (a header containing exercise, movement or lift, or equal to name)"
+		noDose = "no prescription column (a header containing sets, reps, prescription or dose)"
+	)
+	switch {
+	case nameCol < 0 && doseCol < 0:
+		p.warn(first, "table ignored: it has "+noName+" and "+noDose)
+		return
+	case nameCol < 0:
+		p.warn(first, "table ignored: it has "+noName)
+		return
+	case doseCol < 0:
+		p.warn(first, "table ignored: it has "+noDose)
+		return
+	}
+	for i, row := range rows[2:] {
+		line := first + 2 + i
+		c := cells(row)
+		p.day.sawRow = true
+		name := cleanName(cell(c, nameCol))
+		if name == "" {
+			p.errorf(line, "empty exercise name")
+			continue
+		}
+		pr, err := ParsePrescription(cell(c, doseCol))
+		if err != nil {
+			if strings.HasPrefix(err.Error(), "unparseable") {
+				p.errorf(line, "%s: %v (write it like \"3 × 8–10\" or \"2 × 30–45 s\")", name, err)
+			} else {
+				p.errorf(line, "%s: %v", name, err)
+			}
+			continue
+		}
+		p.day.Slots = append(p.day.Slots, Slot{Position: len(p.day.Slots) + 1, Name: name, Prescription: pr, Line: line})
+	}
+}
+
+// cells splits a table row into its trimmed cells, without the outer pipes.
+func cells(row string) []string {
+	row = strings.TrimSpace(row)
+	row = strings.TrimPrefix(row, "|")
+	row = strings.TrimSuffix(row, "|")
+	parts := strings.Split(row, "|")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return parts
+}
+
+func cell(c []string, i int) string {
+	if i < len(c) {
+		return c[i]
+	}
+	return ""
+}
+
+func isSeparator(c []string) bool {
+	for _, s := range c {
+		if !strings.Contains(s, "-") || strings.Trim(s, "-: ") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// columns finds the name and prescription columns in a header row.
+func columns(header []string) (name, dose int) {
+	name, dose = -1, -1
+	for i, h := range header {
+		h = strings.ToLower(cleanName(h))
+		if name < 0 && (h == "name" || containsAny(h, "exercise", "movement", "lift")) {
+			name = i
+			continue
+		}
+		if dose < 0 && containsAny(h, "sets", "reps", "prescription", "dose") {
+			dose = i
+		}
+	}
+	return name, dose
+}
+
+func containsAny(s string, subs ...string) bool {
+	return slices.ContainsFunc(subs, func(sub string) bool { return strings.Contains(s, sub) })
+}
+
+// document checks what was collected and puts it in program order.
+func (p *parser) document() (Document, []Problem) {
+	doc := Document{Title: p.title}
+	if !p.sawWeek {
+		p.errorf(1, "no weeks: the document needs at least one \"# Week N\" header")
+	}
+	for _, w := range p.weeks {
+		doc.Weeks = append(doc.Weeks, w.Week)
+		if !w.sawDay {
+			p.errorf(w.Line, "Week %d has no days", w.Number)
+		}
+		for _, d := range w.days {
+			if !d.sawRow {
+				p.errorf(d.Line, "Week %d Day %d has no exercises", d.Week, d.Day)
+			}
+			if len(d.Slots) > 0 {
+				doc.Sessions = append(doc.Sessions, d.Session)
+			}
+		}
+	}
+	slices.SortFunc(doc.Weeks, func(a, b Week) int { return cmp.Compare(a.Number, b.Number) })
+	slices.SortFunc(doc.Sessions, func(a, b Session) int {
+		return cmp.Or(cmp.Compare(a.Week, b.Week), cmp.Compare(a.Day, b.Day))
+	})
+	for i := range doc.Sessions {
+		doc.Sessions[i].Ordinal = i + 1
+	}
+	slices.SortStableFunc(p.problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
+	return doc, p.problems
+}

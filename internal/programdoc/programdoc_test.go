@@ -1,0 +1,411 @@
+package programdoc
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestParsePrescription(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in   string
+		want Prescription
+		err  string // "" means valid
+	}{
+		{"3 × 5–8", Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}, ""},
+		{"2 × 30–45 s", Prescription{Sets: 2, Min: 30, Max: 45, Unit: Seconds}, ""},
+		{"3x10", Prescription{Sets: 3, Min: 10, Max: 10, Unit: Reps}, ""},
+		{"3 X 8-12", Prescription{Sets: 3, Min: 8, Max: 12, Unit: Reps}, ""},
+		{"4*6—8", Prescription{Sets: 4, Min: 6, Max: 8, Unit: Reps}, ""},
+		{"  3 × 8 – 10  ", Prescription{Sets: 3, Min: 8, Max: 10, Unit: Reps}, ""},
+		{"2 × 30 sec", Prescription{Sets: 2, Min: 30, Max: 30, Unit: Seconds}, ""},
+		{"2 × 30 secs", Prescription{Sets: 2, Min: 30, Max: 30, Unit: Seconds}, ""},
+		{"2 × 20–30 seconds.", Prescription{Sets: 2, Min: 20, Max: 30, Unit: Seconds}, ""},
+		{"2 × 45 second", Prescription{Sets: 2, Min: 45, Max: 45, Unit: Seconds}, ""},
+		{"3 × 8–10 each side", Prescription{Sets: 3, Min: 8, Max: 10, Unit: Reps}, ""},
+		{"3 × 8 per leg", Prescription{Sets: 3, Min: 8, Max: 8, Unit: Reps}, ""},
+		{"3 × 8/arm", Prescription{Sets: 3, Min: 8, Max: 8, Unit: Reps}, ""},
+		{"2 × 30 s / side", Prescription{Sets: 2, Min: 30, Max: 30, Unit: Seconds}, ""},
+		{"03 × 05", Prescription{Sets: 3, Min: 5, Max: 5, Unit: Reps}, ""},
+		{"20 × 200", Prescription{Sets: 20, Min: 200, Max: 200, Unit: Reps}, ""},
+		{"1 × 3600 s", Prescription{Sets: 1, Min: 3600, Max: 3600, Unit: Seconds}, ""},
+
+		{"", Prescription{}, `unparseable prescription ""`},
+		{"3 sets of 8", Prescription{}, `unparseable prescription "3 sets of 8"`},
+		{"AMRAP", Prescription{}, `unparseable prescription "AMRAP"`},
+		{"3 × 8 min", Prescription{}, `unparseable prescription "3 × 8 min"`},
+		{"3 × 8–", Prescription{}, `unparseable prescription "3 × 8–"`},
+		{"0 × 8", Prescription{}, "sets must be between 1 and 20, got 0"},
+		{"21 × 8", Prescription{}, "sets must be between 1 and 20, got 21"},
+		{"3 × 0", Prescription{}, "reps must be between 1 and 200, got 0"},
+		{"3 × 8–201", Prescription{}, "reps must be between 1 and 200, got 201"},
+		{"2 × 3601 s", Prescription{}, "seconds must be between 1 and 3600, got 3601"},
+		{"2 × 0–30 s", Prescription{}, "seconds must be between 1 and 3600, got 0"},
+		{"3 × 10–8", Prescription{}, "the range 10–8 runs backwards"},
+		{"99999999999999999999 × 8", Prescription{}, "sets must be between 1 and 20, got 99999999999999999999"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParsePrescription(tt.in)
+			if tt.err != "" {
+				if err == nil || err.Error() != tt.err {
+					t.Fatalf("ParsePrescription(%q) error = %v, want %q", tt.in, err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParsePrescription(%q) = %v", tt.in, err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("ParsePrescription(%q) (-want +got):\n%s", tt.in, diff)
+			}
+		})
+	}
+}
+
+func TestCleanName(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ in, want string }{
+		{"Pull Up", "Pull Up"},
+		{"  **Pull Up**  ", "Pull Up"},
+		{"[Pull Up](https://example.com/pull-up)", "Pull Up"},
+		{"_Side Plank_", "Side Plank"},
+		{"`Deadlift`", "Deadlift"},
+		{"[**DB Row**](https://x) superset", "DB Row superset"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := cleanName(tt.in); got != tt.want {
+			t.Errorf("cleanName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// doc joins lines into a document.
+func doc(lines ...string) string { return strings.Join(lines, "\n") + "\n" }
+
+var table = []string{
+	"| # | Exercise | Sets × Reps |",
+	"|---|---|---|",
+}
+
+func TestParseStructure(t *testing.T) {
+	t.Parallel()
+	src := doc(
+		"# My Program", // 1
+		"",
+		"# Week 1", // 3
+		"_Rest 2 min._",
+		"*Keep it tidy.*",
+		"## Day 1 — Push", // 6
+		table[0], table[1],
+		"| 1 | Pull Up | 3 × 5–8 |", // 9
+		"| 2 | [Side Plank](https://x) | 2 × 30–45 s |",
+		"Superset 1 and 2; tempo 3-1-1.", // stays in the source only
+		"## Day 2",                       // 12
+		table[0], table[1],
+		"| 1 | Deadlift | 3x5 |", // 15
+		"### Week 02: Build",     // 16
+		"#### Day 1: Legs",       // 17
+		"| Movement | Dose |",
+		"|:--|--:|",
+		"| Squat | 5 × 5 |", // 20
+	)
+	got, problems := Parse(src)
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	want := Document{
+		Title: "My Program",
+		Weeks: []Week{
+			{Number: 1, Title: "Week 1", Notes: "Rest 2 min.\nKeep it tidy.", Line: 3},
+			{Number: 2, Title: "Build", Line: 16},
+		},
+		Sessions: []Session{
+			{Ordinal: 1, Week: 1, Day: 1, Title: "Push", Line: 6, Slots: []Slot{
+				{Position: 1, Name: "Pull Up", Prescription: Prescription{3, 5, 8, Reps}, Line: 9},
+				{Position: 2, Name: "Side Plank", Prescription: Prescription{2, 30, 45, Seconds}, Line: 10},
+			}},
+			{Ordinal: 2, Week: 1, Day: 2, Title: "", Line: 12, Slots: []Slot{
+				{Position: 1, Name: "Deadlift", Prescription: Prescription{3, 5, 5, Reps}, Line: 15},
+			}},
+			{Ordinal: 3, Week: 2, Day: 1, Title: "Legs", Line: 17, Slots: []Slot{
+				{Position: 1, Name: "Squat", Prescription: Prescription{5, 5, 5, Reps}, Line: 20},
+			}},
+		},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseOrdersSessionsByWeekThenDay(t *testing.T) {
+	t.Parallel()
+	src := doc(
+		"# Week 2", "## Day 2", table[0], table[1], "| 1 | C | 1x1 |",
+		"## Day 1", table[0], table[1], "| 1 | B | 1x1 |",
+		"# Week 1", "## Day 3", table[0], table[1], "| 1 | A | 1x1 |",
+	)
+	got, problems := Parse(src)
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	var order []string
+	for _, s := range got.Sessions {
+		order = append(order, s.Slots[0].Name)
+		if s.Ordinal != len(order) {
+			t.Errorf("session %s has ordinal %d, want %d", s.Slots[0].Name, s.Ordinal, len(order))
+		}
+	}
+	if diff := cmp.Diff([]string{"A", "B", "C"}, order); diff != "" {
+		t.Errorf("program order (-want +got):\n%s", diff)
+	}
+	if got.Weeks[0].Number != 1 || got.Weeks[1].Number != 2 {
+		t.Errorf("weeks not in order: %+v", got.Weeks)
+	}
+}
+
+func TestParseHeaders(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, header string
+		week         int
+		weekTitle    string
+	}{
+		{"h1", "# Week 3", 3, "Week 3"},
+		{"h3 zero padded", "### Week 007", 7, "Week 7"},
+		{"lowercase no space", "#week 4", 4, "Week 4"},
+		{"title after dash", "## WEEK 5 — Deload", 5, "Deload"},
+		{"title after colon", "# Week 6: Peak", 6, "Peak"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, problems := Parse(doc(tt.header, "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"))
+			if len(problems) != 0 {
+				t.Fatalf("problems: %v", problems)
+			}
+			if w := got.Weeks[0]; w.Number != tt.week || w.Title != tt.weekTitle {
+				t.Errorf("week = %d %q, want %d %q", w.Number, w.Title, tt.week, tt.weekTitle)
+			}
+		})
+	}
+
+	dayTests := []struct {
+		name, header string
+		day          int
+		title        string
+	}{
+		{"h2 em dash", "## Day 1 — Push / Pull", 1, "Push / Pull"},
+		{"h4 en dash", "#### Day 02 – Legs", 2, "Legs"},
+		{"colon", "### day 3: Arms", 3, "Arms"},
+		{"hyphen", "## Day 4 - Core", 4, "Core"},
+		{"no separator", "## Day 5 Conditioning", 5, "Conditioning"},
+		{"no title", "## Day 6", 6, ""},
+		{"h1", "# Day 7", 7, ""},
+	}
+	for _, tt := range dayTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, problems := Parse(doc("# Week 1", tt.header, table[0], table[1], "| 1 | A | 1x1 |"))
+			if len(problems) != 0 {
+				t.Fatalf("problems: %v", problems)
+			}
+			if s := got.Sessions[0]; s.Day != tt.day || s.Title != tt.title {
+				t.Errorf("day = %d %q, want %d %q", s.Day, s.Title, tt.day, tt.title)
+			}
+		})
+	}
+}
+
+func TestParseTitle(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, src, want string }{
+		{"first plain h1", doc("# A", "# B", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), "A"},
+		{"week header is not a title", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), ""},
+		{"h2 is not a title", doc("## Overview", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), ""},
+		{"day header is not a title", doc("# Week 1", "# Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Later"), "Later"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, problems := Parse(tt.src)
+			if len(problems) != 0 {
+				t.Fatalf("problems: %v", problems)
+			}
+			if got.Title != tt.want {
+				t.Errorf("Title = %q, want %q", got.Title, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseTables(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		header []string
+		row    string
+		want   Slot
+	}{
+		{"movement column", []string{"| Movement | Prescription |", "|---|---|"}, "| Squat | 5 × 5 |",
+			Slot{Position: 1, Name: "Squat", Prescription: Prescription{5, 5, 5, Reps}, Line: 5}},
+		{"lift and dose", []string{"| Order | Lift | Notes | Dose |", "| - | - | - | - |"}, "| A1 | Bench | heavy | 4 × 6 |",
+			Slot{Position: 1, Name: "Bench", Prescription: Prescription{4, 6, 6, Reps}, Line: 5}},
+		{"name column, reps", []string{"| name | reps |", "|--|--|"}, "| Curl | 2 × 12–15 |",
+			Slot{Position: 1, Name: "Curl", Prescription: Prescription{2, 12, 15, Reps}, Line: 5}},
+		{"indented, no closing pipes", []string{"  | Exercise | Sets", "  |--|--"}, "  | Row | 3 × 10",
+			Slot{Position: 1, Name: "Row", Prescription: Prescription{3, 10, 10, Reps}, Line: 5}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, problems := Parse(doc("# Week 1", "## Day 1", tt.header[0], tt.header[1], tt.row))
+			if len(problems) != 0 {
+				t.Fatalf("problems: %v", problems)
+			}
+			if diff := cmp.Diff([]Slot{tt.want}, got.Sessions[0].Slots); diff != "" {
+				t.Errorf("slots (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseWarnings(t *testing.T) {
+	t.Parallel()
+	src := doc(
+		"# Index",          // 1
+		"| Week | Day 1 |", // 2: outside any day: ignored
+		"|---|---|",
+		"| 01 | Bench |",
+		"# Week 1",                   // 5
+		"| Exercise | Sets × Reps |", // 6: in the week notes, outside a day
+		"|---|---|",
+		"## Day 1",         // 8
+		"| Demo | Notes |", // 9: no name or prescription column
+		"|---|---|",
+		"| x | y |",
+		"",
+		table[0], table[1], // 13
+		"| 1 | A | 1x1 |",
+		"",
+		"| Exercise | Sets |", // 17: one row, no separator
+	)
+	got, problems := Parse(src)
+	want := []Problem{
+		{Line: 2, Severity: Warning, Message: "table ignored: it is not inside a day section"},
+		{Line: 6, Severity: Warning, Message: "table ignored: it is not inside a day section"},
+		{Line: 9, Severity: Warning, Message: "table ignored: it has no exercise column (a header containing exercise, movement or lift, or equal to name) and no prescription column (a header containing sets, reps, prescription or dose)"},
+		{Line: 17, Severity: Warning, Message: "table ignored: its second row is not a header separator such as |---|---|"},
+	}
+	if diff := cmp.Diff(want, problems); diff != "" {
+		t.Errorf("problems (-want +got):\n%s", diff)
+	}
+	if HasErrors(problems) {
+		t.Error("HasErrors = true for warnings only")
+	}
+	if len(got.Sessions) != 1 || len(got.Sessions[0].Slots) != 1 {
+		t.Errorf("sessions = %+v, want one with one slot", got.Sessions)
+	}
+}
+
+func TestParseMissingOneColumnWarns(t *testing.T) {
+	t.Parallel()
+	_, problems := Parse(doc("# Week 1", "## Day 1", "| Exercise | Notes |", "|--|--|", "| A | b |", "",
+		"| Tempo | Sets |", "|--|--|", "| 3 | 3x5 |", "", table[0], table[1], "| 1 | A | 1x1 |"))
+	want := []Problem{
+		{Line: 3, Severity: Warning, Message: "table ignored: it has no prescription column (a header containing sets, reps, prescription or dose)"},
+		{Line: 7, Severity: Warning, Message: "table ignored: it has no exercise column (a header containing exercise, movement or lift, or equal to name)"},
+	}
+	if diff := cmp.Diff(want, problems); diff != "" {
+		t.Errorf("problems (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		want []Problem
+	}{
+		{"no weeks", doc("# Just a title", "Some notes."), []Problem{
+			{Line: 1, Severity: Error, Message: "no weeks: the document needs at least one \"# Week N\" header"}}},
+		{"empty document", "", []Problem{
+			{Line: 1, Severity: Error, Message: "no weeks: the document needs at least one \"# Week N\" header"}}},
+		{"unparseable prescription", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | Pull Up | 3 sets of 8 |"), []Problem{
+			{Line: 5, Severity: Error, Message: `Pull Up: unparseable prescription "3 sets of 8" (write it like "3 × 8–10" or "2 × 30–45 s")`}}},
+		{"empty name", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | **  ** | 3 × 8 |", "| 2 | B | 3 × 8 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "empty exercise name"}}},
+		{"short row", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 |", "| 2 | B | 3 × 8 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "empty exercise name"}}},
+		{"sets out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 21 × 8 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "A: sets must be between 1 and 20, got 21"}}},
+		{"reps out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 2 × 201 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "A: reps must be between 1 and 200, got 201"}}},
+		{"seconds out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 2 × 3601 s |"), []Problem{
+			{Line: 5, Severity: Error, Message: "A: seconds must be between 1 and 3600, got 3601"}}},
+		{"duplicate week", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 01", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 6, Severity: Error, Message: "duplicate Week 1 (first at line 1)"}}},
+		{"duplicate day", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "## Day 1", table[0], table[1], "| 1 | B | 1x1 |"), []Problem{
+			{Line: 6, Severity: Error, Message: "duplicate Day 1 in Week 1 (first at line 2)"}}},
+		{"week without days", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 2", "Rest week."), []Problem{
+			{Line: 6, Severity: Error, Message: "Week 2 has no days"}}},
+		{"day without slots", doc("# Week 1", "## Day 1", "Rest.", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 2, Severity: Error, Message: "Week 1 Day 1 has no exercises"}}},
+		{"day before any week", doc("## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "Day 1 comes before any \"# Week N\" header"}}},
+		{"week zero", doc("# Week 0", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "week numbers run from 1 to 1000, got 0"}}},
+		{"day zero", doc("# Week 1", "## Day 0", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 2, Severity: Error, Message: "day numbers run from 1 to 1000, got 0"}}},
+		{"huge week", doc("# Week 99999999999999999999", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "week numbers run from 1 to 1000, got 99999999999999999999"}}},
+		{"every error is reported", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | nope |", "| 2 | | 3x5 |", "# Week 2"), []Problem{
+			{Line: 5, Severity: Error, Message: `A: unparseable prescription "nope" (write it like "3 × 8–10" or "2 × 30–45 s")`},
+			{Line: 6, Severity: Error, Message: "empty exercise name"},
+			{Line: 7, Severity: Error, Message: "Week 2 has no days"},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, problems := Parse(tt.src)
+			if diff := cmp.Diff(tt.want, problems); diff != "" {
+				t.Errorf("problems (-want +got):\n%s", diff)
+			}
+			if !HasErrors(problems) {
+				t.Error("HasErrors = false")
+			}
+		})
+	}
+}
+
+func TestParseRefusesAHugeDocument(t *testing.T) {
+	t.Parallel()
+	src := doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |") + strings.Repeat("x", MaxBytes)
+	got, problems := Parse(src)
+	want := []Problem{{Line: 1, Severity: Error, Message: fmt.Sprintf("the document is %d bytes; the limit is 1000000", len(src))}}
+	if diff := cmp.Diff(want, problems); diff != "" {
+		t.Errorf("problems (-want +got):\n%s", diff)
+	}
+	if len(got.Sessions) != 0 {
+		t.Error("a refused document was parsed")
+	}
+}
+
+func TestProblemString(t *testing.T) {
+	t.Parallel()
+	p := Problem{Line: 12, Severity: Error, Message: "empty exercise name"}
+	if got := p.String(); got != "line 12: empty exercise name" {
+		t.Errorf("String() = %q", got)
+	}
+	w := Problem{Line: 3, Severity: Warning, Message: "table ignored"}
+	if got := w.String(); got != "line 3: warning: table ignored" {
+		t.Errorf("String() = %q", got)
+	}
+}
