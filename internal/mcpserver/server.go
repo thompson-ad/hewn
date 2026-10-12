@@ -81,6 +81,7 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 func (s *server) addTools() {
 	s.addProfileTools()
 	s.addProgramTools()
+	s.addWorkoutTools()
 	s.addPreviewTool()
 	if s.cfg.PanicToolForTests {
 		s.addPanicTool()

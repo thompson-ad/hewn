@@ -47,8 +47,7 @@ make golden       regenerate tool snapshots and goldens (review the diff)  make 
 make run-dev      local server with a dev token, for agent QA through Claude Code
 make deploy       build, upload, switch, restart, health-check by sha      make rollback SHA=<sha>
 make provision    one-time server setup (orchestrator only)                make user-add SUBJECT=<sub> NAME=<name>
-make logs         journalctl -f over SSH                                   make restore-check
-make baseline     freeze the tool-contract baseline (at a tag)             make migrate   migrate the local dev database
+make logs         journalctl -f over SSH    make restore-check    make baseline (freeze contracts, at a tag)    make migrate (dev db)
 ```
 
 ## Gotchas
@@ -57,3 +56,4 @@ Things that cost a session once and should not cost another. One line each, newe
 - A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.
 - Production runs with `mcpserver.Config.LocalhostProtection` off: Caddy sends `Host: app.hewn.me` to loopback and the SDK's rebinding guard would 403 it (decision 0018).
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
+- `jsonschema.For` shares sub-schemas between calls: clone (`CloneSchemas`) before changing one, or `-race` fails when two servers start at once.

@@ -42,3 +42,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0019](0019-toolchain-go1272-for-standard-library-fixes.md) | Build with toolchain go1.27.2 for standard-library security fixes |
 | [0020](0020-ops-as-built-for-the-skeleton.md) | Operations as built for the skeleton: landing template, Litestream asset, shared switch path |
 | [0021](0021-programs-as-built.md) | Programs as built: the parser's edges, the import rules the design left open, preview_write's tool list |
+| [0022](0022-recaps-as-built.md) | Recaps as built: the normalisation's edges, WorkoutOut's timestamps, the echo read back |

@@ -411,6 +411,8 @@ func TestA07_ReuploadingMidwayReplacesTheActiveProgram(t *testing.T) {
 	srv := hewntest.Start(t)
 	aaron := srv.User(t, "Aaron")
 	first := aaron.ImportFixtureProgram(t)
+	// And a workout recorded against it
+	done := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
 
 	// When they upload it again, resuming at Week 10 Day 1
 	args := map[string]any{"markdown": hewntest.FixtureProgram(t), "title": "30 Weeks, again", "resume_at": map[string]any{"week": 10, "day": 1}}
@@ -419,7 +421,7 @@ func TestA07_ReuploadingMidwayReplacesTheActiveProgram(t *testing.T) {
 	second := aaron.ImportProgram(t, args)
 
 	// Then the plan replaces the first program, and every name is already the user's
-	if r := preview.Record.Replaces; r == nil || r.ID != first.ProgramID || r.CompletedSessions != 0 {
+	if r := preview.Record.Replaces; r == nil || r.ID != first.ProgramID || r.CompletedSessions != 1 {
 		t.Errorf("replaces = %+v, want %s", r, first.ProgramID)
 	}
 	if preview.Record.Resolved.Alias != 105 || preview.Record.Resolved.LibraryNew != 0 {
@@ -437,6 +439,25 @@ func TestA07_ReuploadingMidwayReplacesTheActiveProgram(t *testing.T) {
 	// And the old program is inactive but still listed
 	if len(view.PreviousPrograms) != 1 || view.PreviousPrograms[0].ID != first.ProgramID {
 		t.Errorf("previous_programs = %+v", view.PreviousPrograms)
+	}
+	// And its workout stays visible, still answering the old program's session
+	var w struct {
+		ID        string   `json:"id"`
+		ProgramID *string  `json:"program_id"`
+		Session   *session `json:"session"`
+	}
+	aaron.Decode(t, "get_workout", map[string]any{"workout_id": done.ID}, &w)
+	if w.ProgramID == nil || *w.ProgramID != first.ProgramID || w.Session == nil || w.Session.Ordinal != 1 {
+		t.Errorf("old workout = %+v", w)
+	}
+	var recent struct {
+		Workouts []struct {
+			ID string `json:"id"`
+		} `json:"workouts"`
+	}
+	aaron.Decode(t, "list_recent_workouts", nil, &recent)
+	if len(recent.Workouts) != 1 || recent.Workouts[0].ID != done.ID {
+		t.Errorf("recent workouts = %+v", recent)
 	}
 }
 
@@ -503,6 +524,39 @@ func TestA14_GetProgramBeforeAnyImportIsNoActiveProgram(t *testing.T) {
 	decode(t, res, &view)
 	if view.Status != "no_active_program" || view.Program != nil || view.Position != nil || len(view.Weeks) != 0 || len(view.PreviousPrograms) != 0 {
 		t.Errorf("get_program = %s", res.Structured)
+	}
+}
+
+func TestA14_RecordingTheLastSessionCompletesTheProgram(t *testing.T) {
+	t.Parallel()
+	// Given a user with a two-session program, the first already done
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).
+		Day(1, "").Slot("Pull Up", "3 × 5–8").
+		Day(2, "").Slot("Deadlift", "3 × 3–5").Markdown()})
+	aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 6, 0)).Build())
+
+	// When they record the last session
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 2).Done(1, hewntest.Sets(3, 5, 140)).Build())
+
+	// Then the effects say the program is complete
+	var c struct {
+		Effects  []string `json:"effects"`
+		Position position `json:"position"`
+	}
+	if err := json.Unmarshal(rec.Output, &c); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Effects[len(c.Effects)-1]; got != "The program becomes complete" {
+		t.Errorf("last effect = %q", got)
+	}
+	// And the position has no next session and says the program is complete
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	for _, p := range []*position{&c.Position, view.Position} {
+		if p == nil || p.Next != nil || !p.ProgramComplete || p.CompletedSessions != 2 || p.TotalSessions != 2 {
+			t.Errorf("position = %+v", p)
+		}
 	}
 }
 
@@ -712,6 +766,25 @@ func TestA32_SkippingBeforeTheResumePointIsAConflict(t *testing.T) {
 	// Then it is a conflict that says why
 	if !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Week 1 Day 2 is before the resume point (Week 2 Day 1)") {
 		t.Errorf("skip = %+v", res)
+	}
+}
+
+func TestA32_SkippingASessionWithAWorkoutIsAConflict(t *testing.T) {
+	t.Parallel()
+	// Given a user who has recorded Week 1 Day 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+
+	// When they preview or commit skipping it
+	for _, res := range []hewntest.Result{
+		aaron.Preview(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 1}}),
+		aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 1}}),
+	} {
+		// Then it is a conflict: the session is already complete
+		if !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Week 1 Day 1 has a workout, so it is already complete") {
+			t.Errorf("skip = %+v", res)
+		}
 	}
 }
 

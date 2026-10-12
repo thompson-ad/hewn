@@ -26,7 +26,7 @@ import (
 
 // Options vary the server under test.
 type Options struct {
-	Now       func() time.Time // nil means time.Now
+	Now       func() time.Time // the tools' clock; nil means time.Now. Tokens are always checked against the real clock.
 	PanicTool bool             // register test_panic (A42)
 	Version   string           // default "test"
 }
@@ -50,7 +50,7 @@ func Start(tb testing.TB, opts Options) *Server {
 	logs := &Logs{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	verifier, err := authn.New(tb.Context(), authn.Config{Issuer: iss.URL, Audience: url + "/mcp", JWKSURL: iss.JWKSURL, Now: opts.Now, Log: log})
+	verifier, err := authn.New(tb.Context(), authn.Config{Issuer: iss.URL, Audience: url + "/mcp", JWKSURL: iss.JWKSURL, Log: log})
 	if err != nil {
 		tb.Fatalf("mcpservertest: verifier: %v", err)
 	}

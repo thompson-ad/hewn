@@ -18,6 +18,7 @@
         "description": "the write tool to preview",
         "enum": [
           "import_program",
+          "record_workout",
           "skip_session"
         ],
         "type": "string"

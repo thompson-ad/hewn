@@ -132,16 +132,21 @@ func (tx *Tx) ProgramWeeks(userID, programID string) ([]ProgramWeek, error) {
 // WeekSlots loads the slots of one week's sessions, by ordinal then position,
 // each with its movement.
 func (tx *Tx) WeekSlots(userID, programID string, week int) ([]ProgramSlot, error) {
+	return tx.slots(userID, programID, &week)
+}
+
+// slots loads a program's slots, or one week's when week is not nil.
+func (tx *Tx) slots(userID, programID string, week *int) ([]ProgramSlot, error) {
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT sl.ordinal, sl.position, sl.document_name, sl.sets, sl.min_value, sl.max_value, sl.unit,
 			m.id, m.name, m.library_id, m.rep_unit, m.laterality
 		FROM slots sl
 		JOIN sessions s ON s.program_id = sl.program_id AND s.ordinal = sl.ordinal
 		JOIN programs p ON p.id = sl.program_id
 		JOIN movements m ON m.id = sl.movement_id AND m.user_id = p.user_id
-		WHERE p.user_id = ? AND sl.program_id = ? AND s.week = ?
-		ORDER BY sl.ordinal, sl.position`, userID, programID, week)
+		WHERE p.user_id = ? AND sl.program_id = ? AND (? IS NULL OR s.week = ?)
+		ORDER BY sl.ordinal, sl.position`, userID, programID, week, week)
 	if err != nil {
-		return nil, fmt.Errorf("week slots: %w", err)
+		return nil, fmt.Errorf("slots: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []ProgramSlot
@@ -186,18 +191,11 @@ type SavedImport struct {
 // deactivates the active program; and inserts the program, its weeks,
 // sessions and slots.
 func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) (SavedImport, error) {
-	saved := SavedImport{ProgramID: training.NewID(training.KindProgram), Created: make([]string, len(imp.Create))}
-	for i, m := range imp.Create {
-		id := training.NewID(training.KindMovement)
-		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO movements (id, user_id, name, library_id, rep_unit, laterality, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, userID, m.Name, nullable(m.LibraryID), string(m.RepUnit), string(m.Laterality), now); err != nil {
-			return SavedImport{}, fmt.Errorf("insert movement: %w", err)
-		}
-		if err := tx.addAlias(userID, m.Name, id, now); err != nil {
-			return SavedImport{}, err
-		}
-		saved.Created[i] = id
+	created, err := tx.createMovements(userID, imp.Create, now)
+	if err != nil {
+		return SavedImport{}, err
 	}
+	saved := SavedImport{ProgramID: training.NewID(training.KindProgram), Created: created}
 	target := func(t training.MovementTarget) string {
 		if t.New >= 0 {
 			return saved.Created[t.New]

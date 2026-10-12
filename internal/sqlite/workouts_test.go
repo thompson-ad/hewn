@@ -1,0 +1,127 @@
+package sqlite_test
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/thompson-ad/hewn/internal/sqlite"
+	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
+	"github.com/thompson-ad/hewn/internal/training"
+)
+
+func TestSaveWorkoutAndReadItBack(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+
+	var (
+		saved sqlite.SavedImport
+		id    string
+	)
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		if saved, err = tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		pullUp := training.Movement{ID: saved.Created[0], Name: "Pull Up", LibraryID: "pull-up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		sled := training.Movement{Name: "Sled Push", RepUnit: training.Reps, Laterality: training.Bilateral}
+		kg := training.KG
+		plan := training.WorkoutPlan{
+			Workout: training.StoredWorkout{ProgramID: saved.ProgramID, Session: &training.SessionOut{Ordinal: 1}, PerformedOn: "2026-10-01",
+				Gym: "Home", Notes: "solid", Bodyweight: &training.Bodyweight{Value: 82.5, Unit: training.KG},
+				Performances: []training.StoredPerformance{
+					{Slot: 1, Status: training.Done, Movement: &pullUp, Prescribed: &pullUp, Sets: []training.SetOut{
+						{Position: 1, Side: training.None, Value: 8, Unit: training.Reps, Load: new(-10.0), LoadUnit: &kg},
+						{Position: 2, Side: training.None, Value: 7, Unit: training.Reps, Notes: new("no idea")},
+					}},
+					{Status: training.Added, Movement: &sled, Reason: training.Preference, Notes: "heavy", Sets: []training.SetOut{
+						{Position: 1, Side: training.None, Value: 20, Unit: training.Reps, Load: new(100.0), LoadUnit: &kg},
+					}},
+				}},
+			Create:  []training.Movement{sled},
+			Targets: []training.MovementTarget{{ID: pullUp.ID, New: -1}, {New: 0}},
+		}
+		id, err = tx.SaveWorkout(a.ID, plan, sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		w, err := tx.Workout(a.ID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.ID != id || w.ProgramID != saved.ProgramID || w.Session == nil || w.Session.Ordinal != 1 || *w.Session.Week != 1 ||
+			w.PerformedOn != "2026-10-01" || w.Gym != "Home" || w.Notes != "solid" || w.CreatedAt != sqlitetest.SeedTime ||
+			w.UpdatedAt != sqlitetest.SeedTime || *w.Bodyweight != (training.Bodyweight{Value: 82.5, Unit: training.KG}) {
+			t.Errorf("workout = %+v", w)
+		}
+		if len(w.Performances) != 2 {
+			t.Fatalf("performances = %+v", w.Performances)
+		}
+		done, added := w.Performances[0], w.Performances[1]
+		if done.Slot != 1 || done.Status != training.Done || done.Movement.ID != saved.Created[0] || done.Prescribed.ID != saved.Created[0] || done.Reason != "" {
+			t.Errorf("done = %+v", done)
+		}
+		kg := training.KG
+		wantSets := []training.SetOut{
+			{Position: 1, Side: training.None, Value: 8, Unit: training.Reps, Load: new(-10.0), LoadUnit: &kg},
+			{Position: 2, Side: training.None, Value: 7, Unit: training.Reps, Notes: new("no idea")},
+		}
+		if diff := cmp.Diff(wantSets, done.Sets); diff != "" {
+			t.Errorf("sets (-want +got):\n%s", diff)
+		}
+		if added.Slot != 0 || added.Prescribed != nil || added.Movement.Name != "Sled Push" || added.Movement.ID == "" || added.Reason != training.Preference || added.Notes != "heavy" {
+			t.Errorf("added = %+v", added)
+		}
+		// The created movement has its own name as an alias.
+		ms, err := tx.UserMovements(a.ID)
+		if err != nil || ms.Aliases["sled push"] != added.Movement.ID {
+			t.Errorf("aliases = %+v, %v", ms.Aliases, err)
+		}
+		refs, err := tx.ProgramWorkouts(a.ID, saved.ProgramID)
+		if diff := cmp.Diff([]training.WorkoutRef{{ID: id, Ordinal: 1, PerformedOn: "2026-10-01"}}, refs); diff != "" || err != nil {
+			t.Errorf("program workouts (-want +got):\n%s %v", diff, err)
+		}
+		ids, total, err := tx.RecentWorkouts(a.ID, 5)
+		if err != nil || total != 1 || len(ids) != 1 || ids[0] != id {
+			t.Errorf("recent = %v, %d, %v", ids, total, err)
+		}
+		slots, err := tx.ProgramSlots(a.ID, saved.ProgramID)
+		if err != nil || len(slots[1]) != 1 || slots[1][0].Movement.ID != saved.Created[0] || slots[1][0].DocumentName != "Chin Up" {
+			t.Errorf("slots = %+v, %v", slots, err)
+		}
+
+		// Nothing of A's is visible to B.
+		if _, err := tx.Workout(b.ID, id); err == nil {
+			t.Error("B reads A's workout")
+		}
+		if refs, _ := tx.ProgramWorkouts(b.ID, saved.ProgramID); len(refs) != 0 {
+			t.Errorf("B sees A's workouts: %+v", refs)
+		}
+		if ids, total, _ := tx.RecentWorkouts(b.ID, 5); len(ids) != 0 || total != 0 {
+			t.Errorf("B lists A's workouts: %v, %d", ids, total)
+		}
+		if sl, _ := tx.ProgramSlots(b.ID, saved.ProgramID); len(sl) != 0 {
+			t.Errorf("B sees A's slots: %+v", sl)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := raw(t, db.Path()).QueryContext(t.Context(), "PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Error("foreign_key_check reports a violation")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}

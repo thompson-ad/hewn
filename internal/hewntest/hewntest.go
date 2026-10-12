@@ -33,7 +33,9 @@ type Option func(*mcpservertest.Options)
 // WithPanicTool registers test_panic, a tool whose handler panics.
 func WithPanicTool() Option { return func(o *mcpservertest.Options) { o.PanicTool = true } }
 
-// WithClock makes the server read time from now.
+// WithClock makes the tools read time from now (today's date, stored
+// timestamps). Tokens are still checked against the real clock, so a fixed
+// clock far from today does not expire them.
 func WithClock(now func() time.Time) Option { return func(o *mcpservertest.Options) { o.Now = now } }
 
 // Start runs a server for the life of the test.

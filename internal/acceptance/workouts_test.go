@@ -1,0 +1,658 @@
+package acceptance
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/thompson-ad/hewn/internal/hewntest"
+)
+
+type setOut struct {
+	Position int      `json:"position"`
+	Side     string   `json:"side"`
+	Value    float64  `json:"value"`
+	Unit     string   `json:"unit"`
+	Load     *float64 `json:"load"`
+	LoadUnit *string  `json:"load_unit"`
+	Notes    *string  `json:"notes"`
+}
+
+type performanceOut struct {
+	ID         string         `json:"id"`
+	Position   int            `json:"position"`
+	Slot       *int           `json:"slot"`
+	Status     string         `json:"status"`
+	Movement   *movementBrief `json:"movement"`
+	Prescribed *movementBrief `json:"prescribed"`
+	Reason     *string        `json:"reason"`
+	Notes      *string        `json:"notes"`
+	Sets       []setOut       `json:"sets"`
+}
+
+type workoutOut struct {
+	ID          string   `json:"id"`
+	ProgramID   *string  `json:"program_id"`
+	Session     *session `json:"session"`
+	PerformedOn string   `json:"performed_on"`
+	Gym         string   `json:"gym"`
+	Notes       *string  `json:"notes"`
+	Bodyweight  *struct {
+		Value float64 `json:"value"`
+		Unit  string  `json:"unit"`
+	} `json:"bodyweight"`
+	Performances []performanceOut `json:"performances"`
+	CreatedAt    string           `json:"created_at"`
+	UpdatedAt    string           `json:"updated_at"`
+}
+
+type workoutCommitted struct {
+	Mode     string     `json:"mode"`
+	Record   workoutOut `json:"record"`
+	Effects  []string   `json:"effects"`
+	Warnings []string   `json:"warnings"`
+	Position position   `json:"position"`
+}
+
+type workoutPreview struct {
+	Mode     string     `json:"mode"`
+	Tool     string     `json:"tool"`
+	Record   workoutOut `json:"record"`
+	Effects  []string   `json:"effects"`
+	Warnings []string   `json:"warnings"`
+}
+
+func committedWorkout(t *testing.T, r hewntest.Recorded) workoutCommitted {
+	t.Helper()
+	var c workoutCommitted
+	if err := json.Unmarshal(r.Output, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func getWorkout(t *testing.T, u *hewntest.User, id string) workoutOut {
+	t.Helper()
+	var w workoutOut
+	u.Decode(t, "get_workout", map[string]any{"workout_id": id}, &w)
+	return w
+}
+
+func values(sets []setOut) []float64 {
+	out := []float64{}
+	for _, s := range sets {
+		out = append(out, s.Value)
+	}
+	return out
+}
+
+func sides(sets []setOut) []string {
+	out := []string{}
+	for _, s := range sets {
+		out = append(out, s.Side)
+	}
+	return out
+}
+
+// sessionStatus is the status get_program shows for an ordinal of Week 1.
+func sessionStatus(t *testing.T, u *hewntest.User, ordinal int) (status string, workouts int) {
+	t.Helper()
+	var view programView
+	u.Decode(t, "get_program", nil, &view)
+	for _, w := range view.Weeks {
+		for _, s := range w.Sessions {
+			if s.Ordinal == ordinal {
+				return s.Status, s.WorkoutCount
+			}
+		}
+	}
+	t.Fatalf("no session %d", ordinal)
+	return "", 0
+}
+
+func TestA15_ActualRepsAreStoredPerSet(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they record Week 1 Day 1 with the bench press as "8, 8, 7 at 80 kg"
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 7)).Build())
+
+	// Then the bench press has three sets with the actual reps, each at 80 kg
+	bench := getWorkout(t, aaron, rec.ID).Performances[2]
+	if bench.Movement.Name != "Flat BB Bench Press" || bench.Status != "done" {
+		t.Fatalf("performance 3 = %+v", bench)
+	}
+	kg := "kg"
+	want := []setOut{
+		{Position: 1, Side: "none", Value: 8, Unit: "reps", Load: new(80.0), LoadUnit: &kg},
+		{Position: 2, Side: "none", Value: 8, Unit: "reps", Load: new(80.0), LoadUnit: &kg},
+		{Position: 3, Side: "none", Value: 7, Unit: "reps", Load: new(80.0), LoadUnit: &kg},
+	}
+	if diff := cmp.Diff(want, bench.Sets); diff != "" {
+		t.Errorf("sets (-want +got):\n%s", diff)
+	}
+}
+
+func TestA16_UnilateralSetsAreRecordedPerSide(t *testing.T) {
+	t.Parallel()
+	// Given a user whose next-but-two session, Week 1 Day 3, is all unilateral
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	day3 := func(rdl hewntest.SetList) *hewntest.WorkoutBuilder { return hewntest.Week1Day3().Done(1, rdl) }
+
+	// When the single-leg RDL's sets have no side
+	res := aaron.Call(t, "record_workout", day3(hewntest.Sets(3, 8, 20)).Build())
+
+	// Then it is invalid: unilateral sets are recorded left and right
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performances[0].sets[0].side: Single Leg Dumbbell RDL is unilateral: record left and right sets separately") {
+		t.Errorf("record = %+v", res)
+	}
+
+	// When "8 each side at 20 kg" is a left set and a right set, three times
+	rec := aaron.RecordWorkout(t, day3(hewntest.Sets(3, 8, 20).PerSide()).Build())
+
+	// Then the six sets are stored and read back with their sides
+	rdl := getWorkout(t, aaron, rec.ID).Performances[0]
+	if diff := cmp.Diff([]string{"left", "right", "left", "right", "left", "right"}, sides(rdl.Sets)); diff != "" {
+		t.Errorf("sides (-want +got):\n%s", diff)
+	}
+	if rdl.Movement.Laterality != "unilateral" {
+		t.Errorf("movement = %+v", rdl.Movement)
+	}
+}
+
+func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they record Week 1 Day 1 with the pull-up swapped for chin-ups (bar busy; a later week's
+	// movement, so it already exists), face pulls dropped (time), and planks added (new to the user)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().
+		Swapped(1, hewntest.Movement().Name("Chin Up"), "equipment_busy", hewntest.Sets(3, 8, 0)).
+		Dropped(5, "time").
+		Added(hewntest.Movement().Name("Plank"), "preference", hewntest.Holds(2, 60)).Note("felt good").
+		Build())
+	c := committedWorkout(t, rec)
+
+	// Then each performance carries its status, slot, movements and reason
+	type row struct {
+		Slot       *int
+		Status     string
+		Movement   string
+		Prescribed string
+		Reason     string
+		Sets       int
+	}
+	var got []row
+	for _, p := range c.Record.Performances {
+		r := row{Slot: p.Slot, Status: p.Status, Sets: len(p.Sets)}
+		if p.Movement != nil {
+			r.Movement = p.Movement.Name
+		}
+		if p.Prescribed != nil {
+			r.Prescribed = p.Prescribed.Name
+		}
+		if p.Reason != nil {
+			r.Reason = *p.Reason
+		}
+		got = append(got, r)
+	}
+	want := []row{
+		{new(1), "swapped", "Chin Up", "Pull Up", "equipment_busy", 3},
+		{new(2), "done", "BB Bent Over Row", "BB Bent Over Row", "", 3},
+		{new(3), "done", "Flat BB Bench Press", "Flat BB Bench Press", "", 3},
+		{new(4), "done", "Standing BB Shoulder Press", "Standing BB Shoulder Press", "", 3},
+		{new(5), "dropped", "", "Cable Face Pulls", "time", 0},
+		{new(6), "done", "EZ Bar Preacher Curl", "EZ Bar Preacher Curl", "", 2},
+		{nil, "added", "Plank", "", "preference", 2},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("performances (-want +got):\n%s", diff)
+	}
+	if n := c.Record.Performances[6].Notes; n == nil || *n != "felt good" {
+		t.Errorf("added performance notes = %v", n)
+	}
+	wantEffects := []string{
+		"Records Week 1 Day 1 on " + c.Record.PerformedOn + " at Home",
+		"Completes Week 1 Day 1",
+		"Swaps slot 1 Pull Up for Chin Up (equipment_busy)",
+		"Drops slot 5 Cable Face Pulls (time)",
+		"Adds Plank (preference)",
+		"Creates movement Plank (linked to library plank)",
+		"Next session becomes Week 1 Day 2",
+	}
+	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// And a recap that breaks a rule is refused, naming the field, and stores nothing
+	before := srv.RowCounts(t)
+	for name, tc := range map[string]struct {
+		w    *hewntest.WorkoutBuilder
+		want string
+	}{
+		"swapped without a reason": {hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "status": "swapped", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
+			"invalid_input: performances[0].reason: a swapped performance needs a reason"},
+		"swapped for the slot's own movement": {hewntest.Week1Day1().Swapped(1, hewntest.Movement().Name("Pull Up"), "other", hewntest.Sets(3, 8, 0)),
+			"invalid_input: performances[0].movement: Pull Up is slot 1's own movement"},
+		"dropped with sets": {hewntest.Week1Day1().Perf(map[string]any{"slot": 5, "status": "dropped", "reason": "time", "sets": []any{map[string]any{"value": 8}}}),
+			"invalid_input: performances[4].sets: a dropped performance has no sets"},
+		"added with a slot": {hewntest.Week1Day1().Perf(map[string]any{"slot": 7, "status": "added", "movement": map[string]any{"name": "Plank"}, "reason": "other", "sets": []any{map[string]any{"value": 30}}}),
+			"invalid_input: performances[6].slot: an added performance has no slot"},
+		"done as another movement": {hewntest.Week1Day1().Perf(map[string]any{"slot": 2, "status": "done", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
+			"invalid_input: performances[1].movement: Chin Up is not slot 2's movement (BB Bent Over Row)"},
+		"an unknown movement": {hewntest.Week1Day1().Added(hewntest.Movement().Name("Mystery Lift"), "other", hewntest.Sets(1, 5, 5)),
+			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+	} {
+		if res := aaron.Call(t, "record_workout", tc.w.Build()); !res.IsError || !strings.HasPrefix(res.Text, tc.want) {
+			t.Errorf("%s: %+v, want %s", name, res, tc.want)
+		}
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused recaps changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA18_AMissingSlotIsInvalidAndNamed(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When their recap of Week 1 Day 1 leaves out the preacher curl
+	args := hewntest.Week1Day1().Without(6).Build()
+	for _, res := range []hewntest.Result{aaron.Preview(t, "record_workout", args), aaron.Call(t, "record_workout", args)} {
+		// Then preview and commit refuse it, naming the slot by position and name
+		want := "invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 6 EZ Bar Preacher Curl Next: give every slot a performance"
+		if !res.IsError || !strings.HasPrefix(res.Text, want) {
+			t.Errorf("result = %+v", res)
+		}
+	}
+}
+
+func TestA19_AnUnrememberedSetHasNoLoadAndANote(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When the last row set's load is null with a note
+	rows := append(hewntest.Sets(2, 8, 60), hewntest.Holds(1, 8).Null("load").With("notes", "can't remember the weight")...)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(2, rows).Build())
+
+	// Then the set is stored with no load, no load unit, and the note
+	last := getWorkout(t, aaron, rec.ID).Performances[1].Sets[2]
+	if last.Load != nil || last.LoadUnit != nil || last.Notes == nil || *last.Notes != "can't remember the weight" || last.Value != 8 {
+		t.Errorf("set = %+v", last)
+	}
+}
+
+func TestA20_RecapBodyweightIsRecorded(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When their recap mentions they weighed 82.4 kg
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Bodyweight(82.4).Build())
+
+	// Then the workout carries the bodyweight in the profile's units, and an entry exists
+	c := committedWorkout(t, rec)
+	if b := c.Record.Bodyweight; b == nil || b.Value != 82.4 || b.Unit != "kg" {
+		t.Errorf("bodyweight = %+v", b)
+	}
+	if !containsAll(strings.Join(c.Effects, "\n"), "Records bodyweight 82.4 kg") {
+		t.Errorf("effects = %q", c.Effects)
+	}
+	if n := srv.RowCounts(t)["bodyweight_entries"]; n != 1 {
+		t.Errorf("bodyweight entries = %d, want 1", n)
+	}
+}
+
+func TestA21_PerformedOnDefaultsToTodayAndCannotBeInTheFuture(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program, at 23:30 UTC on 12 October (profile timezone UTC)
+	clock := time.Date(2026, 10, 12, 23, 30, 0, 0, time.UTC)
+	aaron := hewntest.Start(t, hewntest.WithClock(func() time.Time { return clock })).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they record a workout without a date
+	today := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().Build()))
+	// Then it is dated today in their timezone
+	if today.Record.PerformedOn != "2026-10-12" {
+		t.Errorf("performed_on = %s, want 2026-10-12", today.Record.PerformedOn)
+	}
+
+	// When they backdate one
+	back := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day2().
+		On("2026-10-01").Build()))
+	// Then the date is kept
+	if back.Record.PerformedOn != "2026-10-01" {
+		t.Errorf("performed_on = %s, want 2026-10-01", back.Record.PerformedOn)
+	}
+
+	// When they date one tomorrow
+	res := aaron.Call(t, "record_workout", hewntest.Week1Day1().On("2026-10-13").Build())
+	// Then it is invalid
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performed_on: 2026-10-13 is in the future: today is 2026-10-12 in UTC") {
+		t.Errorf("future date = %+v", res)
+	}
+}
+
+func TestA22_DroppedSlotsStillCompleteTheSessionAndARepeatWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they did three of Week 1 Day 1's six slots
+	first := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().
+		Dropped(4, "time").Dropped(5, "time").Dropped(6, "fatigue").On("2026-10-01").Build()))
+
+	// Then the session is complete and Week 1 Day 2 is next
+	if status, n := sessionStatus(t, aaron, 1); status != "completed" || n != 1 {
+		t.Errorf("Week 1 Day 1 = %s with %d workouts", status, n)
+	}
+	if n := first.Position.Next; n == nil || n.Ordinal != 2 {
+		t.Errorf("position = %+v", first.Position)
+	}
+
+	// When they record Week 1 Day 1 again on another day
+	var preview workoutPreview
+	args := hewntest.Week1Day1().On("2026-10-03").Build()
+	decode(t, aaron.Preview(t, "record_workout", args), &preview)
+	again := committedWorkout(t, aaron.RecordWorkout(t, args))
+
+	// Then it is allowed, with a warning, and the session has two workouts
+	wantWarnings := []string{"Week 1 Day 1 already has a workout, so this one is a repeat"}
+	if diff := cmp.Diff(wantWarnings, preview.Warnings); diff != "" {
+		t.Errorf("preview warnings (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"Records Week 1 Day 1 on 2026-10-03 at Home", "Repeats Week 1 Day 1"}, again.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if status, n := sessionStatus(t, aaron, 1); status != "completed" || n != 2 {
+		t.Errorf("Week 1 Day 1 = %s with %d workouts", status, n)
+	}
+}
+
+func TestA23_AnInlineCreateExistsOnlyAfterTheCommit(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	args := hewntest.Week1Day1().
+		Added(hewntest.Movement().Create("Sled Push").RepUnit("reps").Laterality("bilateral"), "preference", hewntest.Sets(3, 20, 100)).Build()
+	before := srv.RowCounts(t)
+
+	// When they preview a recap that creates a movement inline
+	var preview workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", args), &preview)
+
+	// Then the preview describes the movement, and nothing exists yet
+	if m := preview.Record.Performances[6].Movement; m == nil || m.Name != "Sled Push" || m.ID != "" || m.Library != nil {
+		t.Errorf("previewed movement = %+v", m)
+	}
+	if !containsAll(strings.Join(preview.Effects, "\n"), "Creates movement Sled Push (unlinked)") {
+		t.Errorf("effects = %q", preview.Effects)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("preview changed row counts (-before +after):\n%s", diff)
+	}
+
+	// When they commit it
+	created := committedWorkout(t, aaron.RecordWorkout(t, args)).Record.Performances[6].Movement
+
+	// Then the movement exists, with its own name as an alias
+	if created == nil || !strings.HasPrefix(created.ID, "mov_") {
+		t.Fatalf("created movement = %+v", created)
+	}
+	if got := srv.RowCounts(t)["movements"]; got != before["movements"]+1 {
+		t.Errorf("movements = %d, want %d", got, before["movements"]+1)
+	}
+	again := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day2().
+		Added(hewntest.Movement().Name("sled push"), "preference", hewntest.Sets(2, 20, 120)).Build()))
+	if m := again.Record.Performances[6].Movement; m == nil || m.ID != created.ID {
+		t.Errorf("by name it resolves to %+v, want %s", m, created.ID)
+	}
+}
+
+func TestA24_PreviewingAWorkoutWritesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	before := srv.RowCounts(t)
+
+	// When they preview a recap with a swap to a new movement, a drop, an addition and a bodyweight
+	res := aaron.Preview(t, "record_workout", hewntest.Week1Day1().
+		Swapped(3, hewntest.Movement().Name("Push Up"), "equipment_busy", hewntest.Sets(3, 20, 0)).
+		Dropped(5, "time").
+		Added(hewntest.Movement().Create("").Library("plank"), "preference", hewntest.Holds(2, 45)).
+		Bodyweight(81).Build())
+	var preview workoutPreview
+	decode(t, res, &preview)
+
+	// Then the preview shows a full record without ids
+	if preview.Mode != "preview" || preview.Tool != "record_workout" || preview.Record.ID != "" || len(preview.Record.Performances) != 7 {
+		t.Errorf("preview = %+v", preview)
+	}
+	// And no row anywhere changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA25_TheCommitEchoesTheStoredRecord(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	program := aaron.ImportFixtureProgram(t)
+
+	// When they record Week 1 Day 1
+	res := aaron.Call(t, "record_workout", hewntest.Week1Day1().Notes("  good session  ").Build())
+	var c workoutCommitted
+	decode(t, res, &c)
+
+	// Then the echo is the stored record, with ids
+	w := c.Record
+	if c.Mode != "committed" || !strings.HasPrefix(w.ID, "wo_") || w.ProgramID == nil || *w.ProgramID != program.ProgramID ||
+		w.Session == nil || w.Session.Ordinal != 1 || w.Notes == nil || *w.Notes != "good session" || w.CreatedAt == "" || w.UpdatedAt != w.CreatedAt {
+		t.Errorf("record = %+v", w)
+	}
+	for _, p := range w.Performances {
+		if !strings.HasPrefix(p.ID, "prf_") || !strings.HasPrefix(p.Movement.ID, "mov_") {
+			t.Errorf("performance %d = %+v", p.Position, p)
+		}
+	}
+	// And get_workout returns it identically
+	stored := aaron.Call(t, "get_workout", map[string]any{"workout_id": w.ID})
+	var echoed struct {
+		Record json.RawMessage `json:"record"`
+	}
+	if err := json.Unmarshal(res.Structured, &echoed); err != nil {
+		t.Fatal(err)
+	}
+	if string(stored.Structured) != string(echoed.Record) {
+		t.Errorf("get_workout\n%s\nwant\n%s", stored.Structured, echoed.Record)
+	}
+
+	// And another user cannot see it
+	bea := srv.User(t, "Bea")
+	if r := bea.Call(t, "get_workout", map[string]any{"workout_id": w.ID}); !r.IsError || !strings.HasPrefix(r.Text, "not_found: workout_id:") {
+		t.Errorf("another user's get_workout = %+v", r)
+	}
+	// And a malformed id is invalid
+	if r := aaron.Call(t, "get_workout", map[string]any{"workout_id": program.ProgramID}); !r.IsError ||
+		!strings.HasPrefix(r.Text, "invalid_input: workout_id: expected a workout id (wo_…), got prg_…") {
+		t.Errorf("get_workout with a program id = %+v", r)
+	}
+}
+
+func TestA30_RecentWorkoutsAreNewestFirst(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 on the 1st and the 3rd, and Day 2 on the 2nd
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	first := aaron.RecordWorkout(t, hewntest.Week1Day1().Dropped(6, "time").On("2026-10-01").Build())
+	day2 := aaron.RecordWorkout(t, hewntest.Week1Day2().On("2026-10-02").Build())
+	third := aaron.RecordWorkout(t, hewntest.Week1Day1().On("2026-10-03").Build())
+
+	// When they list recent workouts with a limit of 2
+	var list struct {
+		Total    int `json:"total"`
+		Workouts []struct {
+			ID           string   `json:"id"`
+			PerformedOn  string   `json:"performed_on"`
+			Gym          string   `json:"gym"`
+			ProgramID    *string  `json:"program_id"`
+			Session      *session `json:"session"`
+			Notes        *string  `json:"notes"`
+			Performances []struct {
+				Slot         *int   `json:"slot"`
+				Status       string `json:"status"`
+				MovementName string `json:"movement_name"`
+				SetCount     int    `json:"set_count"`
+			} `json:"performances"`
+		} `json:"workouts"`
+	}
+	aaron.Decode(t, "list_recent_workouts", map[string]any{"limit": 2}, &list)
+
+	// Then they get the newest two, with the total
+	if list.Total != 3 || len(list.Workouts) != 2 || list.Workouts[0].ID != third.ID || list.Workouts[1].ID != day2.ID {
+		t.Fatalf("list = %+v", list)
+	}
+	if s := list.Workouts[1].Session; s == nil || s.Ordinal != 2 || list.Workouts[1].Gym != "Home" {
+		t.Errorf("second = %+v", list.Workouts[1])
+	}
+	// And by default five, which here is all three, each summarised per performance
+	aaron.Decode(t, "list_recent_workouts", nil, &list)
+	if len(list.Workouts) != 3 || list.Workouts[2].ID != first.ID {
+		t.Fatalf("default list = %+v", list)
+	}
+	last := list.Workouts[2].Performances[5]
+	if last.Status != "dropped" || last.MovementName != "EZ Bar Preacher Curl" || last.SetCount != 0 || last.Slot == nil || *last.Slot != 6 {
+		t.Errorf("dropped summary = %+v", last)
+	}
+	// And a limit outside 1–20 is invalid
+	if r := aaron.Call(t, "list_recent_workouts", map[string]any{"limit": 21}); !r.IsError || !strings.HasPrefix(r.Text, "invalid_input: limit:") {
+		t.Errorf("limit 21 = %+v", r)
+	}
+}
+
+func TestA33_RecordingDay3BeforeDay2LeavesDay2Next(t *testing.T) {
+	t.Parallel()
+	// Given a user who has done Week 1 Day 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+
+	// When they record Week 1 Day 3, by ordinal
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day3().Ordinal(3).Build()))
+
+	// Then Week 1 Day 2 is still next, and the effects don't claim otherwise
+	if n := c.Position.Next; n == nil || n.Ordinal != 2 || c.Position.CompletedSessions != 2 {
+		t.Errorf("position = %+v", c.Position)
+	}
+	if diff := cmp.Diff([]string{"Records Week 1 Day 3 on " + c.Record.PerformedOn + " at Home", "Completes Week 1 Day 3"}, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if status, _ := sessionStatus(t, aaron, 2); status != "pending" {
+		t.Errorf("Week 1 Day 2 = %s", status)
+	}
+}
+
+func TestA35_ZeroAndNegativeLoadsAreStoredAndTheUnitDefaults(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When their pull-ups are bodyweight, then assisted by 20 kg, and their rows are in pounds
+	pullUps := append(hewntest.Sets(1, 8, 0), hewntest.Sets(2, 6, -20)...)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(1, pullUps).Done(2, hewntest.Sets(3, 8, 135).With("load_unit", "lb")).Build())
+
+	// Then the loads are stored as given, the unit defaulted to the profile's kg where not given
+	w := getWorkout(t, aaron, rec.ID)
+	var loads []string
+	for _, s := range append(w.Performances[0].Sets, w.Performances[1].Sets[0]) {
+		loads = append(loads, itoaf(*s.Load)+" "+*s.LoadUnit)
+	}
+	if diff := cmp.Diff([]string{"0 kg", "-20 kg", "-20 kg", "135 lb"}, loads); diff != "" {
+		t.Errorf("loads (-want +got):\n%s", diff)
+	}
+	// And a load in another unit than the profile's warns
+	if c := committedWorkout(t, rec); !containsAll(strings.Join(c.Warnings, "\n"), "BB Bent Over Row has loads in lb, but the profile's units are kg") {
+		t.Errorf("warnings = %q", c.Warnings)
+	}
+
+	// When a set has a load unit but no load
+	res := aaron.Call(t, "record_workout", hewntest.Week1Day1().Done(1, hewntest.Holds(1, 8).With("load_unit", "kg")).Build())
+	// Then it is invalid
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performances[0].sets[0].load_unit: a load_unit needs a load") {
+		t.Errorf("unit without load = %+v", res)
+	}
+}
+
+func TestA36_ATimedHoldStoresSeconds(t *testing.T) {
+	t.Parallel()
+	// Given a user at Week 1 Day 3, whose last slot is a side plank held for seconds
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	day3 := func(plank hewntest.SetList) map[string]any { return hewntest.Week1Day3().Done(6, plank).Build() }
+
+	// When they say they held it 40 and 35 seconds a side
+	rec := aaron.RecordWorkout(t, day3(append(hewntest.Holds(1, 40).PerSide(), hewntest.Holds(1, 35).PerSide()...)))
+
+	// Then the sets are stored in seconds
+	plank := getWorkout(t, aaron, rec.ID).Performances[5]
+	if diff := cmp.Diff([]float64{40, 40, 35, 35}, values(plank.Sets)); diff != "" || plank.Sets[0].Unit != "seconds" || plank.Movement.RepUnit != "seconds" {
+		t.Errorf("plank = %+v (values -want +got:\n%s)", plank, diff)
+	}
+
+	// When a set of it says reps
+	res := aaron.Call(t, "record_workout", day3(hewntest.Holds(1, 40).PerSide().With("unit", "reps")))
+	// Then it is invalid
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performances[5].sets[0].unit: Side Plank counts seconds, not reps") {
+		t.Errorf("reps on a hold = %+v", res)
+	}
+}
+
+func TestA43_NullEnumsPassOutputValidation(t *testing.T) {
+	t.Parallel()
+	// Given a workout with a drop (no movement), done slots (no reason) and a set with no load (no load unit)
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Dropped(5, "time").Done(6, hewntest.Holds(2, 12)).Build())
+
+	// When it is read back by get_workout and list_recent_workouts (a protocol error would fail the call)
+	got := aaron.Call(t, "get_workout", map[string]any{"workout_id": rec.ID})
+	list := aaron.Call(t, "list_recent_workouts", nil)
+
+	// Then both succeed, and the nulls are explicit
+	if got.IsError || list.IsError {
+		t.Fatalf("get_workout %+v, list_recent_workouts %+v", got, list)
+	}
+	for _, want := range []string{`"reason":null`, `"load":null`, `"load_unit":null`, `"movement":null`, `"bodyweight":null`, `"notes":null`} {
+		if !strings.Contains(string(got.Structured), want) {
+			t.Errorf("get_workout has no %s: %s", want, got.Structured)
+		}
+	}
+}
+
+func itoaf(f float64) string {
+	b, _ := json.Marshal(f)
+	return string(b)
+}

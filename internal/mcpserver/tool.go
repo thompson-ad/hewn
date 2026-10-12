@@ -62,12 +62,15 @@ type call struct {
 // enumSchemas declares every enum type's values (design §7.2). A pointer to
 // one of these types is nullable, and nullEnums adds null to its values.
 var enumSchemas = map[reflect.Type]*jsonschema.Schema{
-	reflect.TypeFor[training.LoadUnit]():      enumOf(training.LoadUnits),
-	reflect.TypeFor[training.MeasureUnit]():   enumOf(training.MeasureUnits),
-	reflect.TypeFor[training.Laterality]():    enumOf(training.Lateralities),
-	reflect.TypeFor[training.Equipment]():     enumOf(training.EquipmentValues),
-	reflect.TypeFor[training.SessionStatus](): enumOf(training.SessionStatuses),
-	reflect.TypeFor[programStatus]():          enumOf([]programStatus{programOK, noActiveProgram}),
+	reflect.TypeFor[training.LoadUnit]():          enumOf(training.LoadUnits),
+	reflect.TypeFor[training.MeasureUnit]():       enumOf(training.MeasureUnits),
+	reflect.TypeFor[training.Laterality]():        enumOf(training.Lateralities),
+	reflect.TypeFor[training.Equipment]():         enumOf(training.EquipmentValues),
+	reflect.TypeFor[training.SessionStatus]():     enumOf(training.SessionStatuses),
+	reflect.TypeFor[training.PerformanceStatus](): enumOf(training.PerformanceStatuses),
+	reflect.TypeFor[training.Reason]():            enumOf(training.Reasons),
+	reflect.TypeFor[training.Side]():              enumOf(training.Sides),
+	reflect.TypeFor[programStatus]():              enumOf([]programStatus{programOK, noActiveProgram}),
 }
 
 func enumOf[T ~string](values []T) *jsonschema.Schema {
@@ -85,6 +88,9 @@ func schemaFor[T any]() (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The inference shares sub-schemas (the enum declarations above among
+	// them) between calls and servers; copy before changing any.
+	s = s.CloneSchemas()
 	nullEnums(s)
 	return s, nil
 }
@@ -94,7 +100,7 @@ func nullEnums(s *jsonschema.Schema) {
 		return
 	}
 	if len(s.Enum) > 0 && slices.Contains(s.Types, "null") && !slices.Contains(s.Enum, any(nil)) {
-		s.Enum = append(s.Enum, nil)
+		s.Enum = slices.Concat(s.Enum, []any{nil}) // a new array: the clone shares the old one
 	}
 	for _, p := range s.Properties {
 		nullEnums(p)
