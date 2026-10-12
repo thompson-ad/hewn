@@ -17,7 +17,8 @@
       "tool": {
         "description": "the write tool to preview",
         "enum": [
-          "import_program"
+          "import_program",
+          "skip_session"
         ],
         "type": "string"
       }

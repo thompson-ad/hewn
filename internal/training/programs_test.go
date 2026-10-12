@@ -325,3 +325,104 @@ func TestPlanImportAResolutionMayRepeatAnAlias(t *testing.T) {
 		t.Errorf("resolved %+v, aliases %v", imp.Plan.Resolved, imp.Aliases)
 	}
 }
+
+// skipProgram is six sessions resumed at ordinal 2: ordinal 1 before the
+// resume point, 3 with a workout, 4 skipped.
+func skipProgram() *ActiveProgram {
+	a := &ActiveProgram{ID: "prg_x", Title: "X", ResumeOrdinal: 2, Sessions: program()}
+	a.Sessions[2].Workouts = 1
+	a.Sessions[3].Skipped = true
+	return a
+}
+
+func TestPlanSkip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		ref     SessionRef
+		skipped bool
+		reason  string
+		want    SkipPlan
+	}{
+		{"skip the next session", SessionRef{Ordinal: 2}, true, "  travelling  ", SkipPlan{
+			ProgramID: "prg_x", Ordinal: 2, Skip: true, Reason: "travelling",
+			Record:   SkipRecord{Session: Labelled(2, 1, 2, ""), Status: StatusSkipped},
+			Effects:  []string{"Skips Week 1 Day 2 (travelling)", "Next session becomes Week 3 Day 1"},
+			Position: Position{Next: new(Labelled(5, 3, 1, "")), CompletedSessions: 4, TotalSessions: 6},
+		}},
+		{"skip a later session, no reason", SessionRef{Week: 3, Day: 2}, true, "", SkipPlan{
+			ProgramID: "prg_x", Ordinal: 6, Skip: true,
+			Record:   SkipRecord{Session: Labelled(6, 3, 2, ""), Status: StatusSkipped},
+			Effects:  []string{"Skips Week 3 Day 2", "Next session becomes Week 1 Day 2"},
+			Position: Position{Next: new(Labelled(2, 1, 2, "")), CompletedSessions: 4, TotalSessions: 6},
+		}},
+		{"unskip", SessionRef{Ordinal: 4}, false, "", SkipPlan{
+			ProgramID: "prg_x", Ordinal: 4, Skip: false,
+			Record:   SkipRecord{Session: Labelled(4, 2, 2, ""), Status: StatusPending},
+			Effects:  []string{"Unskips Week 2 Day 2", "Next session becomes Week 1 Day 2"},
+			Position: Position{Next: new(Labelled(2, 1, 2, "")), CompletedSessions: 2, TotalSessions: 6},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := PlanSkip(skipProgram(), tt.ref, tt.skipped, tt.reason)
+			if err != nil {
+				t.Fatalf("PlanSkip = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("PlanSkip (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestPlanSkipCompletesTheProgram(t *testing.T) {
+	t.Parallel()
+	a := &ActiveProgram{ID: "prg_y", ResumeOrdinal: 2, Sessions: program()[:2]}
+	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Position.ProgramComplete || got.Effects[1] != "The program becomes complete" {
+		t.Errorf("position %+v, effects %q", got.Position, got.Effects)
+	}
+}
+
+func TestPlanSkipErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		active  *ActiveProgram
+		ref     SessionRef
+		skipped bool
+		reason  string
+		want    string
+	}{
+		{"no program", nil, SessionRef{Ordinal: 1}, true, "",
+			"no_active_program: there is no active program to skip a session in Next: import a program first"},
+		{"bad ref", skipProgram(), SessionRef{Ordinal: 1, Week: 1, Day: 1}, true, "",
+			"invalid_input: session: give ordinal, or week and day, not both"},
+		{"no such session", skipProgram(), SessionRef{Ordinal: 9}, true, "",
+			"not_found: session: there is no session 9 in this program (it has 6) Next: get_program lists the sessions"},
+		{"has a workout", skipProgram(), SessionRef{Ordinal: 3}, true, "",
+			"conflict: session: Week 2 Day 1 has a workout, so it is already complete Next: if that workout was recorded against the wrong session, correct or delete it"},
+		{"before the resume point", skipProgram(), SessionRef{Ordinal: 1}, true, "",
+			"conflict: session: Week 1 Day 1 is before the resume point (Week 1 Day 2), so it already counts as complete"},
+		{"already skipped", skipProgram(), SessionRef{Ordinal: 4}, true, "",
+			"conflict: session: Week 2 Day 2 is already skipped Next: pass skipped: false to unskip it"},
+		{"unskip what isn't skipped", skipProgram(), SessionRef{Week: 1, Day: 2}, false, "",
+			"not_found: session: Week 1 Day 2 is not skipped"},
+		{"reason too long", skipProgram(), SessionRef{Ordinal: 2}, true, strings.Repeat("x", 501),
+			"invalid_input: reason: the reason is 501 characters; the limit is 500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := PlanSkip(tt.active, tt.ref, tt.skipped, tt.reason)
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("error\n got %v\nwant %s", err, tt.want)
+			}
+		})
+	}
+}

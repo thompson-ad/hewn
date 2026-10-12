@@ -483,3 +483,92 @@ func (imp ProgramImport) MovementsCreated() (linked, unlinked int) {
 	}
 	return linked, unlinked
 }
+
+// MaxReason is the longest skip reason, in characters.
+const MaxReason = 500
+
+// NoActiveProgram is the error for an operation that needs an active program.
+func NoActiveProgram(what string) *Error {
+	return &Error{Code: CodeNoActiveProgram, Message: "there is no active program " + what, Hint: "import a program first"}
+}
+
+// SkipRecord is what skip_session stores and echoes: the session and its
+// status afterwards.
+type SkipRecord struct {
+	Session SessionOut    `json:"session" jsonschema:"the session"`
+	Status  SessionStatus `json:"status" jsonschema:"its status afterwards: skipped, or pending (or before_resume) once unskipped"`
+}
+
+// SkipPlan is a planned skip or unskip.
+type SkipPlan struct {
+	ProgramID string
+	Ordinal   int
+	Skip      bool   // true adds the skip; false removes it
+	Reason    string // "" when none; only with Skip
+	Record    SkipRecord
+	Effects   []string
+	Position  Position // afterwards
+}
+
+// PlanSkip decides a skip_session (design §5.6): only in the active
+// program; a session with a workout, one before the resume point, or one
+// already skipped cannot be skipped; only a skipped session can be unskipped.
+// Error fields are the tool's input names.
+func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string) (SkipPlan, *Error) {
+	if active == nil {
+		return SkipPlan{}, NoActiveProgram("to skip a session in")
+	}
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n > MaxReason {
+		return SkipPlan{}, Invalid("reason", fmt.Sprintf("the reason is %d characters; the limit is %d", n, MaxReason))
+	}
+	s, err := FindSession(active.Sessions, ref)
+	if err != nil {
+		return SkipPlan{}, err.Under("session")
+	}
+	label := SessionLabel(s.SessionOut)
+	status := StatusOf(s, active.ResumeOrdinal)
+	p := SkipPlan{ProgramID: active.ID, Ordinal: s.Ordinal, Skip: skipped}
+	if skipped {
+		switch status {
+		case StatusCompleted:
+			return SkipPlan{}, Conflict("session", label+" has a workout, so it is already complete").
+				WithHint("if that workout was recorded against the wrong session, correct or delete it")
+		case StatusBeforeResume:
+			resume := SessionOut{Ordinal: active.ResumeOrdinal}
+			if r, err := FindSession(active.Sessions, SessionRef{Ordinal: active.ResumeOrdinal}); err == nil {
+				resume = r.SessionOut
+			}
+			return SkipPlan{}, Conflict("session", fmt.Sprintf("%s is before the resume point (%s), so it already counts as complete", label, SessionLabel(resume)))
+		case StatusSkipped:
+			return SkipPlan{}, Conflict("session", label+" is already skipped").WithHint("pass skipped: false to unskip it")
+		case StatusPending:
+		}
+		p.Reason = reason
+		p.Effects = []string{"Skips " + label}
+		if reason != "" {
+			p.Effects[0] += " (" + reason + ")"
+		}
+	} else {
+		if !s.Skipped {
+			return SkipPlan{}, NotFound("session", label+" is not skipped")
+		}
+		p.Effects = []string{"Unskips " + label}
+	}
+
+	after := make([]SessionState, len(active.Sessions))
+	copy(after, active.Sessions)
+	for i := range after {
+		if after[i].Ordinal == s.Ordinal {
+			after[i].Skipped = skipped
+			p.Record = SkipRecord{Session: s.SessionOut, Status: StatusOf(after[i], active.ResumeOrdinal)}
+		}
+	}
+	p.Position = ComputePosition(after, active.ResumeOrdinal)
+	if p.Position.Next == nil {
+		p.Effects = append(p.Effects, "The program becomes complete")
+	} else {
+		p.Effects = append(p.Effects, "Next session becomes "+SessionLabel(*p.Position.Next))
+	}
+	return p, nil
+}

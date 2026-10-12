@@ -117,3 +117,38 @@ func TestRowCountsSkipsInternalTables(t *testing.T) {
 		t.Errorf("counts = %v, want 13 tables with one user and one profile", counts)
 	}
 }
+
+func TestSkipIsUserScoped(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+	var saved sqlite.SavedImport
+	write := func(f func(tx *sqlite.Tx) error) error { return db.Write(t.Context(), f) }
+	if err := write(func(tx *sqlite.Tx) (err error) {
+		saved, err = tx.SaveImport(a.ID, oneSlotImport("P"), sqlitetest.SeedTime)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := write(func(tx *sqlite.Tx) error { return tx.Skip(b.ID, saved.ProgramID, 1, "", sqlitetest.SeedTime) }); err == nil {
+		t.Error("B skipped a session of A's program")
+	}
+	if err := write(func(tx *sqlite.Tx) error { return tx.Skip(a.ID, saved.ProgramID, 1, "travel", sqlitetest.SeedTime) }); err != nil {
+		t.Fatalf("A's skip: %v", err)
+	}
+	if err := write(func(tx *sqlite.Tx) error { return tx.Unskip(b.ID, saved.ProgramID, 1) }); err == nil {
+		t.Error("B unskipped a session of A's program")
+	}
+	_ = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		ss, err := tx.ProgramSessions(a.ID, saved.ProgramID)
+		if err != nil || len(ss) != 1 || !ss[0].Skipped {
+			t.Errorf("sessions = %+v, %v; want the one session skipped", ss, err)
+		}
+		return nil
+	})
+	if err := write(func(tx *sqlite.Tx) error { return tx.Unskip(a.ID, saved.ProgramID, 1) }); err != nil {
+		t.Errorf("A's unskip: %v", err)
+	}
+}

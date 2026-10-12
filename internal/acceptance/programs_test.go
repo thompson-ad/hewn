@@ -619,3 +619,140 @@ func firstSlotMovement(t *testing.T, u *hewntest.User) string {
 	u.Decode(t, "get_program", map[string]any{"week": 1}, &view)
 	return view.WeekDetail.Sessions[0].Slots[0].Movement.ID
 }
+
+type skipCommitted struct {
+	Mode   string `json:"mode"`
+	Record struct {
+		Session session `json:"session"`
+		Status  string  `json:"status"`
+	} `json:"record"`
+	Effects  []string `json:"effects"`
+	Warnings []string `json:"warnings"`
+	Position position `json:"position"`
+}
+
+func TestA32_SkipAndUnskipASession(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	skip := map[string]any{"session": map[string]any{"week": 1, "day": 1}, "reason": "travelling"}
+
+	// When they preview skipping Week 1 Day 1
+	var preview struct {
+		Mode   string `json:"mode"`
+		Record struct {
+			Session session `json:"session"`
+			Status  string  `json:"status"`
+		} `json:"record"`
+		Effects []string `json:"effects"`
+	}
+	decode(t, aaron.Preview(t, "skip_session", skip), &preview)
+
+	// Then the preview says what the skip will do
+	w1d1 := labelled(1, 1, 1, "Push / Pull · Barbell bench & overhead press")
+	if diff := cmp.Diff(w1d1, preview.Record.Session); diff != "" || preview.Record.Status != "skipped" {
+		t.Errorf("preview record: status %q, session (-want +got):\n%s", preview.Record.Status, diff)
+	}
+	if diff := cmp.Diff([]string{"Skips Week 1 Day 1 (travelling)", "Next session becomes Week 1 Day 2"}, preview.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// When they skip it
+	var committed skipCommitted
+	decode(t, aaron.Call(t, "skip_session", skip), &committed)
+
+	// Then it is skipped, and Week 1 Day 2 is next
+	if committed.Mode != "committed" || committed.Record.Status != "skipped" || committed.Record.Session.Ordinal != 1 {
+		t.Errorf("committed = %+v", committed)
+	}
+	if n := committed.Position.Next; n == nil || n.Ordinal != 2 || committed.Position.CompletedSessions != 1 {
+		t.Errorf("position = %+v", committed.Position)
+	}
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	if got := view.Weeks[0].Sessions[0].Status; got != "skipped" {
+		t.Errorf("get_program status = %q", got)
+	}
+
+	// When they skip it again
+	res := aaron.Call(t, "skip_session", skip)
+	// Then it is a conflict
+	if !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Week 1 Day 1 is already skipped") {
+		t.Errorf("second skip = %+v", res)
+	}
+
+	// When they unskip it, naming it by ordinal
+	unskip := map[string]any{"session": map[string]any{"ordinal": 1}, "skipped": false}
+	decode(t, aaron.Call(t, "skip_session", unskip), &committed)
+
+	// Then it is pending again, and next again
+	if committed.Record.Status != "pending" || committed.Position.Next == nil || committed.Position.Next.Ordinal != 1 {
+		t.Errorf("unskip = %+v", committed)
+	}
+	if diff := cmp.Diff([]string{"Unskips Week 1 Day 1", "Next session becomes Week 1 Day 1"}, committed.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	// And unskipping a session that isn't skipped is not_found
+	if res := aaron.Call(t, "skip_session", unskip); !res.IsError || !strings.HasPrefix(res.Text, "not_found: session: Week 1 Day 1 is not skipped") {
+		t.Errorf("second unskip = %+v", res)
+	}
+}
+
+func TestA32_SkippingBeforeTheResumePointIsAConflict(t *testing.T) {
+	t.Parallel()
+	// Given a user who imported the reference program resuming at Week 2 Day 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.FixtureProgram(t), "resume_at": map[string]any{"week": 2, "day": 1}})
+
+	// When they skip Week 1 Day 2, which already counts as complete
+	res := aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 2}})
+
+	// Then it is a conflict that says why
+	if !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Week 1 Day 2 is before the resume point (Week 2 Day 1)") {
+		t.Errorf("skip = %+v", res)
+	}
+}
+
+func TestA32_SkipWithoutAProgramIsNoActiveProgram(t *testing.T) {
+	t.Parallel()
+	// Given a user who has imported nothing
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When they preview or commit a skip
+	for _, res := range []hewntest.Result{
+		aaron.Preview(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}}),
+		aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}}),
+	} {
+		// Then there is no active program to skip in
+		if !res.IsError || !strings.HasPrefix(res.Text, "no_active_program:") {
+			t.Errorf("skip = %+v", res)
+		}
+	}
+}
+
+func TestA24_PreviewingASkipOrUnskipWritesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program and Week 1 Day 2 skipped
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}), &skipCommitted{})
+	before := srv.RowCounts(t)
+
+	// When they preview skipping another session and unskipping that one
+	for _, args := range []map[string]any{
+		{"session": map[string]any{"ordinal": 3}, "reason": "time"},
+		{"session": map[string]any{"week": 1, "day": 2}, "skipped": false},
+	} {
+		if res := aaron.Preview(t, "skip_session", args); res.IsError {
+			t.Fatalf("preview %v: %s", args, res.Text)
+		}
+	}
+
+	// Then no row changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
+	}
+}

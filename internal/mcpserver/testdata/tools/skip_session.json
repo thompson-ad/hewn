@@ -1,0 +1,212 @@
+{
+  "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+  },
+  "description": "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "reason": {
+        "description": "why it is skipped, in the user's words",
+        "type": "string"
+      },
+      "session": {
+        "additionalProperties": false,
+        "description": "the session, by ordinal or by week and day",
+        "properties": {
+          "day": {
+            "description": "the session's day within its week; give with week",
+            "type": "integer"
+          },
+          "ordinal": {
+            "description": "the session's position in program order, from 1; give this, or week and day",
+            "type": "integer"
+          },
+          "week": {
+            "description": "the session's week; give with day",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "skipped": {
+        "description": "true (the default) skips it; false removes its skip",
+        "type": [
+          "null",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "session"
+    ],
+    "type": "object"
+  },
+  "name": "skip_session",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write did, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always committed: the write was stored",
+        "type": "string"
+      },
+      "position": {
+        "additionalProperties": false,
+        "description": "where the user is afterwards",
+        "properties": {
+          "completed_sessions": {
+            "description": "sessions with a workout, a skip, or before the resume point",
+            "type": "integer"
+          },
+          "next": {
+            "additionalProperties": false,
+            "description": "the first session in program order that is not completed; null when the program is complete",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "program_complete": {
+            "description": "every session is completed",
+            "type": "boolean"
+          },
+          "total_sessions": {
+            "description": "sessions in the program",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next",
+          "completed_sessions",
+          "total_sessions",
+          "program_complete"
+        ],
+        "type": "object"
+      },
+      "record": {
+        "additionalProperties": false,
+        "description": "what was stored",
+        "properties": {
+          "session": {
+            "additionalProperties": false,
+            "description": "the session",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "description": "its status afterwards: skipped, or pending (or before_resume) once unskipped",
+            "enum": [
+              "completed",
+              "skipped",
+              "before_resume",
+              "pending"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "status"
+        ],
+        "type": "object"
+      },
+      "warnings": {
+        "description": "things worth telling the user; none of them stopped the write",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "record",
+      "effects",
+      "warnings",
+      "position"
+    ],
+    "type": "object"
+  },
+  "title": "Skip a session"
+}

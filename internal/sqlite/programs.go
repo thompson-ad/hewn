@@ -273,3 +273,33 @@ func nullString(s sql.NullString) *string {
 	}
 	return new(s.String)
 }
+
+// Skip marks a session of the user's program skipped.
+func (tx *Tx) Skip(userID, programID string, ordinal int, reason, now string) error {
+	res, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO session_skips (id, program_id, ordinal, reason, created_at)
+		SELECT ?, p.id, s.ordinal, ?, ?
+		FROM programs p JOIN sessions s ON s.program_id = p.id
+		WHERE p.user_id = ? AND p.id = ? AND s.ordinal = ?`,
+		training.NewID(training.KindSkip), nullable(reason), now, userID, programID, ordinal)
+	if err != nil {
+		return fmt.Errorf("insert skip: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("insert skip: %d rows, %w", n, err)
+	}
+	return nil
+}
+
+// Unskip removes a session's skip from the user's program.
+func (tx *Tx) Unskip(userID, programID string, ordinal int) error {
+	res, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM session_skips
+		WHERE program_id = ? AND ordinal = ? AND program_id IN (SELECT id FROM programs WHERE user_id = ?)`,
+		programID, ordinal, userID)
+	if err != nil {
+		return fmt.Errorf("delete skip: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("delete skip: %d rows, %w", n, err)
+	}
+	return nil
+}
