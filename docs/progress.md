@@ -64,8 +64,8 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 
 | Item | Status |
 |---|---|
-| R1 findings | todo |
-| F1 fixes | todo |
+| R1 findings | done (2 medium, 8 low; reviewed at fd8ffd1) |
+| F1 fixes | done fb2c9bf (2 fixed: R1 runbook restore under sudo, R2 testing-rule time bullet; 8 low deferred) |
 | R2 / F2 (only if needed) | todo |
 
 ## D2 — final (orchestrator)
