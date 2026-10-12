@@ -1,0 +1,119 @@
+package sqlite_test
+
+import (
+	"testing"
+
+	"github.com/thompson-ad/hewn/internal/sqlite"
+	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
+	"github.com/thompson-ad/hewn/internal/training"
+)
+
+// oneSlotImport is a planned import of one session with one slot, creating
+// one linked movement.
+func oneSlotImport(title string) training.ProgramImport {
+	return training.ProgramImport{
+		Title: title, Source: "# Week 1\n", ResumeOrdinal: 1, LibraryVersion: "1.0.0+test",
+		Weeks:   []training.DraftWeek{{Number: 1, Title: "Week 1", Notes: "Rest well."}},
+		Create:  []training.Movement{{Name: "Pull Up", LibraryID: "pull-up", RepUnit: training.Reps, Laterality: training.Bilateral}},
+		Aliases: []training.PlannedAlias{{Alias: "Chin Up", Target: training.MovementTarget{New: 0}}},
+		Sessions: []training.PlannedSession{{Ordinal: 1, Week: 1, Day: 1, Slots: []training.PlannedSlot{
+			{Position: 1, DocumentName: "Chin Up", Prescription: training.Prescription{Sets: 3, Min: 5, Max: 8, Unit: training.Reps},
+				Target: training.MovementTarget{New: 0}},
+		}}},
+	}
+}
+
+func TestSaveImportAndReadItBack(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+
+	var first, second sqlite.SavedImport
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		if first, err = tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		// The second import reuses the movement the first created, and replaces it.
+		imp := oneSlotImport("Second")
+		imp.Create, imp.Aliases = nil, nil
+		imp.Sessions[0].Slots[0].Target = training.MovementTarget{ID: first.Created[0], New: -1}
+		second, err = tx.SaveImport(a.ID, imp, sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		p, ok, err := tx.ActiveProgram(a.ID)
+		if err != nil || !ok || p.ID != second.ProgramID || p.Title != "Second" {
+			t.Errorf("active = %+v, %v, %v", p, ok, err)
+		}
+		prev, err := tx.PreviousPrograms(a.ID)
+		if err != nil || len(prev) != 1 || prev[0].ID != first.ProgramID {
+			t.Errorf("previous = %+v, %v", prev, err)
+		}
+		ms, err := tx.UserMovements(a.ID)
+		if err != nil || len(ms.List) != 1 || ms.Aliases["pull up"] != first.Created[0] || ms.Aliases["chin up"] != first.Created[0] {
+			t.Errorf("movements = %+v, %v", ms, err)
+		}
+		slots, err := tx.WeekSlots(a.ID, second.ProgramID, 1)
+		if err != nil || len(slots) != 1 || slots[0].Movement.ID != first.Created[0] || slots[0].Movement.LibraryID != "pull-up" {
+			t.Errorf("slots = %+v, %v", slots, err)
+		}
+		weeks, err := tx.ProgramWeeks(a.ID, second.ProgramID)
+		if err != nil || len(weeks) != 1 || weeks[0].Notes != "Rest well." {
+			t.Errorf("weeks = %+v, %v", weeks, err)
+		}
+
+		// Nothing of A's is visible to B.
+		if _, ok, _ := tx.ActiveProgram(b.ID); ok {
+			t.Error("B sees an active program")
+		}
+		if ss, _ := tx.ProgramSessions(b.ID, second.ProgramID); len(ss) != 0 {
+			t.Errorf("B sees A's sessions: %+v", ss)
+		}
+		if sl, _ := tx.WeekSlots(b.ID, second.ProgramID, 1); len(sl) != 0 {
+			t.Errorf("B sees A's slots: %+v", sl)
+		}
+		if w, _ := tx.ProgramWeeks(b.ID, second.ProgramID); len(w) != 0 {
+			t.Errorf("B sees A's weeks: %+v", w)
+		}
+		if _, err := tx.SourceDocument(b.ID, second.ProgramID); err == nil {
+			t.Error("B reads A's source document")
+		}
+		if ms, _ := tx.UserMovements(b.ID); len(ms.List) != 0 || len(ms.Aliases) != 0 {
+			t.Errorf("B sees A's movements: %+v", ms)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := raw(t, db.Path()).QueryContext(t.Context(), "PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Error("foreign_key_check reports a violation")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRowCountsSkipsInternalTables(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	sqlitetest.SeedUser(t, db, "sub_a", "A")
+	counts, err := db.RowCounts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["users"] != 1 || counts["profiles"] != 1 || len(counts) != 13 {
+		t.Errorf("counts = %v, want 13 tables with one user and one profile", counts)
+	}
+}

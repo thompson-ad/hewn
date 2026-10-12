@@ -1,0 +1,327 @@
+package training
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+// draft builds a one-week program: one day per slot list.
+func draft(days ...[]DraftSlot) DraftProgram {
+	d := DraftProgram{Title: "Test Program", Weeks: []DraftWeek{{Number: 1, Title: "Week 1"}}}
+	for i, slots := range days {
+		for j := range slots {
+			slots[j].Position = j + 1
+			slots[j].Line = 10*(i+1) + j
+		}
+		d.Sessions = append(d.Sessions, DraftSession{Ordinal: i + 1, Week: 1, Day: i + 1, Slots: slots})
+	}
+	return d
+}
+
+func reps(name string, sets, lo, hi int) DraftSlot {
+	return DraftSlot{Name: name, Prescription: Prescription{Sets: sets, Min: lo, Max: hi, Unit: Reps}}
+}
+
+func secs(name string, sets, lo, hi int) DraftSlot {
+	return DraftSlot{Name: name, Prescription: Prescription{Sets: sets, Min: lo, Max: hi, Unit: Seconds}}
+}
+
+func plan(t *testing.T, req ImportRequest, ms Movements, active *ActiveProgram) ProgramImport {
+	t.Helper()
+	lib, err := LoadLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	imp, perr := PlanImport(req, ms, active, lib)
+	if perr != nil {
+		t.Fatalf("PlanImport = %v", perr)
+	}
+	return imp
+}
+
+func planErr(t *testing.T, req ImportRequest, ms Movements) string {
+	t.Helper()
+	lib, _ := LoadLibrary()
+	_, err := PlanImport(req, ms, nil, lib)
+	if err == nil {
+		t.Fatal("PlanImport succeeded, want an error")
+	}
+	return err.Error()
+}
+
+func TestPlanImportFreshUser(t *testing.T) {
+	t.Parallel()
+	d := draft([]DraftSlot{reps("Pull Up", 3, 5, 8), secs("Side Plank", 2, 30, 45)}, []DraftSlot{reps("pull  up", 3, 6, 10)})
+	imp := plan(t, ImportRequest{Draft: d, Source: "src"}, Movements{}, nil)
+
+	want := ImportPlan{
+		Title: "Test Program", Weeks: 1, Sessions: 2, Slots: 3, UniqueNames: 2,
+		Resolved:     ResolvedCounts{LibraryNew: 2},
+		Unlinked:     []string{},
+		ResumeAt:     Labelled(1, 1, 1, ""),
+		AliasesToAdd: 0,
+	}
+	if diff := cmp.Diff(want, imp.Plan); diff != "" {
+		t.Errorf("plan (-want +got):\n%s", diff)
+	}
+	wantCreate := []Movement{
+		{Name: "Pull Up", LibraryID: "pull-up", RepUnit: Reps, Laterality: Bilateral},
+		{Name: "Side Plank", LibraryID: "side-plank", RepUnit: Seconds, Laterality: Unilateral},
+	}
+	if diff := cmp.Diff(wantCreate, imp.Create); diff != "" {
+		t.Errorf("create (-want +got):\n%s", diff)
+	}
+	// The second day's "pull  up" is the same name and the same planned movement.
+	if got := imp.Sessions[1].Slots[0]; got.Target != (MovementTarget{New: 0}) || got.DocumentName != "pull  up" {
+		t.Errorf("day 2 slot = %+v", got)
+	}
+	if got := imp.Sessions[0].Slots[1].Target; got != (MovementTarget{New: 1}) {
+		t.Errorf("side plank target = %+v", got)
+	}
+	if len(imp.Aliases) != 0 || imp.Replaces != "" || imp.ResumeOrdinal != 1 || imp.Source != "src" {
+		t.Errorf("aliases %v, replaces %q, resume %d, source %q", imp.Aliases, imp.Replaces, imp.ResumeOrdinal, imp.Source)
+	}
+	wantEffects := []string{
+		`Imports "Test Program": 1 week, 2 sessions, 3 slots`,
+		"Creates 2 movements linked to the library",
+		"Next session becomes Week 1 Day 1",
+	}
+	if diff := cmp.Diff(wantEffects, imp.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if len(imp.Warnings) != 0 {
+		t.Errorf("warnings = %q", imp.Warnings)
+	}
+}
+
+func TestPlanImportResolvesAgainstTheUsersMovements(t *testing.T) {
+	t.Parallel()
+	ms := Movements{List: []Movement{
+		{ID: "mov_a", Name: "Strict Pull Up", LibraryID: "pull-up", RepUnit: Reps, Laterality: Bilateral},
+		{ID: "mov_b", Name: "Hip Thing", RepUnit: Reps, Laterality: Bilateral},
+	}, Aliases: map[string]string{"strict pull up": "mov_a", "hip thing": "mov_b"}}
+	d := draft([]DraftSlot{reps("Pull Up", 3, 5, 8), reps("Hip Thing", 3, 10, 12), reps("Deadlift", 3, 3, 5)})
+	imp := plan(t, ImportRequest{Draft: d}, ms, nil)
+
+	if diff := cmp.Diff(ResolvedCounts{Alias: 1, LibraryExisting: 1, LibraryNew: 1}, imp.Plan.Resolved); diff != "" {
+		t.Errorf("resolved (-want +got):\n%s", diff)
+	}
+	targets := []MovementTarget{{ID: "mov_a", New: -1}, {ID: "mov_b", New: -1}, {New: 0}}
+	for i, sl := range imp.Sessions[0].Slots {
+		if sl.Target != targets[i] {
+			t.Errorf("slot %d target = %+v, want %+v", i+1, sl.Target, targets[i])
+		}
+	}
+	// "Pull Up" resolved to Strict Pull Up through the library, so it becomes an alias.
+	wantAliases := []PlannedAlias{{Alias: "Pull Up", Target: MovementTarget{ID: "mov_a", New: -1}}}
+	if diff := cmp.Diff(wantAliases, imp.Aliases); diff != "" {
+		t.Errorf("aliases (-want +got):\n%s", diff)
+	}
+	if imp.Plan.AliasesToAdd != 1 || !strings.Contains(strings.Join(imp.Effects, "\n"), "Adds 1 alias: Pull Up → Strict Pull Up") {
+		t.Errorf("aliases_to_add %d, effects %q", imp.Plan.AliasesToAdd, imp.Effects)
+	}
+}
+
+func TestPlanImportUnresolvedNamesBecomeUnlinked(t *testing.T) {
+	t.Parallel()
+	d := draft([]DraftSlot{secs("Sled Hold", 3, 20, 30), reps("Banded Wobble", 2, 8, 8)}, []DraftSlot{secs("sled hold", 2, 30, 30)})
+	imp := plan(t, ImportRequest{Draft: d}, Movements{}, nil)
+
+	if diff := cmp.Diff([]string{"Sled Hold", "Banded Wobble"}, imp.Plan.Unlinked); diff != "" {
+		t.Errorf("unlinked (-want +got):\n%s", diff)
+	}
+	wantCreate := []Movement{
+		{Name: "Sled Hold", RepUnit: Seconds, Laterality: Bilateral},
+		{Name: "Banded Wobble", RepUnit: Reps, Laterality: Bilateral},
+	}
+	if diff := cmp.Diff(wantCreate, imp.Create); diff != "" {
+		t.Errorf("create (-want +got):\n%s", diff)
+	}
+	wantWarning := "2 names match none of your movements and no library entry, so they will become unlinked movements (no demo, family or equipment): Sled Hold, Banded Wobble"
+	if diff := cmp.Diff([]string{wantWarning}, imp.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(strings.Join(imp.Effects, "\n"), "Creates 2 unlinked movements: Sled Hold, Banded Wobble") {
+		t.Errorf("effects = %q", imp.Effects)
+	}
+}
+
+func TestPlanImportResolutions(t *testing.T) {
+	t.Parallel()
+	ms := Movements{List: []Movement{
+		{ID: NewID(KindMovement), Name: "Row", RepUnit: Reps, Laterality: Unilateral},
+	}}
+	rowID := ms.List[0].ID
+	ms.Aliases = map[string]string{"row": rowID}
+	d := draft([]DraftSlot{reps("One Arm Thing", 3, 8, 12), reps("Odd Hold", 3, 8, 8), reps("Mystery", 3, 5, 5), reps("Wobble", 2, 8, 8)})
+	imp := plan(t, ImportRequest{Draft: d, Resolutions: []NameResolution{
+		{Name: "one arm thing", Movement: MovementRef{ID: rowID}},
+		{Name: "Odd Hold", Movement: MovementRef{Create: &MovementCreate{LibraryID: "side-plank", RepUnit: Seconds}}},
+		{Name: "Mystery", Movement: MovementRef{Name: "Pull Up"}},
+		{Name: "Wobble", Movement: MovementRef{Create: &MovementCreate{Laterality: Unilateral}}},
+	}}, ms, nil)
+
+	if diff := cmp.Diff(ResolvedCounts{Alias: 1, LibraryNew: 2, UnlinkedNew: 1}, imp.Plan.Resolved); diff != "" {
+		t.Errorf("resolved (-want +got):\n%s", diff)
+	}
+	wantCreate := []Movement{
+		{Name: "Side Plank", LibraryID: "side-plank", RepUnit: Seconds, Laterality: Unilateral},
+		{Name: "Pull Up", LibraryID: "pull-up", RepUnit: Reps, Laterality: Bilateral},
+		{Name: "Wobble", RepUnit: Reps, Laterality: Unilateral},
+	}
+	if diff := cmp.Diff(wantCreate, imp.Create); diff != "" {
+		t.Errorf("create (-want +got):\n%s", diff)
+	}
+	wantAliases := []PlannedAlias{
+		{Alias: "One Arm Thing", Target: MovementTarget{ID: rowID, New: -1}},
+		{Alias: "Odd Hold", Target: MovementTarget{New: 0}},
+		{Alias: "Mystery", Target: MovementTarget{New: 1}},
+	}
+	if diff := cmp.Diff(wantAliases, imp.Aliases); diff != "" {
+		t.Errorf("aliases (-want +got):\n%s", diff)
+	}
+	// Odd Hold is prescribed in reps but its movement counts seconds.
+	wantWarning := `Odd Hold is prescribed in reps (first at Week 1 Day 1 slot 2), but its movement Side Plank counts seconds`
+	if diff := cmp.Diff([]string{wantWarning}, imp.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+}
+
+func TestPlanImportSharesAPlannedMovement(t *testing.T) {
+	t.Parallel()
+	// The second name is the source_name of the first one's library entry.
+	d := draft([]DraftSlot{
+		reps("Cable D-Handle Gym Pin Style Bicep Curl (Cable In Front) - Option 2", 3, 10, 12),
+		reps("Cable D-Handle Gym Pin Style icep Curl (Cable Infront) - Option 2", 3, 10, 12),
+	})
+	imp := plan(t, ImportRequest{Draft: d}, Movements{}, nil)
+	if imp.Plan.UniqueNames != 2 || imp.Plan.Resolved.LibraryNew != 2 || len(imp.Create) != 1 || len(imp.Aliases) != 1 {
+		t.Errorf("plan %+v, create %v, aliases %v: two names, one planned movement, one alias", imp.Plan, imp.Create, imp.Aliases)
+	}
+
+	d = draft([]DraftSlot{reps("Pull Up", 3, 5, 8), reps("Chin Thing", 3, 5, 8)})
+	imp = plan(t, ImportRequest{Draft: d, Resolutions: []NameResolution{
+		{Name: "Chin Thing", Movement: MovementRef{Create: &MovementCreate{LibraryID: "pull-up"}}},
+	}}, Movements{}, nil)
+	if len(imp.Create) != 1 || imp.Sessions[0].Slots[1].Target != (MovementTarget{New: 0}) || len(imp.Aliases) != 1 {
+		t.Errorf("create %v, slot 2 %+v, aliases %v: both names share one planned Pull Up", imp.Create, imp.Sessions[0].Slots[1], imp.Aliases)
+	}
+}
+
+func TestPlanImportResumeAndReplace(t *testing.T) {
+	t.Parallel()
+	d := draft([]DraftSlot{reps("Pull Up", 3, 5, 8)}, []DraftSlot{reps("Pull Up", 3, 5, 8)}, []DraftSlot{reps("Pull Up", 3, 5, 8)})
+	active := &ActiveProgram{ID: "prg_old", Title: "Old", ResumeOrdinal: 2, Sessions: []SessionState{
+		{SessionOut: Labelled(1, 1, 1, "")}, {SessionOut: Labelled(2, 1, 2, ""), Workouts: 1}, {SessionOut: Labelled(3, 1, 3, "")},
+	}}
+	imp := plan(t, ImportRequest{Draft: d, Title: "  New  ", ResumeAt: &SessionRef{Week: 1, Day: 3}}, Movements{}, active)
+
+	if imp.ResumeOrdinal != 3 || imp.Plan.SessionsMarkedComplete != 2 || !cmp.Equal(imp.Plan.ResumeAt, Labelled(3, 1, 3, "")) {
+		t.Errorf("resume %d, marked %d, at %+v", imp.ResumeOrdinal, imp.Plan.SessionsMarkedComplete, imp.Plan.ResumeAt)
+	}
+	if diff := cmp.Diff(&ReplacedProgram{ID: "prg_old", Title: "Old", CompletedSessions: 2}, imp.Plan.Replaces); diff != "" {
+		t.Errorf("replaces (-want +got):\n%s", diff)
+	}
+	if imp.Replaces != "prg_old" || imp.Title != "New" || imp.Plan.Title != "New" {
+		t.Errorf("replaces %q, title %q", imp.Replaces, imp.Title)
+	}
+	wantEffects := []string{
+		`Imports "New": 1 week, 3 sessions, 3 slots`,
+		"Creates 1 movement linked to the library",
+		`Replaces the active program "Old" (2 sessions completed); its workouts stay in your history`,
+		"Starts at Week 1 Day 3: marks the 2 sessions before it complete",
+		"Next session becomes Week 1 Day 3",
+	}
+	if diff := cmp.Diff(wantEffects, imp.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+}
+
+func TestPlanImportTitle(t *testing.T) {
+	t.Parallel()
+	d := draft([]DraftSlot{reps("Pull Up", 3, 5, 8)})
+	if got := plan(t, ImportRequest{Draft: d}, Movements{}, nil).Title; got != "Test Program" {
+		t.Errorf("from the document: %q", got)
+	}
+	d.Title = ""
+	if got := plan(t, ImportRequest{Draft: d}, Movements{}, nil).Title; got != "Untitled program" {
+		t.Errorf("default: %q", got)
+	}
+}
+
+func TestPlanImportParseWarningsComeFirst(t *testing.T) {
+	t.Parallel()
+	d := draft([]DraftSlot{reps("Mystery", 3, 5, 8)})
+	imp := plan(t, ImportRequest{Draft: d, ParseWarnings: []string{"line 3: table ignored"}}, Movements{}, nil)
+	if len(imp.Warnings) != 2 || imp.Warnings[0] != "line 3: table ignored" {
+		t.Errorf("warnings = %q", imp.Warnings)
+	}
+}
+
+func TestPlanImportErrors(t *testing.T) {
+	t.Parallel()
+	ms := Movements{List: []Movement{
+		{ID: "mov_p", Name: "Paused Bench", LibraryID: "flat-bb-bench-press", RepUnit: Reps, Laterality: Bilateral},
+		{ID: "mov_t", Name: "TnG Bench", LibraryID: "flat-bb-bench-press", RepUnit: Reps, Laterality: Bilateral},
+		{ID: "mov_r", Name: "Row", RepUnit: Reps, Laterality: Bilateral},
+	}, Aliases: map[string]string{"paused bench": "mov_p", "tng bench": "mov_t", "row": "mov_r"}}
+	rowRef := MovementRef{ID: NewID(KindMovement)}
+	ms.List[2].ID = rowRef.ID
+	ms.Aliases["row"] = rowRef.ID
+	otherID := NewID(KindMovement)
+	ms.List = append(ms.List, Movement{ID: otherID, Name: "Other", RepUnit: Reps, Laterality: Bilateral})
+	ms.Aliases["other"] = otherID
+
+	tests := []struct {
+		name string
+		req  ImportRequest
+		want string
+	}{
+		{"ambiguous name", ImportRequest{Draft: draft([]DraftSlot{reps("Flat BB Bench Press", 3, 5, 8)})},
+			`invalid_input: markdown: "Flat BB Bench Press" matches library entry flat-bb-bench-press, which 2 of your movements link to: Paused Bench (mov_p), TnG Bench (mov_t) Next: pass resolutions: [{name: "Flat BB Bench Press", movement: {id: …}}] with the one this name means`},
+		{"units disagree", ImportRequest{Draft: draft([]DraftSlot{reps("Sled Thing", 3, 5, 8)}, []DraftSlot{secs("sled thing", 2, 30, 30)})},
+			`invalid_input: markdown: "Sled Thing" is prescribed in reps and in seconds, so its movement's unit can't be inferred Next: pass resolutions: [{name: "Sled Thing", movement: {create: {rep_unit: …}}}], or a movement id`},
+		{"resolution for a name not in the document", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Resolutions: []NameResolution{
+			{Name: "Squat", Movement: MovementRef{ID: rowRef.ID}}}},
+			`invalid_input: resolutions[0].name: "Squat" is not an exercise name in the document`},
+		{"two resolutions for one name", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
+			{Name: "Lift", Movement: MovementRef{ID: rowRef.ID}}, {Name: "lift", Movement: MovementRef{ID: rowRef.ID}}}},
+			`invalid_input: resolutions[1].name: "lift" is already resolved by resolutions[0]`},
+		{"a bad movement ref", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
+			{Name: "Lift", Movement: MovementRef{Create: &MovementCreate{LibraryID: "nope"}}}}},
+			`invalid_input: resolutions[0].movement.create.library_id: there is no library entry "nope" Next: search_library finds entries and their ids`},
+		{"a resolution name that matches nothing", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
+			{Name: "Lift", Movement: MovementRef{Name: "Nothing Like It"}}}},
+			`invalid_input: resolutions[0].movement.name: "Nothing Like It" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+		{"a resolution that contradicts an alias", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Resolutions: []NameResolution{
+			{Name: "Row", Movement: MovementRef{ID: otherID}}}},
+			`conflict: resolutions[0]: "Row" already means your movement Row (` + rowRef.ID + `) Next: pass {id: "` + rowRef.ID + `"} or omit the resolution`},
+		{"resume_at not in the document", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), ResumeAt: &SessionRef{Ordinal: 4}},
+			`invalid_input: resume_at: there is no session 4 in this document (it has 1)`},
+		{"resume_at malformed", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), ResumeAt: &SessionRef{}},
+			`invalid_input: resume_at: give ordinal, or week and day`},
+		{"title too long", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Title: strings.Repeat("x", 201)},
+			`invalid_input: title: the title is 201 characters; the limit is 200`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planErr(t, tt.req, ms); got != tt.want {
+				t.Errorf("error\n got %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlanImportAResolutionMayRepeatAnAlias(t *testing.T) {
+	t.Parallel()
+	id := NewID(KindMovement)
+	ms := Movements{List: []Movement{{ID: id, Name: "Row", RepUnit: Reps, Laterality: Bilateral}}, Aliases: map[string]string{"row": id}}
+	imp := plan(t, ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Resolutions: []NameResolution{
+		{Name: "Row", Movement: MovementRef{ID: id}}}}, ms, nil)
+	if imp.Plan.Resolved.Alias != 1 || len(imp.Aliases) != 0 {
+		t.Errorf("resolved %+v, aliases %v", imp.Plan.Resolved, imp.Aliases)
+	}
+}

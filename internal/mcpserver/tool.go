@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -43,6 +45,10 @@ type tool struct {
 	title       string
 	description string
 	kind        kind
+
+	// patchInput adjusts the inferred input schema, for a constraint the
+	// types cannot carry (preview_write's list of write tools).
+	patchInput func(*jsonschema.Schema)
 }
 
 // call is what a handler receives besides its input: the resolved user, the
@@ -61,6 +67,7 @@ var enumSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[training.Laterality]():    enumOf(training.Lateralities),
 	reflect.TypeFor[training.Equipment]():     enumOf(training.EquipmentValues),
 	reflect.TypeFor[training.SessionStatus](): enumOf(training.SessionStatuses),
+	reflect.TypeFor[programStatus]():          enumOf([]programStatus{programOK, noActiveProgram}),
 }
 
 func enumOf[T ~string](values []T) *jsonschema.Schema {
@@ -110,6 +117,9 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 	if err != nil {
 		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
 	}
+	if t.patchInput != nil {
+		t.patchInput(in)
+	}
 	out, err := schemaFor[Out]()
 	if err != nil {
 		panic(fmt.Sprintf("mcpserver: %s output schema: %v", t.name, err))
@@ -133,6 +143,121 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 		}
 		return nil, output, nil
 	})
+}
+
+// writeSentence ends every write tool's description (design §7.2).
+const writeSentence = "Commits a write. preview_write takes the same name and arguments and returns the normalised record " +
+	"and effects without writing, so the user can confirm first. The result echoes what was stored."
+
+// preview is what a write tool's preview produces: the normalised record it
+// would store, its effects and warnings. It never writes.
+type preview struct {
+	Record   any
+	Effects  []string
+	Warnings []string
+}
+
+// previewer previews one write tool from raw arguments.
+type previewer func(ctx context.Context, c call, args map[string]any) (preview, error)
+
+// addWriteTool registers a write tool (design §6): the commit handler as a
+// tool whose description ends with the WRITE sentence, and the preview,
+// which preview_write dispatches to with the same arguments. Both run the
+// same normalisation; the commit runs it again inside its transaction.
+func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Context, c call, in In) (preview, error),
+	commit func(ctx context.Context, c call, in In) (Out, error)) {
+	if t.kind != kindWrite && t.kind != kindWriteDestructive {
+		panic(fmt.Sprintf("mcpserver: write tool %s has a read kind", t.name))
+	}
+	t.description += " " + writeSentence
+	addTool(s, t, commit)
+
+	schema, err := schemaFor[In]()
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
+	}
+	s.previews[t.name] = func(ctx context.Context, c call, args map[string]any) (preview, error) {
+		if args == nil {
+			args = map[string]any{}
+		}
+		// Validate against the tool's own schema, as the SDK does before a commit.
+		if err := resolved.Validate(args); err != nil {
+			return preview{}, training.Invalid("arguments", err.Error())
+		}
+		b, err := json.Marshal(args)
+		if err != nil {
+			return preview{}, training.Invalid("arguments", err.Error())
+		}
+		var in In
+		if err := json.Unmarshal(b, &in); err != nil {
+			return preview{}, training.Invalid("arguments", err.Error())
+		}
+		return previewFn(ctx, c, in)
+	}
+}
+
+// previewWriteIn names a write tool and the arguments it would receive.
+type previewWriteIn struct {
+	Tool      string         `json:"tool" jsonschema:"the write tool to preview"`
+	Arguments map[string]any `json:"arguments" jsonschema:"exactly the arguments that write tool would receive"`
+}
+
+// previewWriteOut is a preview: what the write would store, without storing it.
+type previewWriteOut struct {
+	Mode     string         `json:"mode" jsonschema:"always preview: nothing was written"`
+	Tool     string         `json:"tool" jsonschema:"the write tool previewed"`
+	Record   map[string]any `json:"record" jsonschema:"the normalised record the write would store, in the shape the write tool's result echoes"`
+	Effects  []string       `json:"effects" jsonschema:"what the write would do, in words"`
+	Warnings []string       `json:"warnings" jsonschema:"things worth telling the user before they confirm"`
+}
+
+// addPreviewTool registers preview_write. It is registered after every write
+// tool, so its input lists exactly the write tools there are.
+func (s *server) addPreviewTool() {
+	names := slices.Sorted(maps.Keys(s.previews))
+	addTool(s, tool{
+		name:  "preview_write",
+		title: "Preview a write",
+		description: "Shows what a write tool would store, without writing: it checks the arguments as that tool would, " +
+			"normalises them against the user's current data, and returns the record with its effects and warnings. " +
+			"Takes the write tool's name and exactly the arguments it would receive. Not a write: nothing is stored.",
+		kind: kindRead,
+		patchInput: func(in *jsonschema.Schema) {
+			for _, n := range names {
+				in.Properties["tool"].Enum = append(in.Properties["tool"].Enum, n)
+			}
+		},
+	}, func(ctx context.Context, c call, in previewWriteIn) (previewWriteOut, error) {
+		run, ok := s.previews[in.Tool]
+		if !ok {
+			return previewWriteOut{}, training.Invalid("tool", fmt.Sprintf("%q is not a write tool", in.Tool))
+		}
+		p, err := run(ctx, c, in.Arguments)
+		if err != nil {
+			return previewWriteOut{}, err
+		}
+		b, err := json.Marshal(p.Record)
+		if err != nil {
+			return previewWriteOut{}, err
+		}
+		var record map[string]any
+		if err := json.Unmarshal(b, &record); err != nil {
+			return previewWriteOut{}, err
+		}
+		return previewWriteOut{Mode: "preview", Tool: in.Tool, Record: record,
+			Effects: nonNil(p.Effects), Warnings: nonNil(p.Warnings)}, nil
+	})
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // resolve maps the token's subject to an enabled user (design §9). An

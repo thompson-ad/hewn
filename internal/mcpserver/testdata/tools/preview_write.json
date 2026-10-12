@@ -1,0 +1,79 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Shows what a write tool would store, without writing: it checks the arguments as that tool would, normalises them against the user's current data, and returns the record with its effects and warnings. Takes the write tool's name and exactly the arguments it would receive. Not a write: nothing is stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "arguments": {
+        "additionalProperties": true,
+        "description": "exactly the arguments that write tool would receive",
+        "type": "object"
+      },
+      "tool": {
+        "description": "the write tool to preview",
+        "enum": [
+          "import_program"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "arguments"
+    ],
+    "type": "object"
+  },
+  "name": "preview_write",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write would do, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always preview: nothing was written",
+        "type": "string"
+      },
+      "record": {
+        "additionalProperties": true,
+        "description": "the normalised record the write would store, in the shape the write tool's result echoes",
+        "type": "object"
+      },
+      "tool": {
+        "description": "the write tool previewed",
+        "type": "string"
+      },
+      "warnings": {
+        "description": "things worth telling the user before they confirm",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "tool",
+      "record",
+      "effects",
+      "warnings"
+    ],
+    "type": "object"
+  },
+  "title": "Preview a write"
+}

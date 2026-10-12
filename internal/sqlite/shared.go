@@ -123,3 +123,45 @@ func (tx *Tx) Profile(userID string) (training.Profile, error) {
 	p.Units = training.LoadUnit(units)
 	return p, nil
 }
+
+// UserMovements loads the user's live movements (oldest first) and every
+// alias that points at one.
+func (tx *Tx) UserMovements(userID string) (training.Movements, error) {
+	ms := training.Movements{Aliases: map[string]string{}}
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, name, library_id, rep_unit, laterality
+		FROM movements WHERE user_id = ? AND merged_into IS NULL ORDER BY created_at, id`, userID)
+	if err != nil {
+		return training.Movements{}, fmt.Errorf("movements: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			m             training.Movement
+			library       sql.NullString
+			repUnit, side string
+		)
+		if err := rows.Scan(&m.ID, &m.Name, &library, &repUnit, &side); err != nil {
+			return training.Movements{}, err
+		}
+		m.LibraryID, m.RepUnit, m.Laterality = library.String, training.MeasureUnit(repUnit), training.Laterality(side)
+		ms.List = append(ms.List, m)
+	}
+	if err := rows.Err(); err != nil {
+		return training.Movements{}, err
+	}
+	aliases, err := tx.tx.QueryContext(tx.ctx, `SELECT a.alias_key, a.movement_id
+		FROM movement_aliases a JOIN movements m ON m.id = a.movement_id
+		WHERE a.user_id = ? AND m.user_id = ? AND m.merged_into IS NULL`, userID, userID)
+	if err != nil {
+		return training.Movements{}, fmt.Errorf("aliases: %w", err)
+	}
+	defer func() { _ = aliases.Close() }()
+	for aliases.Next() {
+		var key, id string
+		if err := aliases.Scan(&key, &id); err != nil {
+			return training.Movements{}, err
+		}
+		ms.Aliases[key] = id
+	}
+	return ms, aliases.Err()
+}

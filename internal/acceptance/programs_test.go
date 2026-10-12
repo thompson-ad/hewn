@@ -1,0 +1,621 @@
+package acceptance
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/thompson-ad/hewn/internal/hewntest"
+)
+
+// session is a SessionOut as the scenarios read it.
+type session struct {
+	Ordinal int     `json:"ordinal"`
+	Week    *int    `json:"week"`
+	Day     *int    `json:"day"`
+	Title   *string `json:"title"`
+}
+
+type position struct {
+	Next              *session `json:"next"`
+	CompletedSessions int      `json:"completed_sessions"`
+	TotalSessions     int      `json:"total_sessions"`
+	ProgramComplete   bool     `json:"program_complete"`
+}
+
+type importPlan struct {
+	Title       string `json:"title"`
+	Weeks       int    `json:"weeks"`
+	Sessions    int    `json:"sessions"`
+	Slots       int    `json:"slots"`
+	UniqueNames int    `json:"unique_names"`
+	Resolved    struct {
+		Alias           int `json:"alias"`
+		LibraryExisting int `json:"library_existing"`
+		LibraryNew      int `json:"library_new"`
+		UnlinkedNew     int `json:"unlinked_new"`
+	} `json:"resolved"`
+	Unlinked               []string `json:"unlinked"`
+	AliasesToAdd           int      `json:"aliases_to_add"`
+	ResumeAt               session  `json:"resume_at"`
+	SessionsMarkedComplete int      `json:"sessions_marked_complete"`
+	Replaces               *struct {
+		ID                string `json:"id"`
+		Title             string `json:"title"`
+		CompletedSessions int    `json:"completed_sessions"`
+	} `json:"replaces"`
+}
+
+type importPreview struct {
+	Mode     string     `json:"mode"`
+	Tool     string     `json:"tool"`
+	Record   importPlan `json:"record"`
+	Effects  []string   `json:"effects"`
+	Warnings []string   `json:"warnings"`
+}
+
+type importCommitted struct {
+	Mode   string `json:"mode"`
+	Record struct {
+		importPlan
+		Program struct {
+			ID             string `json:"id"`
+			Title          string `json:"title"`
+			LibraryVersion string `json:"library_version"`
+		} `json:"program"`
+		MovementsCreated struct {
+			Linked   int `json:"linked"`
+			Unlinked int `json:"unlinked"`
+		} `json:"movements_created"`
+		AliasesAdded int `json:"aliases_added"`
+	} `json:"record"`
+	Effects  []string `json:"effects"`
+	Warnings []string `json:"warnings"`
+	Position position `json:"position"`
+}
+
+type movementBrief struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Laterality string `json:"laterality"`
+	RepUnit    string `json:"rep_unit"`
+	Library    *struct {
+		ID     string `json:"id"`
+		Family string `json:"family"`
+	} `json:"library"`
+}
+
+type programView struct {
+	Status  string `json:"status"`
+	Program *struct {
+		ID             string  `json:"id"`
+		Title          string  `json:"title"`
+		LibraryVersion string  `json:"library_version"`
+		ResumeAt       session `json:"resume_at"`
+	} `json:"program"`
+	Position *position `json:"position"`
+	Weeks    []struct {
+		Week     *int    `json:"week"`
+		Title    *string `json:"title"`
+		Notes    *string `json:"notes"`
+		Sessions []struct {
+			Ordinal         int     `json:"ordinal"`
+			Day             *int    `json:"day"`
+			Title           *string `json:"title"`
+			SlotCount       int     `json:"slot_count"`
+			Status          string  `json:"status"`
+			WorkoutCount    int     `json:"workout_count"`
+			LastPerformedOn *string `json:"last_performed_on"`
+		} `json:"sessions"`
+	} `json:"weeks"`
+	WeekDetail *struct {
+		Week     int `json:"week"`
+		Sessions []struct {
+			Ordinal int    `json:"ordinal"`
+			Status  string `json:"status"`
+			Slots   []struct {
+				Position     int           `json:"position"`
+				DocumentName string        `json:"document_name"`
+				Movement     movementBrief `json:"movement"`
+				Prescription struct {
+					Sets int    `json:"sets"`
+					Min  int    `json:"min"`
+					Max  int    `json:"max"`
+					Unit string `json:"unit"`
+				} `json:"prescription"`
+			} `json:"slots"`
+		} `json:"sessions"`
+	} `json:"week_detail"`
+	PreviousPrograms []struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+	} `json:"previous_programs"`
+	SourceDocument *string `json:"source_document"`
+}
+
+func labelled(ordinal, week, day int, title string) session {
+	s := session{Ordinal: ordinal, Week: &week, Day: &day}
+	if title != "" {
+		s.Title = &title
+	}
+	return s
+}
+
+func TestA01_ImportingTheFixtureCreatesLinkedMovementsAndStartsAtWeek1Day1(t *testing.T) {
+	t.Parallel()
+	// Given a fresh user and the reference 30-week program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	markdown := hewntest.FixtureProgram(t)
+
+	// When they preview the import
+	var preview importPreview
+	res := aaron.Preview(t, "import_program", map[string]any{"markdown": markdown})
+	decode(t, res, &preview)
+
+	// Then the plan is 30 weeks, 90 sessions, 540 slots, and 105 names that all
+	// match the library and become new linked movements; nothing is ambiguous or unlinked
+	p := preview.Record
+	if preview.Mode != "preview" || preview.Tool != "import_program" {
+		t.Errorf("mode %q tool %q", preview.Mode, preview.Tool)
+	}
+	if p.Weeks != 30 || p.Sessions != 90 || p.Slots != 540 || p.UniqueNames != 105 {
+		t.Errorf("counts = %d weeks, %d sessions, %d slots, %d names", p.Weeks, p.Sessions, p.Slots, p.UniqueNames)
+	}
+	if r := p.Resolved; r.Alias != 0 || r.LibraryExisting != 0 || r.LibraryNew != 105 || r.UnlinkedNew != 0 {
+		t.Errorf("resolved = %+v, want 105 library_new", r)
+	}
+	if len(p.Unlinked) != 0 || p.AliasesToAdd != 0 || p.Replaces != nil || p.SessionsMarkedComplete != 0 {
+		t.Errorf("unlinked %v, aliases %d, replaces %v, marked %d", p.Unlinked, p.AliasesToAdd, p.Replaces, p.SessionsMarkedComplete)
+	}
+	wantResume := labelled(1, 1, 1, "Push / Pull · Barbell bench & overhead press")
+	if diff := cmp.Diff(wantResume, p.ResumeAt); diff != "" {
+		t.Errorf("resume_at (-want +got):\n%s", diff)
+	}
+	// And the only warning is the ignored index table
+	if len(preview.Warnings) != 1 || !strings.Contains(preview.Warnings[0], "line 3: table ignored") {
+		t.Errorf("warnings = %q", preview.Warnings)
+	}
+
+	// When they commit it
+	var committed importCommitted
+	decode(t, aaron.Call(t, "import_program", map[string]any{"markdown": markdown}), &committed)
+
+	// Then 105 linked movements are created and Week 1 Day 1 is next
+	if committed.Mode != "committed" || committed.Record.MovementsCreated.Linked != 105 || committed.Record.MovementsCreated.Unlinked != 0 {
+		t.Errorf("committed %q, created %+v", committed.Mode, committed.Record.MovementsCreated)
+	}
+	if !strings.HasPrefix(committed.Record.Program.ID, "prg_") || committed.Record.Program.LibraryVersion != "1.0.0+2026-07-04" {
+		t.Errorf("program = %+v", committed.Record.Program)
+	}
+	wantPos := position{Next: &wantResume, CompletedSessions: 0, TotalSessions: 90}
+	if diff := cmp.Diff(wantPos, committed.Position); diff != "" {
+		t.Errorf("position (-want +got):\n%s", diff)
+	}
+
+	// And the program reads back: 30 weeks of three six-slot sessions, every one pending, next is ordinal 1
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	if view.Status != "ok" || view.Program.ID != committed.Record.Program.ID || len(view.Weeks) != 30 {
+		t.Fatalf("get_program = %s, program %+v, %d weeks", view.Status, view.Program, len(view.Weeks))
+	}
+	for _, w := range view.Weeks {
+		if len(w.Sessions) != 3 {
+			t.Errorf("week %d has %d sessions", *w.Week, len(w.Sessions))
+		}
+		for _, s := range w.Sessions {
+			if s.SlotCount != 6 || s.Status != "pending" || s.WorkoutCount != 0 || s.LastPerformedOn != nil {
+				t.Errorf("week %d session %+v", *w.Week, s)
+			}
+		}
+	}
+	if diff := cmp.Diff(&wantPos, view.Position); diff != "" {
+		t.Errorf("get_program position (-want +got):\n%s", diff)
+	}
+}
+
+func TestA02_PreviewAndCommitAreASummaryWithoutSlots(t *testing.T) {
+	t.Parallel()
+	// Given a user and the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	args := map[string]any{"markdown": hewntest.FixtureProgram(t)}
+
+	// When they preview and commit the import
+	pre := aaron.Preview(t, "import_program", args)
+	com := aaron.Call(t, "import_program", args)
+
+	for name, res := range map[string]hewntest.Result{"preview": pre, "commit": com} {
+		if res.IsError {
+			t.Fatalf("%s: %s", name, res.Text)
+		}
+		// Then neither lists slots or exercise names: it is a structural summary
+		var out struct {
+			Record map[string]json.RawMessage `json:"record"`
+		}
+		decode(t, res, &out)
+		for _, key := range []string{"slots", "sessions", "weeks"} {
+			var n int
+			if err := json.Unmarshal(out.Record[key], &n); err != nil {
+				t.Errorf("%s: record.%s is %s, want a count", name, key, out.Record[key])
+			}
+		}
+		for _, exercise := range []string{"Pull Up", "Deadlift", "Side Plank"} {
+			if strings.Contains(string(res.Structured), exercise) {
+				t.Errorf("%s mentions %q: it lists slots", name, exercise)
+			}
+		}
+		if len(res.Structured) > 2500 {
+			t.Errorf("%s is %d bytes; a summary should be small", name, len(res.Structured))
+		}
+	}
+}
+
+func TestA03_ResumeAtWeek3Day1MarksEarlierSessionsBeforeResume(t *testing.T) {
+	t.Parallel()
+	// Given a user part-way through the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	args := map[string]any{"markdown": hewntest.FixtureProgram(t), "resume_at": map[string]any{"week": 3, "day": 1}}
+
+	// When they import it resuming at Week 3 Day 1
+	var preview importPreview
+	decode(t, aaron.Preview(t, "import_program", args), &preview)
+	var committed importCommitted
+	decode(t, aaron.Call(t, "import_program", args), &committed)
+
+	// Then the plan marks the six sessions before ordinal 7 complete
+	if preview.Record.ResumeAt.Ordinal != 7 || preview.Record.SessionsMarkedComplete != 6 {
+		t.Errorf("resume_at %+v, marked %d; want ordinal 7 and 6", preview.Record.ResumeAt, preview.Record.SessionsMarkedComplete)
+	}
+	// And Week 3 Day 1 is next
+	if n := committed.Position.Next; n == nil || n.Ordinal != 7 || *n.Week != 3 || *n.Day != 1 || committed.Position.CompletedSessions != 6 {
+		t.Errorf("position = %+v", committed.Position)
+	}
+	// And the overview shows ordinals 1–6 before_resume and the rest pending
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	for _, w := range view.Weeks {
+		for _, s := range w.Sessions {
+			want := "pending"
+			if s.Ordinal < 7 {
+				want = "before_resume"
+			}
+			if s.Status != want {
+				t.Errorf("ordinal %d status %q, want %q", s.Ordinal, s.Status, want)
+			}
+		}
+	}
+	if view.Program.ResumeAt.Ordinal != 7 {
+		t.Errorf("program.resume_at = %+v", view.Program.ResumeAt)
+	}
+}
+
+func TestA04_AnUnresolvedNameBecomesAnUnlinkedMovement(t *testing.T) {
+	t.Parallel()
+	// Given a program with a name that is neither the user's nor in the library
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Week(1).Day(1, "Odd").
+		Slot("Pull Up", "3 × 5–8").
+		Slot("Zercher Carry Of Doom", "3 × 30–40 s").
+		Slot("Long Side Hold", "2 × 30 s").
+		Slot("Single Leg Wobble", "2 × 8").
+		Markdown()
+
+	// When they preview it with no resolutions
+	var preview importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &preview)
+
+	// Then the three unknown names are planned as unlinked movements, with a warning
+	if diff := cmp.Diff([]string{"Zercher Carry Of Doom", "Long Side Hold", "Single Leg Wobble"}, preview.Record.Unlinked); diff != "" {
+		t.Errorf("unlinked (-want +got):\n%s", diff)
+	}
+	if preview.Record.Resolved.UnlinkedNew != 3 || preview.Record.Resolved.LibraryNew != 1 {
+		t.Errorf("resolved = %+v", preview.Record.Resolved)
+	}
+	if !containsAll(strings.Join(preview.Warnings, "\n"), "unlinked", "Zercher Carry Of Doom") {
+		t.Errorf("warnings = %q, want one naming the unlinked movements", preview.Warnings)
+	}
+
+	// When they commit, linking one name with {create:{library_id}} and making another unilateral
+	imp := aaron.ImportProgram(t, map[string]any{"markdown": md, "resolutions": []any{
+		map[string]any{"name": "Long Side Hold", "movement": map[string]any{"create": map[string]any{"library_id": "side-plank"}}},
+		map[string]any{"name": "single leg wobble", "movement": map[string]any{"create": map[string]any{"laterality": "unilateral"}}},
+	}})
+	var committed importCommitted
+	if err := json.Unmarshal(imp.Output, &committed); err != nil {
+		t.Fatal(err)
+	}
+	if c := committed.Record.MovementsCreated; c.Linked != 2 || c.Unlinked != 2 {
+		t.Errorf("movements_created = %+v, want 2 linked and 2 unlinked", c)
+	}
+
+	// Then the slots show: an unlinked movement counting seconds, bilateral, from its slot;
+	// the linked one with the library's metadata; the unilateral one as asked
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"week": 1}, &view)
+	got := map[string]movementBrief{}
+	for _, sl := range view.WeekDetail.Sessions[0].Slots {
+		m := sl.Movement
+		m.ID = ""
+		got[sl.DocumentName] = m
+	}
+	if m := got["Zercher Carry Of Doom"]; m.Name != "Zercher Carry Of Doom" || m.RepUnit != "seconds" || m.Laterality != "bilateral" || m.Library != nil {
+		t.Errorf("Zercher Carry Of Doom = %+v", m)
+	}
+	if m := got["Long Side Hold"]; m.Name != "Side Plank" || m.Library == nil || m.Library.ID != "side-plank" || m.RepUnit != "seconds" {
+		t.Errorf("Long Side Hold = %+v, want the linked Side Plank", m)
+	}
+	if m := got["Single Leg Wobble"]; m.Laterality != "unilateral" || m.RepUnit != "reps" || m.Library != nil {
+		t.Errorf("Single Leg Wobble = %+v", m)
+	}
+}
+
+func TestA05_ANameIsAmbiguousWhenTwoMovementsShareItsLibraryEntry(t *testing.T) {
+	t.Parallel()
+	// Given a user who tracks paused and touch-and-go bench as two movements linked to one library entry
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{
+		"markdown": hewntest.Program().Week(1).Day(1, "").Slot("Bench (paused)", "3 × 5").Slot("Bench (touch and go)", "3 × 8").Markdown(),
+		"resolutions": []any{
+			map[string]any{"name": "Bench (paused)", "movement": map[string]any{"create": map[string]any{"name": "Paused Bench", "library_id": "flat-bb-bench-press"}}},
+			map[string]any{"name": "Bench (touch and go)", "movement": map[string]any{"create": map[string]any{"name": "TnG Bench", "library_id": "flat-bb-bench-press"}}},
+		},
+	})
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"week": 1}, &view)
+	paused := view.WeekDetail.Sessions[0].Slots[0].Movement
+	if paused.Name != "Paused Bench" || paused.Library == nil || paused.Library.ID != "flat-bb-bench-press" {
+		t.Fatalf("setup: %+v", paused)
+	}
+	next := hewntest.Program().Week(1).Day(1, "").Slot("Flat BB Bench Press", "3 × 5–8").Markdown()
+
+	// When they import a program that names the library entry itself
+	res := aaron.Preview(t, "import_program", map[string]any{"markdown": next})
+
+	// Then the name is ambiguous: invalid_input naming both movements
+	if !res.IsError || !containsAll(res.Text, "invalid_input", "Flat BB Bench Press", "Paused Bench", "TnG Bench", "{id: …}") {
+		t.Fatalf("preview = %+v, want invalid_input naming both candidates", res)
+	}
+
+	// When they resolve it with {id}
+	args := map[string]any{"markdown": next, "resolutions": []any{
+		map[string]any{"name": "Flat BB Bench Press", "movement": map[string]any{"id": paused.ID}},
+	}}
+	var preview importPreview
+	decode(t, aaron.Preview(t, "import_program", args), &preview)
+	aaron.ImportProgram(t, args)
+
+	// Then it resolves, and the name becomes an alias
+	if preview.Record.Resolved.Alias != 1 || preview.Record.AliasesToAdd != 1 {
+		t.Errorf("resolved %+v, aliases_to_add %d", preview.Record.Resolved, preview.Record.AliasesToAdd)
+	}
+	// And re-importing resolves it as an alias with no resolutions
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": next}), &preview)
+	if preview.Record.Resolved.Alias != 1 || preview.Record.AliasesToAdd != 0 {
+		t.Errorf("re-import: resolved %+v, aliases_to_add %d", preview.Record.Resolved, preview.Record.AliasesToAdd)
+	}
+	aaron.Decode(t, "get_program", map[string]any{"week": 1}, &view)
+	if got := view.WeekDetail.Sessions[0].Slots[0].Movement.ID; got != paused.ID {
+		t.Errorf("the slot resolved to %s, want %s", got, paused.ID)
+	}
+}
+
+func TestA07_ReuploadingMidwayReplacesTheActiveProgram(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program active
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	first := aaron.ImportFixtureProgram(t)
+
+	// When they upload it again, resuming at Week 10 Day 1
+	args := map[string]any{"markdown": hewntest.FixtureProgram(t), "title": "30 Weeks, again", "resume_at": map[string]any{"week": 10, "day": 1}}
+	var preview importPreview
+	decode(t, aaron.Preview(t, "import_program", args), &preview)
+	second := aaron.ImportProgram(t, args)
+
+	// Then the plan replaces the first program, and every name is already the user's
+	if r := preview.Record.Replaces; r == nil || r.ID != first.ProgramID || r.CompletedSessions != 0 {
+		t.Errorf("replaces = %+v, want %s", r, first.ProgramID)
+	}
+	if preview.Record.Resolved.Alias != 105 || preview.Record.Resolved.LibraryNew != 0 {
+		t.Errorf("resolved = %+v, want 105 aliases", preview.Record.Resolved)
+	}
+	// And the earlier sessions are complete, Week 10 Day 1 is next
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	if view.Program.ID != second.ProgramID || view.Program.Title != "30 Weeks, again" {
+		t.Errorf("active program = %+v", view.Program)
+	}
+	if n := view.Position.Next; n == nil || n.Ordinal != 28 || *n.Week != 10 || *n.Day != 1 || view.Position.CompletedSessions != 27 {
+		t.Errorf("position = %+v", view.Position)
+	}
+	// And the old program is inactive but still listed
+	if len(view.PreviousPrograms) != 1 || view.PreviousPrograms[0].ID != first.ProgramID {
+		t.Errorf("previous_programs = %+v", view.PreviousPrograms)
+	}
+}
+
+func TestA08_TheSourceDocumentIsKeptByteForByte(t *testing.T) {
+	t.Parallel()
+	// Given a document with odd whitespace, CRLF line ends, notes and unicode
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := "# Mi Programa  \r\n\r\n# Week 1\r\n_Descanso ~90 s._\r\n\r\n## Day 1 — Empuje\r\n| # | Exercise | Sets × Reps |\r\n|---|---|---|\r\n| 1 | Pull Up | 3 × 5–8 |\r\n\r\nSuperset with face pulls; tempo 3–1–1.   \r\n"
+	aaron.ImportProgram(t, map[string]any{"markdown": md})
+
+	// When they ask for the program with its source document
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"include_source_document": true}, &view)
+
+	// Then it is exactly what was submitted
+	if view.SourceDocument == nil || *view.SourceDocument != md {
+		t.Errorf("source_document = %q\nwant %q", deref(view.SourceDocument), md)
+	}
+	// And without the flag it is absent
+	var plain programView
+	aaron.Decode(t, "get_program", nil, &plain)
+	if plain.SourceDocument != nil {
+		t.Error("source_document returned without include_source_document")
+	}
+}
+
+func TestA09_ABadPrescriptionIsInvalidWithItsLineAndStoresNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user and a document whose fourth slot has an unparseable prescription
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").Slot("Deadlift", "3 sets of five").Markdown()
+	line := lineOf(md, "3 sets of five")
+	before := srv.RowCounts(t)
+
+	for _, call := range []func() hewntest.Result{
+		func() hewntest.Result { return aaron.Preview(t, "import_program", map[string]any{"markdown": md}) },
+		func() hewntest.Result { return aaron.Call(t, "import_program", map[string]any{"markdown": md}) },
+	} {
+		// When they preview or commit it
+		res := call()
+		// Then it is invalid_input naming the line
+		if !res.IsError || !containsAll(res.Text, "invalid_input: markdown:", "line "+itoa(line)+": Deadlift: unparseable prescription") {
+			t.Errorf("result = %+v, want invalid_input at line %d", res, line)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA14_GetProgramBeforeAnyImportIsNoActiveProgram(t *testing.T) {
+	t.Parallel()
+	// Given a user who has imported nothing
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When they ask for their program
+	res := aaron.Call(t, "get_program", nil)
+
+	// Then the status says there is none, and nothing else is invented
+	var view programView
+	decode(t, res, &view)
+	if view.Status != "no_active_program" || view.Program != nil || view.Position != nil || len(view.Weeks) != 0 || len(view.PreviousPrograms) != 0 {
+		t.Errorf("get_program = %s", res.Structured)
+	}
+}
+
+func TestA24_PreviewingAnImportWritesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program, and a second document that would create movements, add aliases and replace it
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5").Markdown()})
+	md := hewntest.Program().Week(1).Day(1, "").Slot("Chin Up Bar", "3 × 5").Slot("Mystery Lift", "3 × 5").Slot("Side Plank", "2 × 30 s").Markdown()
+	pullUp := firstSlotMovement(t, aaron)
+	args := map[string]any{"markdown": md, "resolutions": []any{
+		map[string]any{"name": "Chin Up Bar", "movement": map[string]any{"id": pullUp}},
+	}}
+	before := srv.RowCounts(t)
+
+	// When they preview it
+	var preview importPreview
+	decode(t, aaron.Preview(t, "import_program", args), &preview)
+
+	// Then the preview describes all of that
+	if preview.Record.Replaces == nil || preview.Record.AliasesToAdd != 1 || preview.Record.Resolved.UnlinkedNew != 1 || preview.Record.Resolved.LibraryNew != 1 {
+		t.Errorf("plan = %+v", preview.Record)
+	}
+	// And no row anywhere changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA44_SessionRefAcceptsOrdinalOrWeekAndDay(t *testing.T) {
+	t.Parallel()
+	// Given a user and the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	md := hewntest.FixtureProgram(t)
+
+	// When they preview resuming at {ordinal: 7} and at {week: 3, day: 1}
+	var byOrdinal, byLabel importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": map[string]any{"ordinal": 7}}), &byOrdinal)
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": map[string]any{"week": 3, "day": 1}}), &byLabel)
+
+	// Then both name the same session, and the output carries ordinal, week and day
+	want := labelled(7, 3, 1, "Push / Pull · Barbell bench & overhead press")
+	for name, got := range map[string]session{"ordinal": byOrdinal.Record.ResumeAt, "week and day": byLabel.Record.ResumeAt} {
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("by %s (-want +got):\n%s", name, diff)
+		}
+	}
+
+	// And both forms together, or neither, or half of one, is invalid_input
+	for name, ref := range map[string]map[string]any{
+		"both":      {"ordinal": 7, "week": 3, "day": 1},
+		"neither":   {},
+		"week only": {"week": 3},
+	} {
+		res := aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": ref})
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: resume_at") {
+			t.Errorf("%s: %+v, want invalid_input at resume_at", name, res)
+		}
+	}
+	// And a session that isn't in the document is invalid_input too
+	if res := aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": map[string]any{"ordinal": 91}}); !res.IsError ||
+		!strings.Contains(res.Text, "invalid_input: resume_at: there is no session 91") {
+		t.Errorf("ordinal 91: %+v", res)
+	}
+}
+
+// decode unmarshals a successful result's structured content.
+func decode(t *testing.T, res hewntest.Result, out any) {
+	t.Helper()
+	if res.IsError {
+		t.Fatalf("tool error: %s", res.Text)
+	}
+	if err := json.Unmarshal(res.Structured, out); err != nil {
+		t.Fatalf("decode: %v\n%s", err, res.Structured)
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
+// lineOf is the 1-based line of the first line containing sub.
+func lineOf(doc, sub string) int {
+	for i, l := range strings.Split(doc, "\n") {
+		if strings.Contains(l, sub) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}
+
+// firstSlotMovement is the movement id of Week 1's first slot.
+func firstSlotMovement(t *testing.T, u *hewntest.User) string {
+	t.Helper()
+	var view programView
+	u.Decode(t, "get_program", map[string]any{"week": 1}, &view)
+	return view.WeekDetail.Sessions[0].Slots[0].Movement.ID
+}

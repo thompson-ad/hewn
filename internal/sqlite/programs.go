@@ -1,0 +1,275 @@
+package sqlite
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/thompson-ad/hewn/internal/training"
+)
+
+// Program is a stored program's own row.
+type Program struct {
+	ID             string
+	Title          string
+	CreatedAt      string
+	LibraryVersion string
+	ResumeOrdinal  int
+}
+
+// ProgramSession is a session with its state and the counts an overview shows.
+type ProgramSession struct {
+	training.SessionState
+	SlotCount       int
+	LastPerformedOn string // "" when no workout references it
+}
+
+// ProgramWeek is a week's label metadata.
+type ProgramWeek struct {
+	Week  int
+	Title string // "" when null
+	Notes string // "" when null
+}
+
+// ProgramSlot is a slot with the movement it points at.
+type ProgramSlot struct {
+	Ordinal      int
+	Position     int
+	DocumentName string
+	Prescription training.Prescription
+	Movement     training.Movement
+}
+
+// ActiveProgram loads the user's active program; ok is false when there is none.
+func (tx *Tx) ActiveProgram(userID string) (p Program, ok bool, err error) {
+	err = tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal
+		FROM programs WHERE user_id = ? AND is_active = 1`, userID).
+		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Program{}, false, nil
+	}
+	if err != nil {
+		return Program{}, false, fmt.Errorf("active program: %w", err)
+	}
+	return p, true, nil
+}
+
+// PreviousPrograms lists the user's inactive programs, newest first.
+func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal
+		FROM programs WHERE user_id = ? AND is_active = 0 ORDER BY created_at DESC, id DESC`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("previous programs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Program{}
+	for rows.Next() {
+		var p Program
+		if err := rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ProgramSessions loads a program's sessions in order, each with its slot
+// count, the user's workouts against it, and whether it is skipped.
+func (tx *Tx) ProgramSessions(userID, programID string) ([]ProgramSession, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT s.ordinal, s.week, s.day, s.title,
+			(SELECT count(*) FROM slots sl WHERE sl.program_id = s.program_id AND sl.ordinal = s.ordinal),
+			(SELECT count(*) FROM workouts w WHERE w.user_id = p.user_id AND w.program_id = s.program_id AND w.ordinal = s.ordinal),
+			(SELECT max(w.performed_on) FROM workouts w WHERE w.user_id = p.user_id AND w.program_id = s.program_id AND w.ordinal = s.ordinal),
+			EXISTS (SELECT 1 FROM session_skips k WHERE k.program_id = s.program_id AND k.ordinal = s.ordinal)
+		FROM sessions s JOIN programs p ON p.id = s.program_id
+		WHERE p.user_id = ? AND s.program_id = ?
+		ORDER BY s.ordinal`, userID, programID)
+	if err != nil {
+		return nil, fmt.Errorf("program sessions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ProgramSession
+	for rows.Next() {
+		var (
+			s           ProgramSession
+			week, day   sql.NullInt64
+			title, last sql.NullString
+		)
+		if err := rows.Scan(&s.Ordinal, &week, &day, &title, &s.SlotCount, &s.Workouts, &last, &s.Skipped); err != nil {
+			return nil, err
+		}
+		s.Week, s.Day, s.Title = nullInt(week), nullInt(day), nullString(title)
+		s.LastPerformedOn = last.String
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// ProgramWeeks loads a program's week labels in order.
+func (tx *Tx) ProgramWeeks(userID, programID string) ([]ProgramWeek, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT w.week, w.title, w.notes
+		FROM program_weeks w JOIN programs p ON p.id = w.program_id
+		WHERE p.user_id = ? AND w.program_id = ? ORDER BY w.week`, userID, programID)
+	if err != nil {
+		return nil, fmt.Errorf("program weeks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ProgramWeek
+	for rows.Next() {
+		var (
+			w            ProgramWeek
+			title, notes sql.NullString
+		)
+		if err := rows.Scan(&w.Week, &title, &notes); err != nil {
+			return nil, err
+		}
+		w.Title, w.Notes = title.String, notes.String
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// WeekSlots loads the slots of one week's sessions, by ordinal then position,
+// each with its movement.
+func (tx *Tx) WeekSlots(userID, programID string, week int) ([]ProgramSlot, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT sl.ordinal, sl.position, sl.document_name, sl.sets, sl.min_value, sl.max_value, sl.unit,
+			m.id, m.name, m.library_id, m.rep_unit, m.laterality
+		FROM slots sl
+		JOIN sessions s ON s.program_id = sl.program_id AND s.ordinal = sl.ordinal
+		JOIN programs p ON p.id = sl.program_id
+		JOIN movements m ON m.id = sl.movement_id AND m.user_id = p.user_id
+		WHERE p.user_id = ? AND sl.program_id = ? AND s.week = ?
+		ORDER BY sl.ordinal, sl.position`, userID, programID, week)
+	if err != nil {
+		return nil, fmt.Errorf("week slots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ProgramSlot
+	for rows.Next() {
+		var (
+			sl                 ProgramSlot
+			unit, repUnit, lat string
+			library            sql.NullString
+		)
+		if err := rows.Scan(&sl.Ordinal, &sl.Position, &sl.DocumentName, &sl.Prescription.Sets, &sl.Prescription.Min, &sl.Prescription.Max, &unit,
+			&sl.Movement.ID, &sl.Movement.Name, &library, &repUnit, &lat); err != nil {
+			return nil, err
+		}
+		sl.Prescription.Unit = training.MeasureUnit(unit)
+		sl.Movement.LibraryID, sl.Movement.RepUnit, sl.Movement.Laterality = library.String, training.MeasureUnit(repUnit), training.Laterality(lat)
+		out = append(out, sl)
+	}
+	return out, rows.Err()
+}
+
+// SourceDocument loads the markdown a program was imported from.
+func (tx *Tx) SourceDocument(userID, programID string) (string, error) {
+	var src string
+	err := tx.tx.QueryRowContext(tx.ctx, `SELECT source_document FROM programs WHERE user_id = ? AND id = ?`, userID, programID).Scan(&src)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", training.NotFound("", "no such program")
+	}
+	if err != nil {
+		return "", fmt.Errorf("source document: %w", err)
+	}
+	return src, nil
+}
+
+// SavedImport is what SaveImport created.
+type SavedImport struct {
+	ProgramID string
+	Created   []string // the planned movements' new ids, in plan order
+}
+
+// SaveImport commits a planned import (design §5.3): it creates the planned
+// movements, each with its own-name alias; adds the document-name aliases;
+// deactivates the active program; and inserts the program, its weeks,
+// sessions and slots.
+func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) (SavedImport, error) {
+	saved := SavedImport{ProgramID: training.NewID(training.KindProgram), Created: make([]string, len(imp.Create))}
+	for i, m := range imp.Create {
+		id := training.NewID(training.KindMovement)
+		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO movements (id, user_id, name, library_id, rep_unit, laterality, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, userID, m.Name, nullable(m.LibraryID), string(m.RepUnit), string(m.Laterality), now); err != nil {
+			return SavedImport{}, fmt.Errorf("insert movement: %w", err)
+		}
+		if err := tx.addAlias(userID, m.Name, id, now); err != nil {
+			return SavedImport{}, err
+		}
+		saved.Created[i] = id
+	}
+	target := func(t training.MovementTarget) string {
+		if t.New >= 0 {
+			return saved.Created[t.New]
+		}
+		return t.ID
+	}
+	for _, a := range imp.Aliases {
+		if err := tx.addAlias(userID, a.Alias, target(a.Target), now); err != nil {
+			return SavedImport{}, err
+		}
+	}
+	if _, err := tx.tx.ExecContext(tx.ctx, `UPDATE programs SET is_active = 0 WHERE user_id = ? AND is_active = 1`, userID); err != nil {
+		return SavedImport{}, fmt.Errorf("deactivate program: %w", err)
+	}
+	if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO programs (id, user_id, title, source_document, resume_ordinal, is_active, library_version, created_at)
+		VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, saved.ProgramID, userID, imp.Title, imp.Source, imp.ResumeOrdinal, imp.LibraryVersion, now); err != nil {
+		return SavedImport{}, fmt.Errorf("insert program: %w", err)
+	}
+	for _, w := range imp.Weeks {
+		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO program_weeks (program_id, week, title, notes) VALUES (?, ?, ?, ?)`,
+			saved.ProgramID, w.Number, nullable(w.Title), nullable(w.Notes)); err != nil {
+			return SavedImport{}, fmt.Errorf("insert week: %w", err)
+		}
+	}
+	insertSlot, err := tx.tx.PrepareContext(tx.ctx, `INSERT INTO slots (program_id, ordinal, position, movement_id, document_name, sets, min_value, max_value, unit)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return SavedImport{}, fmt.Errorf("prepare slot insert: %w", err)
+	}
+	defer func() { _ = insertSlot.Close() }()
+	for _, s := range imp.Sessions {
+		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sessions (program_id, ordinal, week, day, title) VALUES (?, ?, ?, ?, ?)`,
+			saved.ProgramID, s.Ordinal, s.Week, s.Day, nullable(s.Title)); err != nil {
+			return SavedImport{}, fmt.Errorf("insert session: %w", err)
+		}
+		for _, sl := range s.Slots {
+			p := sl.Prescription
+			if _, err := insertSlot.ExecContext(tx.ctx, saved.ProgramID, s.Ordinal, sl.Position, target(sl.Target), sl.DocumentName,
+				p.Sets, p.Min, p.Max, string(p.Unit)); err != nil {
+				return SavedImport{}, fmt.Errorf("insert slot: %w", err)
+			}
+		}
+	}
+	return saved, nil
+}
+
+func (tx *Tx) addAlias(userID, alias, movementID, now string) error {
+	if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO movement_aliases (user_id, alias_key, alias, movement_id, created_at)
+		VALUES (?, ?, ?, ?, ?)`, userID, training.Key(alias), alias, movementID, now); err != nil {
+		return fmt.Errorf("insert alias %q: %w", alias, err)
+	}
+	return nil
+}
+
+// nullable binds "" as NULL.
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullInt(n sql.NullInt64) *int {
+	if !n.Valid {
+		return nil
+	}
+	return new(int(n.Int64))
+}
+
+func nullString(s sql.NullString) *string {
+	if !s.Valid {
+		return nil
+	}
+	return new(s.String)
+}

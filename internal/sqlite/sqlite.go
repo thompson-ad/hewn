@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
@@ -134,4 +135,45 @@ func (db *DB) Write(ctx context.Context, fn func(*Tx) error) (err error) {
 func (db *DB) VacuumInto(ctx context.Context, path string) error {
 	_, err := db.writer.ExecContext(ctx, "VACUUM INTO ?", path)
 	return err
+}
+
+// RowCounts counts the rows of every table except SQLite's and Litestream's
+// own (_litestream_*). Tests use it to prove a preview wrote nothing; it is
+// the same comparison restore-check makes.
+func (db *DB) RowCounts(ctx context.Context) (map[string]int, error) {
+	tables, err := db.tables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for _, t := range tables {
+		var n int
+		// The name comes from sqlite_schema, not from input; identifiers cannot be bound.
+		q := `SELECT count(*) FROM "` + strings.ReplaceAll(t, `"`, `""`) + `"`
+		if err := db.reader.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			return nil, fmt.Errorf("count %s: %w", t, err)
+		}
+		counts[t] = n
+	}
+	return counts, nil
+}
+
+// tables lists the application's tables.
+func (db *DB) tables(ctx context.Context) ([]string, error) {
+	rows, err := db.reader.QueryContext(ctx, `SELECT name FROM sqlite_schema
+		WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT LIKE '\_litestream\_%' ESCAPE '\'
+		ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list tables: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		tables = append(tables, name)
+	}
+	return tables, rows.Err()
 }

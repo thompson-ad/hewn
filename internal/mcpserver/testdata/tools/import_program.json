@@ -1,0 +1,426 @@
+{
+  "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+  },
+  "description": "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. The markdown has \"# Week N\" headers, optional week notes, \"## Day N — Title\" headers, and for each day a table with Exercise and \"Sets × Reps\" columns, with prescriptions like \"3 × 8–10\" or \"2 × 30–45 s\". Each exercise name resolves to one of the user's movements or a library entry, or becomes a new unlinked movement; resolutions say which movement an ambiguous or unknown name means. History stays with the movements, so it survives the change of program. Returns a structural summary, not the slots. Not for recording workouts. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "markdown": {
+        "description": "the program in Hewn program markdown",
+        "type": "string"
+      },
+      "resolutions": {
+        "description": "which movement a document name means, for names that are ambiguous or should not become new movements",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "movement": {
+              "additionalProperties": false,
+              "description": "the movement that name means",
+              "properties": {
+                "create": {
+                  "additionalProperties": false,
+                  "description": "a new movement, created only when the write commits",
+                  "properties": {
+                    "laterality": {
+                      "description": "required without library_id unless it can be inferred",
+                      "enum": [
+                        "bilateral",
+                        "unilateral",
+                        "alternating"
+                      ],
+                      "type": "string"
+                    },
+                    "library_id": {
+                      "description": "library entry to link; rep_unit and laterality then come from it",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "defaults to the library entry's name",
+                      "type": "string"
+                    },
+                    "rep_unit": {
+                      "description": "what its sets count; required without library_id unless it can be inferred",
+                      "enum": [
+                        "reps",
+                        "seconds"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "id": {
+                  "description": "one of the user's movement ids (mov_…)",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "a name: matched against the user's aliases, then the library",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": {
+              "description": "an exercise name as written in the document",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "movement"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "resume_at": {
+        "additionalProperties": false,
+        "description": "where the user is in the program: sessions before it count as completed. Defaults to the first session",
+        "properties": {
+          "day": {
+            "description": "the session's day within its week; give with week",
+            "type": "integer"
+          },
+          "ordinal": {
+            "description": "the session's position in program order, from 1; give this, or week and day",
+            "type": "integer"
+          },
+          "week": {
+            "description": "the session's week; give with day",
+            "type": "integer"
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "title": {
+        "description": "the program's title; defaults to the document's first H1 that is not a week header",
+        "type": "string"
+      }
+    },
+    "required": [
+      "markdown"
+    ],
+    "type": "object"
+  },
+  "name": "import_program",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write did, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always committed: the write was stored",
+        "type": "string"
+      },
+      "position": {
+        "additionalProperties": false,
+        "description": "where the user is in the new program",
+        "properties": {
+          "completed_sessions": {
+            "description": "sessions with a workout, a skip, or before the resume point",
+            "type": "integer"
+          },
+          "next": {
+            "additionalProperties": false,
+            "description": "the first session in program order that is not completed; null when the program is complete",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "program_complete": {
+            "description": "every session is completed",
+            "type": "boolean"
+          },
+          "total_sessions": {
+            "description": "sessions in the program",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next",
+          "completed_sessions",
+          "total_sessions",
+          "program_complete"
+        ],
+        "type": "object"
+      },
+      "record": {
+        "additionalProperties": false,
+        "description": "what was stored",
+        "properties": {
+          "aliases_added": {
+            "description": "document names added as aliases",
+            "type": "integer"
+          },
+          "aliases_to_add": {
+            "description": "document names that will become new aliases of the movements they resolved to",
+            "type": "integer"
+          },
+          "movements_created": {
+            "additionalProperties": false,
+            "description": "movements the import created",
+            "properties": {
+              "linked": {
+                "description": "new movements linked to a library entry",
+                "type": "integer"
+              },
+              "unlinked": {
+                "description": "new movements linked to nothing",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "linked",
+              "unlinked"
+            ],
+            "type": "object"
+          },
+          "program": {
+            "additionalProperties": false,
+            "description": "the new active program",
+            "properties": {
+              "id": {
+                "description": "the program's id",
+                "type": "string"
+              },
+              "library_version": {
+                "description": "the movement library version the import resolved names against",
+                "type": "string"
+              },
+              "title": {
+                "description": "the program's title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "library_version"
+            ],
+            "type": "object"
+          },
+          "replaces": {
+            "additionalProperties": false,
+            "description": "the active program this one replaces; null when there is none",
+            "properties": {
+              "completed_sessions": {
+                "description": "sessions it had completed",
+                "type": "integer"
+              },
+              "id": {
+                "description": "the program's id",
+                "type": "string"
+              },
+              "title": {
+                "description": "the program's title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "completed_sessions"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "resolved": {
+            "additionalProperties": false,
+            "description": "how the distinct names resolved",
+            "properties": {
+              "alias": {
+                "description": "names that are already aliases of the user's movements (or were resolved to one by id)",
+                "type": "integer"
+              },
+              "library_existing": {
+                "description": "names that match a library entry the user already has one movement linked to",
+                "type": "integer"
+              },
+              "library_new": {
+                "description": "names that match a library entry and get a new linked movement",
+                "type": "integer"
+              },
+              "unlinked_new": {
+                "description": "names that get a new movement linked to no library entry",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "alias",
+              "library_existing",
+              "library_new",
+              "unlinked_new"
+            ],
+            "type": "object"
+          },
+          "resume_at": {
+            "additionalProperties": false,
+            "description": "the session the user resumes at",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": "object"
+          },
+          "sessions": {
+            "description": "sessions in the program",
+            "type": "integer"
+          },
+          "sessions_marked_complete": {
+            "description": "sessions before the resume point, which count as completed",
+            "type": "integer"
+          },
+          "slots": {
+            "description": "prescribed movements across all sessions",
+            "type": "integer"
+          },
+          "title": {
+            "description": "the program's title",
+            "type": "string"
+          },
+          "unique_names": {
+            "description": "distinct exercise names in the document",
+            "type": "integer"
+          },
+          "unlinked": {
+            "description": "names that will become movements linked to no library entry",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "weeks": {
+            "description": "weeks in the program",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "weeks",
+          "sessions",
+          "slots",
+          "unique_names",
+          "resolved",
+          "unlinked",
+          "aliases_to_add",
+          "resume_at",
+          "sessions_marked_complete",
+          "replaces",
+          "program",
+          "movements_created",
+          "aliases_added"
+        ],
+        "type": "object"
+      },
+      "warnings": {
+        "description": "things worth telling the user; none of them stopped the write",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "record",
+      "effects",
+      "warnings",
+      "position"
+    ],
+    "type": "object"
+  },
+  "title": "Import a program"
+}

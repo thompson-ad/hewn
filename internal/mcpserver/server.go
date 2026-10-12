@@ -45,6 +45,8 @@ type server struct {
 	log     *slog.Logger
 	mcp     *mcp.Server
 	unknown *subjectLog
+
+	previews map[string]previewer // write tool name → its preview (addWriteTool)
 }
 
 // New builds the whole HTTP handler: every route in routes.go, behind the
@@ -61,6 +63,8 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		now:     now,
 		log:     log,
 		unknown: &subjectLog{last: map[string]time.Time{}},
+
+		previews: map[string]previewer{},
 	}
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "hewn", Title: "Hewn", Version: cfg.Version}, &mcp.ServerOptions{
 		Instructions: manualText,
@@ -72,9 +76,12 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 	return s.routes(verifier)
 }
 
-// addTools registers every tool. A feature adds its tools here.
+// addTools registers every tool. A feature adds its tools here;
+// preview_write comes last, because it lists the write tools.
 func (s *server) addTools() {
 	s.addProfileTools()
+	s.addProgramTools()
+	s.addPreviewTool()
 	if s.cfg.PanicToolForTests {
 		s.addPanicTool()
 	}

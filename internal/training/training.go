@@ -102,3 +102,18 @@ type MovementBrief struct {
 	RepUnit    MeasureUnit   `json:"rep_unit" jsonschema:"what its sets count"`
 	Library    *LibraryBrief `json:"library" jsonschema:"the library entry it links to; null when unlinked"`
 }
+
+// Committed is what every write tool returns (design §7.3): the stored
+// record, what the write did, and anything worth telling the user. Write
+// outputs embed it and may add tool-specific fields beside it.
+type Committed[T any] struct {
+	Mode     string   `json:"mode" jsonschema:"always committed: the write was stored"`
+	Record   T        `json:"record" jsonschema:"what was stored"`
+	Effects  []string `json:"effects" jsonschema:"what the write did, in words"`
+	Warnings []string `json:"warnings" jsonschema:"things worth telling the user; none of them stopped the write"`
+}
+
+// Commit is a Committed with non-nil lists.
+func Commit[T any](record T, effects, warnings []string) Committed[T] {
+	return Committed[T]{Mode: "committed", Record: record, Effects: nonNil(effects), Warnings: nonNil(warnings)}
+}
