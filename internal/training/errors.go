@@ -1,0 +1,83 @@
+package training
+
+import "strings"
+
+// Code classifies an Error. The set is closed for step 1 (design §7.2).
+type Code string
+
+// The error codes an agent can see.
+const (
+	CodeInvalidInput    Code = "invalid_input"
+	CodeNotFound        Code = "not_found"
+	CodeConflict        Code = "conflict"
+	CodeNoActiveProgram Code = "no_active_program"
+	CodeForbidden       Code = "forbidden"
+	CodeInternal        Code = "internal"
+)
+
+// Error is the one error type (design §3). It is translated at the storage
+// edge (sql.ErrNoRows → not_found) and rendered at the MCP edge as
+// "<code>: <field>: <message> Next: <hint>".
+type Error struct {
+	Code    Code
+	Field   string // the input path the error is about, e.g. "performances[2].sets[0].side"; may be empty
+	Message string
+	Hint    string // what the agent can do next; may be empty
+}
+
+// Error renders the error the way an agent reads it.
+func (e *Error) Error() string {
+	var b strings.Builder
+	b.WriteString(string(e.Code))
+	b.WriteString(": ")
+	if e.Field != "" {
+		b.WriteString(e.Field)
+		b.WriteString(": ")
+	}
+	b.WriteString(e.Message)
+	if e.Hint != "" {
+		b.WriteString(" Next: ")
+		b.WriteString(e.Hint)
+	}
+	return b.String()
+}
+
+// At returns a copy of e about field.
+func (e *Error) At(field string) *Error {
+	c := *e
+	c.Field = field
+	return &c
+}
+
+// WithHint returns a copy of e with a next-step hint.
+func (e *Error) WithHint(hint string) *Error {
+	c := *e
+	c.Hint = hint
+	return &c
+}
+
+// Invalid is an invalid_input error about field.
+func Invalid(field, message string) *Error {
+	return &Error{Code: CodeInvalidInput, Field: field, Message: message}
+}
+
+// NotFound is a not_found error about field.
+func NotFound(field, message string) *Error {
+	return &Error{Code: CodeNotFound, Field: field, Message: message}
+}
+
+// Conflict is a conflict error about field.
+func Conflict(field, message string) *Error {
+	return &Error{Code: CodeConflict, Field: field, Message: message}
+}
+
+// Forbidden is a forbidden error.
+func Forbidden(message string) *Error {
+	return &Error{Code: CodeForbidden, Message: message}
+}
+
+// Internal is an internal error carrying the request id that is also logged.
+func Internal(requestID string) *Error {
+	return &Error{Code: CodeInternal, Message: "something went wrong on the server (request " + requestID + ")",
+		Hint: "retry once; if it fails again, tell the user and quote the request id"}
+}

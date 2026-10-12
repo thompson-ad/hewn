@@ -53,6 +53,19 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "help", "-h", "--help":
 		_, err := fmt.Fprintln(stdout, usage)
 		return err
+	}
+	cfg, err := loadConfig(getenv)
+	if err != nil {
+		return fmt.Errorf("configuration: %w", err)
+	}
+	switch args[0] {
+	case "migrate":
+		if len(args) > 1 {
+			return errors.New("usage: hewn migrate")
+		}
+		return runMigrate(ctx, cfg, stdout)
+	case "user":
+		return runUser(ctx, args[1:], cfg, stdout, stderr)
 	default:
 		return errUsage
 	}

@@ -37,3 +37,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0014](0014-tools-are-the-only-way-data-changes.md) | The tools are the only way data changes; pages may explain or render |
 | [0015](0015-descriptions-describe-the-manual-instructs.md) | Tool descriptions describe; the manual and the skill instruct |
 | [0016](0016-where-agent-knowledge-lives.md) | `CLAUDE.md` is an index and rules; procedures are skills; scoped guidance is rules |
+| [0017](0017-operator-cli-never-migrates-or-deletes-history.md) | The operator CLI enables and disables accounts; it never migrates or deletes history |

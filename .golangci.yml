@@ -16,6 +16,14 @@ linters:
     - thelper
     - usetesting
     - sloglint
+  exclusions:
+    presets:
+      - std-error-handling # unchecked Close, Flush and fmt.Fprint* errors
+    rules:
+      # Tests read and write golden files under testdata/ by design.
+      - path: _test\.go
+        linters: [gosec]
+        text: "G30[246]"
 
 formatters:
   enable:
