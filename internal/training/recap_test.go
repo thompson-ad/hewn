@@ -1,0 +1,765 @@
+package training
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+// The recap tables run against one small program: Week 1 has three days,
+// and Day 1 has four slots that cover every laterality and unit.
+var (
+	pullUp     = Movement{ID: NewID(KindMovement), Name: "Pull Up", LibraryID: "pull-up", RepUnit: Reps, Laterality: Bilateral}
+	splitSquat = Movement{ID: NewID(KindMovement), Name: "RFE DB Split Squat", LibraryID: "rfe-db-split-squat", RepUnit: Reps, Laterality: Unilateral}
+	sidePlank  = Movement{ID: NewID(KindMovement), Name: "Side Plank", LibraryID: "side-plank", RepUnit: Seconds, Laterality: Unilateral}
+	adduction  = Movement{ID: NewID(KindMovement), Name: "Hip Adduction Machine", LibraryID: "hip-adduction-machine", RepUnit: Reps, Laterality: Bilateral}
+	chinUp     = Movement{ID: NewID(KindMovement), Name: "Chin Up", LibraryID: "chin-up", RepUnit: Reps, Laterality: Bilateral}
+	plank      = Movement{ID: NewID(KindMovement), Name: "Plank", LibraryID: "plank", RepUnit: Seconds, Laterality: Bilateral}
+	curlAlt    = Movement{ID: NewID(KindMovement), Name: "Alternating Curl", RepUnit: Reps, Laterality: Alternating}
+	pressA     = Movement{ID: NewID(KindMovement), Name: "Paused Bench", LibraryID: "flat-bb-bench-press", RepUnit: Reps, Laterality: Bilateral}
+	pressB     = Movement{ID: NewID(KindMovement), Name: "Competition Bench", LibraryID: "flat-bb-bench-press", RepUnit: Reps, Laterality: Bilateral}
+	recapTime  = time.Date(2026, 10, 12, 23, 30, 0, 0, time.UTC) // already 2026-10-13 in Auckland
+	recapToday = "2026-10-12"
+)
+
+func recapMovements() Movements {
+	ms := Movements{Aliases: map[string]string{}}
+	for _, m := range []Movement{pullUp, splitSquat, sidePlank, adduction, chinUp, plank, curlAlt, pressA, pressB} {
+		ms.List = append(ms.List, m)
+		ms.Aliases[Key(m.Name)] = m.ID
+	}
+	ms.Aliases[Key("Chins")] = chinUp.ID
+	return ms
+}
+
+func recapProgram() *ProgramSnapshot {
+	slot := func(pos int, m Movement, sets, lo, hi int) Slot {
+		return Slot{Position: pos, DocumentName: m.Name, Movement: m, Prescription: Prescription{Sets: sets, Min: lo, Max: hi, Unit: m.RepUnit}}
+	}
+	return &ProgramSnapshot{
+		ID: "prg_test", Title: "Test", ResumeOrdinal: 1, Sessions: []SessionState{
+			{SessionOut: Labelled(1, 1, 1, "Push")}, {SessionOut: Labelled(2, 1, 2, "")}, {SessionOut: Labelled(3, 1, 3, "")},
+		},
+		Active: true,
+		Slots: map[int][]Slot{
+			1: {slot(1, pullUp, 3, 5, 8), slot(2, splitSquat, 3, 8, 10), slot(3, sidePlank, 2, 30, 45), slot(4, adduction, 2, 12, 15)},
+			2: {slot(1, chinUp, 3, 5, 8)},
+			3: {slot(1, plank, 2, 30, 60)},
+		},
+	}
+}
+
+// day1 is a complete, valid recap of Week 1 Day 1: every slot done.
+func day1() WorkoutIn {
+	return WorkoutIn{
+		Session: SessionRef{Week: 1, Day: 1},
+		Gym:     "Home",
+		Performances: []PerformanceIn{
+			{Slot: 1, Status: Done, Sets: []SetIn{{Value: 8, Load: new(float64(10))}, {Value: 8, Load: new(float64(10))}, {Value: 7, Load: new(float64(10))}}},
+			{Slot: 2, Status: Done, Sets: []SetIn{{Side: Left, Value: 10, Load: new(float64(20))}, {Side: Right, Value: 10, Load: new(float64(20))}}},
+			{Slot: 3, Status: Done, Sets: []SetIn{{Side: Left, Value: 40}, {Side: Right, Value: 35}}},
+			{Slot: 4, Status: Done, Sets: []SetIn{{Value: 15, Load: new(float64(50))}}},
+		},
+	}
+}
+
+func recap(in WorkoutIn) Recap {
+	return Recap{In: in, Program: recapProgram(), Movements: recapMovements(), Profile: DefaultProfile("2026-10-01T00:00:00Z")}
+}
+
+func planWorkout(t *testing.T, r Recap) WorkoutPlan {
+	t.Helper()
+	lib, err := LoadLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, perr := PlanWorkout(r, lib, recapTime)
+	if perr != nil {
+		t.Fatalf("PlanWorkout = %v", perr)
+	}
+	return p
+}
+
+func planWorkoutErr(t *testing.T, r Recap) string {
+	t.Helper()
+	lib, err := LoadLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, perr := PlanWorkout(r, lib, recapTime)
+	if perr == nil {
+		t.Fatal("PlanWorkout succeeded, want an error")
+	}
+	return perr.Error()
+}
+
+func TestPlanWorkoutRecordsEverySlotDone(t *testing.T) {
+	t.Parallel()
+	lib, _ := LoadLibrary()
+	p := planWorkout(t, recap(day1()))
+
+	kg := KG
+	set := func(pos int, side Side, value float64, l *float64) SetOut {
+		s := SetOut{Position: pos, Side: side, Value: value, Unit: Reps, Load: l}
+		if l != nil {
+			s.LoadUnit = &kg
+		}
+		return s
+	}
+	brief := func(m Movement) *MovementBrief { return new(m.Brief(lib)) }
+	done := func(pos int, m Movement, sets ...SetOut) PerformanceOut {
+		return PerformanceOut{Position: pos, Slot: new(pos), Status: Done, Movement: brief(m), Prescribed: brief(m), Sets: sets}
+	}
+	plankLeft, plankRight := set(1, Left, 40, nil), set(2, Right, 35, nil)
+	plankLeft.Unit, plankRight.Unit = Seconds, Seconds
+	want := WorkoutOut{
+		ProgramID:   new("prg_test"),
+		Session:     new(Labelled(1, 1, 1, "Push")),
+		PerformedOn: recapToday,
+		Gym:         "Home",
+		Performances: []PerformanceOut{
+			done(1, pullUp, set(1, None, 8, new(float64(10))), set(2, None, 8, new(float64(10))), set(3, None, 7, new(float64(10)))),
+			done(2, splitSquat, set(1, Left, 10, new(float64(20))), set(2, Right, 10, new(float64(20)))),
+			done(3, sidePlank, plankLeft, plankRight),
+			done(4, adduction, set(1, None, 15, new(float64(50)))),
+		},
+	}
+	if diff := cmp.Diff(want, p.Workout.Out(lib)); diff != "" {
+		t.Errorf("record (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Next session becomes Week 1 Day 2"}, p.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if len(p.Warnings) != 0 || len(p.Create) != 0 {
+		t.Errorf("warnings %q, create %v; want none", p.Warnings, p.Create)
+	}
+	for i, target := range p.Targets {
+		if want := (MovementTarget{ID: []Movement{pullUp, splitSquat, sidePlank, adduction}[i].ID, New: -1}); target != want {
+			t.Errorf("target %d = %+v, want %+v", i, target, want)
+		}
+	}
+	if p.Position.Next == nil || p.Position.Next.Ordinal != 2 || p.Position.CompletedSessions != 1 {
+		t.Errorf("position = %+v", p.Position)
+	}
+}
+
+// with replaces Day 1's performance at index i (slot i+1).
+func with(i int, perf PerformanceIn) WorkoutIn {
+	in := day1()
+	in.Performances[i] = perf
+	return in
+}
+
+// plus adds a performance to Day 1's recap.
+func plus(perfs ...PerformanceIn) WorkoutIn {
+	in := day1()
+	in.Performances = append(in.Performances, perfs...)
+	return in
+}
+
+var tenReps = []SetIn{{Value: 10, Load: new(float64(30))}}
+
+// Design §5.5 step 4: every cell of the status table, valid and invalid.
+func TestPlanWorkoutStatusTable(t *testing.T) {
+	t.Parallel()
+	byName := func(n string) *MovementRef { return &MovementRef{Name: n} }
+	byID := func(id string) *MovementRef { return &MovementRef{ID: id} }
+	tests := []struct {
+		name    string
+		in      WorkoutIn
+		wantErr string // "" means valid
+	}{
+		// done
+		{"done: slot, no movement, no reason, sets", day1(), ""},
+		{"done: the slot's movement by id", with(0, PerformanceIn{Slot: 1, Status: Done, Movement: byID(pullUp.ID), Sets: tenReps}), ""},
+		{"done: the slot's movement by alias", with(0, PerformanceIn{Slot: 1, Status: Done, Movement: byName("pull  up"), Sets: tenReps}), ""},
+		{"done: no slot", with(0, PerformanceIn{Status: Done, Sets: tenReps}),
+			"invalid_input: performances[0].slot: a done performance needs the slot it answers Next: give slot: the slot's position in the session"},
+		{"done: another movement", with(0, PerformanceIn{Slot: 1, Status: Done, Movement: byID(chinUp.ID), Sets: tenReps}),
+			"invalid_input: performances[0].movement: Chin Up is not slot 1's movement (Pull Up) Next: use swapped, with a reason, when a different movement was done"},
+		{"done: a reason", with(0, PerformanceIn{Slot: 1, Status: Done, Reason: Time, Sets: tenReps}),
+			"invalid_input: performances[0].reason: a done performance has no reason Next: omit reason, or use swapped if a different movement was done"},
+		{"done: no sets", with(0, PerformanceIn{Slot: 1, Status: Done}),
+			"invalid_input: performances[0].sets: a done performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+
+		// swapped
+		{"swapped: slot, other movement, reason, sets", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy, Sets: tenReps}), ""},
+		{"swapped: no slot", with(0, PerformanceIn{Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy, Sets: tenReps}),
+			"invalid_input: performances[0].slot: a swapped performance needs the slot it answers Next: give slot: the slot's position in the session"},
+		{"swapped: no movement", with(0, PerformanceIn{Slot: 1, Status: Swapped, Reason: EquipmentBusy, Sets: tenReps}),
+			"invalid_input: performances[0].movement: a swapped performance needs the movement done instead"},
+		{"swapped: the slot's own movement", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Pull Up"), Reason: EquipmentBusy, Sets: tenReps}),
+			"invalid_input: performances[0].movement: Pull Up is slot 1's own movement Next: use done when the slot's movement was done"},
+		{"swapped: no reason", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Sets: tenReps}),
+			"invalid_input: performances[0].reason: a swapped performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
+		{"swapped: no sets", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy}),
+			"invalid_input: performances[0].sets: a swapped performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+
+		// dropped
+		{"dropped: slot, reason", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Time}), ""},
+		{"dropped: no slot", with(3, PerformanceIn{Status: Dropped, Reason: Time}),
+			"invalid_input: performances[3].slot: a dropped performance needs the slot it answers Next: give slot: the slot's position in the session"},
+		{"dropped: a movement", with(3, PerformanceIn{Slot: 4, Status: Dropped, Movement: byName("Plank"), Reason: Time}),
+			"invalid_input: performances[3].movement: a dropped performance has no movement Next: use swapped if another movement was done instead"},
+		{"dropped: no reason", with(3, PerformanceIn{Slot: 4, Status: Dropped}),
+			"invalid_input: performances[3].reason: a dropped performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
+		{"dropped: sets", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Time, Sets: tenReps}),
+			"invalid_input: performances[3].sets: a dropped performance has no sets Next: use done or swapped if any of it was done"},
+
+		// added
+		{"added: movement, reason, sets", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Reason: Preference, Sets: []SetIn{{Value: 60}}}), ""},
+		{"added: the same movement as a slot", plus(PerformanceIn{Status: Added, Movement: byID(pullUp.ID), Reason: Preference, Sets: tenReps}), ""},
+		{"added: a slot", plus(PerformanceIn{Slot: 2, Status: Added, Movement: byName("Plank"), Reason: Preference, Sets: []SetIn{{Value: 60}}}),
+			"invalid_input: performances[4].slot: an added performance has no slot Next: omit slot, or use done or swapped for a slot's work"},
+		{"added: no movement", plus(PerformanceIn{Status: Added, Reason: Preference, Sets: tenReps}),
+			"invalid_input: performances[4].movement: an added performance needs its movement"},
+		{"added: no reason", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Sets: []SetIn{{Value: 60}}}),
+			"invalid_input: performances[4].reason: an added performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
+		{"added: no sets", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Reason: Preference}),
+			"invalid_input: performances[4].sets: an added performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+
+		// status and reason values
+		{"an unknown status", with(0, PerformanceIn{Slot: 1, Status: "partial", Sets: tenReps}),
+			`invalid_input: performances[0].status: "partial" is not done, swapped, dropped or added`},
+		{"an unknown reason", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: "bored"}),
+			`invalid_input: performances[3].reason: "bored" is not a reason: use equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other Next: use other, with the details in notes`},
+		{"every reason is accepted", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Other}), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.wantErr == "" {
+				planWorkout(t, recap(tt.in))
+				return
+			}
+			if got := planWorkoutErr(t, recap(tt.in)); got != tt.wantErr {
+				t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+// Design §5.5 step 4: slots appear at most once, every slot appears, and
+// movement refs resolve as §5.1 says, with an unresolved name refused.
+func TestPlanWorkoutSlotsAndMovements(t *testing.T) {
+	t.Parallel()
+	missing := day1()
+	missing.Performances = missing.Performances[:2]
+	missingOne := day1()
+	missingOne.Performances = missingOne.Performances[1:]
+	tests := []struct {
+		name    string
+		in      WorkoutIn
+		wantErr string
+	}{
+		{"two slots missing", missing,
+			"invalid_input: performances: Week 1 Day 1 has 2 slots missing from the recap: slot 3 Side Plank, slot 4 Hip Adduction Machine Next: give every slot a performance: done, swapped, or dropped with a reason"},
+		{"one slot missing", missingOne,
+			"invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 1 Pull Up Next: give every slot a performance: done, swapped, or dropped with a reason"},
+		{"a slot twice", plus(PerformanceIn{Slot: 1, Status: Done, Sets: tenReps}),
+			"invalid_input: performances[4].slot: slot 1 already has a performance (performances[0]) Next: give each slot one performance; extra work is an added performance"},
+		{"a slot past the end", plus(PerformanceIn{Slot: 5, Status: Dropped, Reason: Time}),
+			"invalid_input: performances[4].slot: there is no slot 5: the session has slots 1–4"},
+		{"a negative slot", plus(PerformanceIn{Slot: -1, Status: Dropped, Reason: Time}),
+			"invalid_input: performances[4].slot: there is no slot -1: the session has slots 1–4"},
+		{"an unresolved name", plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Mystery Lift"}, Reason: Other, Sets: tenReps}),
+			`invalid_input: performances[4].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+		{"an id of another kind", plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: "wo_" + strings.Repeat("0", 26)}, Reason: Other, Sets: tenReps}),
+			"invalid_input: performances[4].movement.id: expected a movement id (mov_…), got wo_…"},
+		{"an id that is not the user's", plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: NewID(KindMovement)}, Reason: Other, Sets: tenReps}),
+			"not_found: performances[4].movement.id: you have no movement with that id Next: list_movements shows your movements and their ids"},
+		{"two of the ref's forms", plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: pullUp.ID, Name: "Pull Up"}, Reason: Other, Sets: tenReps}),
+			"invalid_input: performances[4].movement: give exactly one of id, name or create"},
+		{"an ambiguous name", plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Flat BB Bench Press"}, Reason: Other, Sets: tenReps}),
+			`invalid_input: performances[4].movement.name: "Flat BB Bench Press" matches library entry flat-bb-bench-press, which 2 of your movements link to: Paused Bench (` + pressA.ID + `), Competition Bench (` + pressB.ID + `) Next: pass {id: …} with the one this name means`},
+		{"a create whose name is taken", plus(PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "Chins", RepUnit: Reps, Laterality: Bilateral}}, Reason: Other, Sets: tenReps}),
+			`conflict: performances[4].movement.create.name: "Chins" already names your movement Chin Up (` + chinUp.ID + `) Next: pass {id: "` + chinUp.ID + `"} to use it, or choose another name`},
+		{"a create without a rep unit", plus(PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "Sled Push", Laterality: Bilateral}}, Reason: Other, Sets: tenReps}),
+			"invalid_input: performances[4].movement.create.rep_unit: rep_unit (reps or seconds) is required when there is no library_id"},
+		{"two different creates with one name", plus(
+			PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "Sled Push", RepUnit: Reps, Laterality: Bilateral}}, Reason: Other, Sets: tenReps},
+			PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "sled push", RepUnit: Seconds, Laterality: Bilateral}}, Reason: Other, Sets: []SetIn{{Value: 30}}}),
+			"conflict: performances[5].movement: another performance creates a different movement named sled push Next: create it once and refer to it by the same name, or give one a different name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planWorkoutErr(t, recap(tt.in)); !strings.HasPrefix(got, tt.wantErr) {
+				t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestPlanWorkoutPlansCreations(t *testing.T) {
+	t.Parallel()
+	sled := &MovementRef{Create: &MovementCreate{Name: "Sled Push", RepUnit: Reps, Laterality: Bilateral}}
+	p := planWorkout(t, recap(plus(
+		// A name that matches a library entry the user has no movement for.
+		PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Push Up"}, Reason: Preference, Sets: []SetIn{{Value: 20}}},
+		// An unlinked creation, then the same one again by the same create.
+		PerformanceIn{Status: Added, Movement: sled, Reason: Preference, Sets: []SetIn{{Value: 10, Load: new(float64(40))}}},
+		PerformanceIn{Status: Added, Movement: sled, Reason: Preference, Sets: []SetIn{{Value: 8, Load: new(float64(60))}}},
+		// A creation linked by library id.
+		PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{LibraryID: "plank-kneeling"}}, Reason: Pain, Sets: []SetIn{{Value: 30}}},
+	)))
+	wantCreate := []Movement{
+		{Name: "Push Up", LibraryID: "push-up", RepUnit: Reps, Laterality: Bilateral},
+		{Name: "Sled Push", RepUnit: Reps, Laterality: Bilateral},
+		{Name: "Plank - Kneeling", LibraryID: "plank-kneeling", RepUnit: Seconds, Laterality: Bilateral},
+	}
+	if diff := cmp.Diff(wantCreate, p.Create); diff != "" {
+		t.Errorf("create (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]MovementTarget{{New: 0}, {New: 1}, {New: 1}, {New: 2}}, p.Targets[4:]); diff != "" {
+		t.Errorf("targets (-want +got):\n%s", diff)
+	}
+	wantEffects := []string{
+		"Records Week 1 Day 1 on 2026-10-12 at Home",
+		"Completes Week 1 Day 1",
+		"Adds Push Up (preference)",
+		"Adds Sled Push (preference)",
+		"Adds Sled Push (preference)",
+		"Adds Plank - Kneeling (pain)",
+		"Creates movement Push Up (linked to library push-up)",
+		"Creates movement Sled Push (unlinked)",
+		"Creates movement Plank - Kneeling (linked to library plank-kneeling)",
+		"Next session becomes Week 1 Day 2",
+	}
+	if diff := cmp.Diff(wantEffects, p.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	lib, _ := LoadLibrary()
+	if got := p.Workout.Out(lib).Performances[4].Movement; got.ID != "" || got.Library == nil || got.Library.ID != "push-up" {
+		t.Errorf("planned movement brief = %+v, want no id, linked to push-up", got)
+	}
+}
+
+// Design §5.5 step 5: every set rule.
+func TestNormaliseSet(t *testing.T) {
+	t.Parallel()
+	kg, lb := KG, LB
+	tests := []struct {
+		name    string
+		in      SetIn
+		m       Movement
+		units   LoadUnit
+		want    SetOut
+		wantErr string
+	}{
+		{"reps with a load in the profile's units", SetIn{Value: 8, Load: new(float64(80))}, pullUp, KG,
+			SetOut{Side: None, Value: 8, Unit: Reps, Load: new(float64(80)), LoadUnit: &kg}, ""},
+		{"the load unit defaults to lb for an lb profile", SetIn{Value: 8, Load: new(float64(175))}, pullUp, LB,
+			SetOut{Side: None, Value: 8, Unit: Reps, Load: new(float64(175)), LoadUnit: &lb}, ""},
+		{"an explicit load unit is kept", SetIn{Value: 8, Load: new(float64(175)), LoadUnit: LB}, pullUp, KG,
+			SetOut{Side: None, Value: 8, Unit: Reps, Load: new(float64(175)), LoadUnit: &lb}, ""},
+		{"no load is not recorded", SetIn{Value: 8, Notes: "  can't remember the weight "}, pullUp, KG,
+			SetOut{Side: None, Value: 8, Unit: Reps, Notes: new("can't remember the weight")}, ""},
+		{"zero load is unloaded", SetIn{Value: 8, Load: new(float64(0))}, pullUp, KG,
+			SetOut{Side: None, Value: 8, Unit: Reps, Load: new(float64(0)), LoadUnit: &kg}, ""},
+		{"negative load is assisted", SetIn{Value: 8, Load: new(float64(-20))}, pullUp, KG,
+			SetOut{Side: None, Value: 8, Unit: Reps, Load: new(float64(-20)), LoadUnit: &kg}, ""},
+		{"zero reps", SetIn{Value: 0}, pullUp, KG, SetOut{Side: None, Value: 0, Unit: Reps}, ""},
+		{"1000 reps", SetIn{Value: 1000}, pullUp, KG, SetOut{Side: None, Value: 1000, Unit: Reps}, ""},
+		{"an explicit none side", SetIn{Side: None, Value: 5}, pullUp, KG, SetOut{Side: None, Value: 5, Unit: Reps}, ""},
+		{"unit given and equal", SetIn{Unit: Reps, Value: 5}, pullUp, KG, SetOut{Side: None, Value: 5, Unit: Reps}, ""},
+		{"seconds default from the movement", SetIn{Value: 45.5}, plank, KG, SetOut{Side: None, Value: 45.5, Unit: Seconds}, ""},
+		{"7200 seconds", SetIn{Value: 7200}, plank, KG, SetOut{Side: None, Value: 7200, Unit: Seconds}, ""},
+		{"unilateral left", SetIn{Side: Left, Value: 10}, splitSquat, KG, SetOut{Side: Left, Value: 10, Unit: Reps}, ""},
+		{"unilateral right", SetIn{Side: Right, Value: 10}, splitSquat, KG, SetOut{Side: Right, Value: 10, Unit: Reps}, ""},
+		{"alternating has no side", SetIn{Value: 12}, curlAlt, KG, SetOut{Side: None, Value: 12, Unit: Reps}, ""},
+
+		{"reps on a seconds movement", SetIn{Unit: Reps, Value: 30}, plank, KG, SetOut{},
+			"invalid_input: unit: Plank counts seconds, not reps Next: omit unit to use the movement's"},
+		{"seconds on a reps movement", SetIn{Unit: Seconds, Value: 30}, pullUp, KG, SetOut{},
+			"invalid_input: unit: Pull Up counts reps, not seconds Next: omit unit to use the movement's"},
+		{"an unknown unit", SetIn{Unit: "metres", Value: 30}, pullUp, KG, SetOut{}, `invalid_input: unit: "metres" is not reps or seconds`},
+		{"fractional reps", SetIn{Value: 7.5}, pullUp, KG, SetOut{}, "invalid_input: value: reps are whole numbers from 0 to 1000, not 7.5"},
+		{"negative reps", SetIn{Value: -1}, pullUp, KG, SetOut{}, "invalid_input: value: reps are whole numbers from 0 to 1000, not -1"},
+		{"1001 reps", SetIn{Value: 1001}, pullUp, KG, SetOut{}, "invalid_input: value: reps are whole numbers from 0 to 1000, not 1001"},
+		{"negative seconds", SetIn{Value: -5}, plank, KG, SetOut{}, "invalid_input: value: seconds run from 0 to 7200, not -5"},
+		{"7201 seconds", SetIn{Value: 7201}, plank, KG, SetOut{}, "invalid_input: value: seconds run from 0 to 7200, not 7201"},
+		{"unilateral without a side", SetIn{Value: 10}, splitSquat, KG, SetOut{},
+			"invalid_input: side: RFE DB Split Squat is unilateral: record left and right sets separately Next: give each set side: left or right"},
+		{"unilateral with side none", SetIn{Side: None, Value: 10}, splitSquat, KG, SetOut{},
+			"invalid_input: side: RFE DB Split Squat is unilateral: record left and right sets separately Next: give each set side: left or right"},
+		{"bilateral with a side", SetIn{Side: Left, Value: 10}, pullUp, KG, SetOut{},
+			"invalid_input: side: Pull Up is bilateral, so its sets have no side Next: omit side"},
+		{"alternating with a side", SetIn{Side: Right, Value: 10}, curlAlt, KG, SetOut{},
+			"invalid_input: side: Alternating Curl is alternating, so its sets have no side Next: omit side"},
+		{"an unknown side", SetIn{Side: "both", Value: 10}, pullUp, KG, SetOut{}, `invalid_input: side: "both" is not left, right or none`},
+		{"a load unit without a load", SetIn{Value: 10, LoadUnit: KG}, pullUp, KG, SetOut{},
+			"invalid_input: load_unit: a load_unit needs a load Next: omit load_unit when the load isn't known, or give the load"},
+		{"an unknown load unit", SetIn{Value: 10, Load: new(float64(5)), LoadUnit: "stone"}, pullUp, KG, SetOut{}, `invalid_input: load_unit: "stone" is not kg or lb`},
+		{"a note too long", SetIn{Value: 10, Notes: strings.Repeat("x", MaxNote+1)}, pullUp, KG, SetOut{},
+			"invalid_input: notes: the note is 2001 characters; the limit is 2000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := normaliseSet(tt.in, tt.m, tt.units)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Errorf("error\n got %v\nwant %s", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("normaliseSet = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("set (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Set errors carry the performance and set index.
+func TestPlanWorkoutSetErrorsCarryTheirPath(t *testing.T) {
+	t.Parallel()
+	in := day1()
+	in.Performances[1].Sets[1].Side = ""
+	if got, want := planWorkoutErr(t, recap(in)), "invalid_input: performances[1].sets[1].side: RFE DB Split Squat is unilateral"; !strings.HasPrefix(got, want) {
+		t.Errorf("error = %s, want prefix %s", got, want)
+	}
+	// A swapped-in movement's sets follow that movement, not the slot's.
+	swap := with(2, PerformanceIn{Slot: 3, Status: Swapped, Movement: &MovementRef{Name: "Plank"}, Reason: Pain, Sets: []SetIn{{Side: Left, Value: 30}}})
+	if got, want := planWorkoutErr(t, recap(swap)), "invalid_input: performances[2].sets[0].side: Plank is bilateral, so its sets have no side"; !strings.HasPrefix(got, want) {
+		t.Errorf("error = %s, want prefix %s", got, want)
+	}
+}
+
+// Design §5.5 steps 1–3, 6 and 7: the session, the date, the gym, the
+// bodyweight and the notes.
+func TestPlanWorkoutHeader(t *testing.T) {
+	t.Parallel()
+	change := func(f func(*WorkoutIn)) WorkoutIn {
+		in := day1()
+		f(&in)
+		return in
+	}
+	tests := []struct {
+		name    string
+		r       Recap
+		wantErr string
+	}{
+		{"no active program", Recap{In: day1(), Movements: recapMovements(), Profile: DefaultProfile("")},
+			"no_active_program: there is no active program to record a workout against Next: import a program first"},
+		{"no session", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{} })),
+			"invalid_input: session: give ordinal, or week and day"},
+		{"both session forms", recap(change(func(in *WorkoutIn) { in.Session.Ordinal = 1 })),
+			"invalid_input: session: give ordinal, or week and day, not both"},
+		{"a session the program lacks", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{Week: 4, Day: 1} })),
+			"not_found: session: there is no Week 4 Day 1 in this program Next: get_program lists the sessions"},
+		{"an ordinal the program lacks", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{Ordinal: 9} })),
+			"not_found: session: there is no session 9 in this program (it has 3) Next: get_program lists the sessions"},
+		{"a future date", recap(change(func(in *WorkoutIn) { in.PerformedOn = "2026-10-13" })),
+			"invalid_input: performed_on: 2026-10-13 is in the future: today is 2026-10-12 in UTC Next: use the date the workout was done, today or earlier"},
+		{"not a date", recap(change(func(in *WorkoutIn) { in.PerformedOn = "12/10/2026" })),
+			`invalid_input: performed_on: "12/10/2026" is not a date in the form YYYY-MM-DD`},
+		{"an impossible date", recap(change(func(in *WorkoutIn) { in.PerformedOn = "2026-02-30" })),
+			`invalid_input: performed_on: "2026-02-30" is not a date in the form YYYY-MM-DD`},
+		{"no gym", recap(change(func(in *WorkoutIn) { in.Gym = "  " })),
+			"invalid_input: gym: the gym is required Next: ask the user where they trained"},
+		{"a gym too long", recap(change(func(in *WorkoutIn) { in.Gym = strings.Repeat("g", MaxGym+1) })),
+			"invalid_input: gym: the gym is 201 characters; the limit is 200"},
+		{"a workout note too long", recap(change(func(in *WorkoutIn) { in.Notes = strings.Repeat("n", MaxNote+1) })),
+			"invalid_input: notes: the note is 2001 characters; the limit is 2000"},
+		{"a performance note too long", recap(change(func(in *WorkoutIn) { in.Performances[2].Notes = strings.Repeat("n", MaxNote+1) })),
+			"invalid_input: performances[2].notes: the note is 2001 characters; the limit is 2000"},
+		{"a zero bodyweight", recap(change(func(in *WorkoutIn) { in.Bodyweight = &BodyweightIn{Value: 0} })),
+			"invalid_input: bodyweight.value: must be more than 0, not 0"},
+		{"a negative bodyweight", recap(change(func(in *WorkoutIn) { in.Bodyweight = &BodyweightIn{Value: -80} })),
+			"invalid_input: bodyweight.value: must be more than 0, not -80"},
+		{"a bodyweight in stone", recap(change(func(in *WorkoutIn) { in.Bodyweight = &BodyweightIn{Value: 12, Unit: "stone"} })),
+			`invalid_input: bodyweight.unit: "stone" is not kg or lb`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planWorkoutErr(t, tt.r); got != tt.wantErr {
+				t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestPlanWorkoutDates(t *testing.T) {
+	t.Parallel()
+	auckland := recap(day1())
+	auckland.Profile.Timezone = "Pacific/Auckland"
+	backdated := recap(day1())
+	backdated.In.PerformedOn = "2026-09-30"
+	future := recap(day1())
+	future.In.PerformedOn = "2026-10-14"
+	future.Profile.Timezone = "Pacific/Auckland"
+	tests := []struct {
+		name string
+		r    Recap
+		want string
+	}{
+		{"today in UTC", recap(day1()), "2026-10-12"},
+		{"23:30 UTC is tomorrow in Auckland", auckland, "2026-10-13"},
+		{"backdated", backdated, "2026-09-30"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planWorkout(t, tt.r).Workout.PerformedOn; got != tt.want {
+				t.Errorf("performed_on = %s, want %s", got, tt.want)
+			}
+		})
+	}
+	if got := planWorkoutErr(t, future); !strings.Contains(got, "2026-10-14 is in the future: today is 2026-10-13 in Pacific/Auckland") {
+		t.Errorf("future in Auckland: %s", got)
+	}
+	if got := Today(recapTime, "Not/AZone"); got != "2026-10-12" {
+		t.Errorf("Today with an unknown zone = %s, want UTC's date", got)
+	}
+}
+
+func TestPlanWorkoutTrimsAndDefaults(t *testing.T) {
+	t.Parallel()
+	in := day1()
+	in.Gym = "  Home Gym "
+	in.Notes = "  felt strong  "
+	in.Performances[0].Notes = "   "
+	in.Bodyweight = &BodyweightIn{Value: 82.5}
+	lb := recap(in)
+	lb.Profile.Units = LB
+	p := planWorkout(t, lb)
+	lib, _ := LoadLibrary()
+	out := p.Workout.Out(lib)
+	if out.Gym != "Home Gym" || out.Notes == nil || *out.Notes != "felt strong" || out.Performances[0].Notes != nil {
+		t.Errorf("gym %q, notes %v, performance notes %v", out.Gym, out.Notes, out.Performances[0].Notes)
+	}
+	if diff := cmp.Diff(&Bodyweight{Value: 82.5, Unit: LB}, out.Bodyweight); diff != "" {
+		t.Errorf("bodyweight (-want +got):\n%s", diff)
+	}
+	if u := out.Performances[0].Sets[0].LoadUnit; u == nil || *u != LB {
+		t.Errorf("load unit = %v, want the profile's lb", u)
+	}
+	if got := p.Effects[len(p.Effects)-2]; got != "Records bodyweight 82.5 lb" {
+		t.Errorf("bodyweight effect = %q", got)
+	}
+}
+
+// Design §5.5 step 8: every warning.
+func TestPlanWorkoutWarnings(t *testing.T) {
+	t.Parallel()
+	repeat := recap(day1())
+	repeat.Program.Sessions[0].Workouts = 1
+	repeat.Program.Workouts = []WorkoutRef{{ID: "wo_earlier", Ordinal: 1, PerformedOn: "2026-10-01"}}
+
+	duplicate := recap(day1())
+	duplicate.Program.Sessions[0].Workouts = 1
+	duplicate.Program.Workouts = []WorkoutRef{{ID: "wo_same", Ordinal: 1, PerformedOn: recapToday}}
+
+	otherSession := recap(day1())
+	otherSession.Program.Sessions[1].Workouts = 1
+	otherSession.Program.Workouts = []WorkoutRef{{ID: "wo_day2", Ordinal: 2, PerformedOn: recapToday}}
+
+	skipped := recap(day1())
+	skipped.Program.Sessions[0].Skipped = true
+
+	beforeResume := recap(day1())
+	beforeResume.Program.ResumeOrdinal = 2
+
+	swapUnit := recap(with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Plank"}, Reason: EquipmentBusy, Sets: []SetIn{{Value: 60}}}))
+
+	lbLoads := recap(day1())
+	lbLoads.In.Performances[0].Sets[1].LoadUnit = LB
+	lbLoads.In.Performances[0].Sets[2].LoadUnit = LB
+
+	tests := []struct {
+		name string
+		r    Recap
+		want []string
+	}{
+		{"a first workout", recap(day1()), nil},
+		{"a repeat", repeat, []string{"Week 1 Day 1 already has a workout, so this one is a repeat"}},
+		{"a possible duplicate", duplicate, []string{
+			"Week 1 Day 1 already has a workout, so this one is a repeat",
+			"there is already a workout for Week 1 Day 1 on 2026-10-12 (wo_same); this may be a duplicate",
+		}},
+		{"a workout on the same date for another session", otherSession, nil},
+		{"a skipped session", skipped, []string{"Week 1 Day 1 is marked skipped; the workout is recorded against it all the same and the skip stays"}},
+		{"a session before the resume point", beforeResume, []string{"Week 1 Day 1 is before the resume point, so it already counted as complete; this workout is a repeat"}},
+		{"a swapped-in movement counting another unit", swapUnit, []string{"slot 1 Pull Up prescribes reps, but Plank counts seconds"}},
+		{"loads in another unit than the profile's", lbLoads, []string{"Pull Up has loads in lb, but the profile's units are kg"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, planWorkout(t, tt.r).Warnings); diff != "" {
+				t.Errorf("warnings (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Design §5.5 step 9: every effect string.
+func TestPlanWorkoutEffects(t *testing.T) {
+	t.Parallel()
+	deviations := day1()
+	deviations.Bodyweight = &BodyweightIn{Value: 82}
+	deviations.Performances[0] = PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Chin Up"}, Reason: EquipmentBusy, Sets: tenReps}
+	deviations.Performances[3] = PerformanceIn{Slot: 4, Status: Dropped, Reason: Time}
+	deviations.Performances = append(deviations.Performances,
+		PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{LibraryID: "band-assisted-dips"}}, Reason: Preference, Sets: tenReps})
+
+	repeat := recap(day1())
+	repeat.Program.Sessions[0].Workouts = 1
+	repeat.Program.Workouts = []WorkoutRef{{ID: "wo_earlier", Ordinal: 1, PerformedOn: "2026-10-01"}}
+
+	outOfOrder := recap(day1())
+	outOfOrder.In.Session = SessionRef{Ordinal: 3}
+	outOfOrder.In.Performances = []PerformanceIn{{Slot: 1, Status: Done, Sets: []SetIn{{Value: 60}}}}
+
+	last := recap(day1())
+	last.Program.Sessions[1].Skipped = true
+	last.Program.Sessions[2].Workouts = 1
+	last.Program.Workouts = []WorkoutRef{{ID: "wo_day3", Ordinal: 3, PerformedOn: "2026-10-01"}}
+
+	inactive := recap(day1())
+	inactive.Program.Active = false
+
+	tests := []struct {
+		name string
+		r    Recap
+		want []string
+	}{
+		{"swapped, dropped, added, created, bodyweight", recap(deviations), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home",
+			"Completes Week 1 Day 1",
+			"Swaps slot 1 Pull Up for Chin Up (equipment_busy)",
+			"Drops slot 4 Hip Adduction Machine (time)",
+			"Adds Band Assisted Dips (preference)",
+			"Creates movement Band Assisted Dips (linked to library band-assisted-dips)",
+			"Records bodyweight 82 kg",
+			"Next session becomes Week 1 Day 2",
+		}},
+		{"a repeat leaves next alone", repeat, []string{"Records Week 1 Day 1 on 2026-10-12 at Home", "Repeats Week 1 Day 1"}},
+		{"out of order leaves next alone", outOfOrder, []string{"Records Week 1 Day 3 on 2026-10-12 at Home", "Completes Week 1 Day 3"}},
+		{"the last session completes the program", last, []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "The program becomes complete",
+		}},
+		{"an inactive program has no next", inactive, []string{"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, planWorkout(t, tt.r).Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A dropped slot still completes the session (UX §7, partial session).
+func TestPlanWorkoutDropsStillComplete(t *testing.T) {
+	t.Parallel()
+	in := day1()
+	for i := range in.Performances {
+		in.Performances[i] = PerformanceIn{Slot: i + 1, Status: Dropped, Reason: Fatigue}
+	}
+	p := planWorkout(t, recap(in))
+	if p.Position.CompletedSessions != 1 || p.Position.Next.Ordinal != 2 {
+		t.Errorf("position = %+v", p.Position)
+	}
+	lib, _ := LoadLibrary()
+	out := p.Workout.Out(lib).Performances[0]
+	if out.Movement != nil || out.Prescribed == nil || out.Prescribed.ID != pullUp.ID || out.Reason == nil || *out.Reason != Fatigue || len(out.Sets) != 0 || out.Sets == nil {
+		t.Errorf("dropped performance = %+v", out)
+	}
+	if p.Targets[0] != (MovementTarget{New: -1}) {
+		t.Errorf("dropped target = %+v", p.Targets[0])
+	}
+}
+
+// update_workout replaces a stored workout: the effects say so, the
+// workout's own record is not a repeat of itself, and moving it to another
+// session can leave the old one incomplete.
+func TestPlanWorkoutReplacing(t *testing.T) {
+	t.Parallel()
+	stored := WorkoutRef{ID: "wo_stored", Ordinal: 1, PerformedOn: recapToday}
+	same := recap(day1())
+	same.Program.Sessions[0].Workouts = 1
+	same.Program.Workouts = []WorkoutRef{stored}
+	same.Replacing = &stored
+
+	moved := recap(WorkoutIn{Session: SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}})
+	moved.Program.Sessions[0].Workouts = 1
+	moved.Program.Workouts = []WorkoutRef{stored}
+	moved.Replacing = &stored
+
+	tests := []struct {
+		name         string
+		r            Recap
+		wantEffects  []string
+		wantWarnings []string
+		wantNext     int
+	}{
+		{"the same session", same, []string{"Updates workout wo_stored: Week 1 Day 1 on 2026-10-12 at Home"}, nil, 2},
+		{"moved to another session", moved, []string{
+			"Updates workout wo_stored: Week 1 Day 2 on 2026-10-12 at Home",
+			"Moves it from Week 1 Day 1 to Week 1 Day 2",
+			"Week 1 Day 1 becomes incomplete again",
+			"Completes Week 1 Day 2",
+			"Next session becomes Week 1 Day 1",
+		}, nil, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := planWorkout(t, tt.r)
+			if diff := cmp.Diff(tt.wantEffects, p.Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantWarnings, p.Warnings); diff != "" {
+				t.Errorf("warnings (-want +got):\n%s", diff)
+			}
+			if p.Position.Next == nil || p.Position.Next.Ordinal != tt.wantNext {
+				t.Errorf("position = %+v", p.Position)
+			}
+		})
+	}
+}
+
+// FuzzNormaliseSet: any set either normalises within the bounds or is an
+// invalid_input about one of its own fields, and never panics.
+func FuzzNormaliseSet(f *testing.F) {
+	f.Add(8.0, "", "", true, 80.0, "", 0)
+	f.Add(7.5, "reps", "left", false, 0.0, "kg", 1)
+	f.Add(45.0, "seconds", "right", true, -20.0, "lb", 2)
+	f.Add(-1.0, "metres", "both", false, 0.0, "stone", 3)
+	f.Add(math.MaxFloat64, "", "none", true, math.Inf(1), "", 2)
+	movements := []Movement{pullUp, splitSquat, sidePlank, curlAlt}
+	f.Fuzz(func(t *testing.T, value float64, unit, side string, hasLoad bool, l float64, loadUnit string, mi int) {
+		m := movements[(mi%len(movements)+len(movements))%len(movements)]
+		in := SetIn{Value: value, Unit: MeasureUnit(unit), Side: Side(side), LoadUnit: LoadUnit(loadUnit)}
+		if hasLoad {
+			in.Load = &l
+		}
+		out, err := normaliseSet(in, m, KG)
+		if err != nil {
+			if err.Code != CodeInvalidInput || !strings.Contains("unit value side load_unit notes", err.Field) || err.Field == "" {
+				t.Fatalf("error %v has an unexpected code or field", err)
+			}
+			return
+		}
+		if out.Unit != m.RepUnit || out.Value < 0 || (out.Unit == Reps && (out.Value > MaxReps || out.Value != math.Trunc(out.Value))) ||
+			(out.Unit == Seconds && out.Value > MaxSeconds) {
+			t.Fatalf("accepted %+v for %s", out, m.Name)
+		}
+		if (m.Laterality == Unilateral) != (out.Side == Left || out.Side == Right) || (out.Side != Left && out.Side != Right && out.Side != None) {
+			t.Fatalf("side %q for %s", out.Side, m.Laterality)
+		}
+		if (out.Load == nil) != (out.LoadUnit == nil) || (out.LoadUnit != nil && *out.LoadUnit != KG && *out.LoadUnit != LB) {
+			t.Fatalf("load %v with unit %v", out.Load, out.LoadUnit)
+		}
+	})
+}

@@ -117,3 +117,130 @@ type Committed[T any] struct {
 func Commit[T any](record T, effects, warnings []string) Committed[T] {
 	return Committed[T]{Mode: "committed", Record: record, Effects: nonNil(effects), Warnings: nonNil(warnings)}
 }
+
+// PerformanceStatus says how a performance relates to its slot (UX §3,
+// deviations): done as prescribed, swapped for another movement, dropped, or
+// added with no slot.
+type PerformanceStatus string
+
+// The performance statuses.
+const (
+	Done    PerformanceStatus = "done"
+	Swapped PerformanceStatus = "swapped"
+	Dropped PerformanceStatus = "dropped"
+	Added   PerformanceStatus = "added"
+)
+
+// PerformanceStatuses lists every PerformanceStatus, in the order schemas show them.
+var PerformanceStatuses = []PerformanceStatus{Done, Swapped, Dropped, Added}
+
+// Reason says why a performance deviates from its slot. Extensible (UX §9).
+type Reason string
+
+// The deviation reasons.
+const (
+	EquipmentBusy        Reason = "equipment_busy"
+	EquipmentUnavailable Reason = "equipment_unavailable"
+	Time                 Reason = "time"
+	Pain                 Reason = "pain"
+	Preference           Reason = "preference"
+	Fatigue              Reason = "fatigue"
+	Other                Reason = "other"
+)
+
+// Reasons lists every Reason, in the order schemas show them.
+var Reasons = []Reason{EquipmentBusy, EquipmentUnavailable, Time, Pain, Preference, Fatigue, Other}
+
+// Side is the side a set was done on: left or right for a unilateral
+// movement, none otherwise.
+type Side string
+
+// The sides.
+const (
+	Left  Side = "left"
+	Right Side = "right"
+	None  Side = "none"
+)
+
+// Sides lists every Side, in the order schemas show them.
+var Sides = []Side{Left, Right, None}
+
+// SetIn is one set as a recap gives it.
+type SetIn struct {
+	Side     Side        `json:"side,omitzero" jsonschema:"left or right for a unilateral movement (required there); none or omitted otherwise"`
+	Value    float64     `json:"value" jsonschema:"reps or seconds actually done: whole reps 0–1000, or seconds 0–7200"`
+	Unit     MeasureUnit `json:"unit,omitzero" jsonschema:"what value counts; defaults to the movement's rep_unit and must equal it"`
+	Load     *float64    `json:"load,omitzero" jsonschema:"external load: omitted or null when not recorded, 0 unloaded, negative assisted"`
+	LoadUnit LoadUnit    `json:"load_unit,omitzero" jsonschema:"the load's unit; defaults to the profile's units; only with a load"`
+	Notes    string      `json:"notes,omitzero" jsonschema:"anything about this set, such as why its load is unknown"`
+}
+
+// SetOut is one set as stored and echoed.
+type SetOut struct {
+	Position int         `json:"position" jsonschema:"the set's place in the performance, from 1"`
+	Side     Side        `json:"side" jsonschema:"left or right for a unilateral movement, none otherwise"`
+	Value    float64     `json:"value" jsonschema:"reps or seconds actually done"`
+	Unit     MeasureUnit `json:"unit" jsonschema:"what value counts"`
+	Load     *float64    `json:"load" jsonschema:"external load; null when not recorded, 0 unloaded, negative assisted"`
+	LoadUnit *LoadUnit   `json:"load_unit" jsonschema:"the load's unit; null when there is no load"`
+	Notes    *string     `json:"notes" jsonschema:"the set's note; null when none"`
+}
+
+// PerformanceIn is one movement done, swapped, dropped or added in a recap.
+type PerformanceIn struct {
+	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session; required unless added, absent when added"`
+	Status   PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped for another movement, dropped, or added with no slot"`
+	Movement *MovementRef      `json:"movement,omitzero" jsonschema:"the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped"`
+	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped, dropped or added; absent when done"`
+	Notes    string            `json:"notes,omitzero" jsonschema:"anything about this performance"`
+	Sets     []SetIn           `json:"sets,omitzero" jsonschema:"the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped"`
+}
+
+// PerformanceOut is one performance as stored and echoed.
+type PerformanceOut struct {
+	ID         string            `json:"id,omitzero" jsonschema:"the performance's id; absent in a preview"`
+	Position   int               `json:"position" jsonschema:"the performance's place in the workout, from 1"`
+	Slot       *int              `json:"slot" jsonschema:"the slot's position in the session; null when added"`
+	Status     PerformanceStatus `json:"status" jsonschema:"done, swapped, dropped or added"`
+	Movement   *MovementBrief    `json:"movement" jsonschema:"the movement performed; null when dropped"`
+	Prescribed *MovementBrief    `json:"prescribed" jsonschema:"the slot's movement when this was recorded; null when added"`
+	Reason     *Reason           `json:"reason" jsonschema:"why it deviates; null when done"`
+	Notes      *string           `json:"notes" jsonschema:"the performance's note; null when none"`
+	Sets       []SetOut          `json:"sets" jsonschema:"the sets in order; empty when dropped"`
+}
+
+// BodyweightIn is a bodyweight reading given with a recap.
+type BodyweightIn struct {
+	Value float64  `json:"value" jsonschema:"the user's bodyweight, more than 0"`
+	Unit  LoadUnit `json:"unit,omitzero" jsonschema:"defaults to the profile's units"`
+}
+
+// Bodyweight is a stored bodyweight reading.
+type Bodyweight struct {
+	Value float64  `json:"value" jsonschema:"the user's bodyweight"`
+	Unit  LoadUnit `json:"unit" jsonschema:"its unit"`
+}
+
+// WorkoutIn is a recap: what the user did against one session (design §7.3).
+type WorkoutIn struct {
+	Session      SessionRef      `json:"session" jsonschema:"the session of the active program this workout answers, by ordinal or by week and day"`
+	PerformedOn  string          `json:"performed_on,omitzero" jsonschema:"the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone; never in the future"`
+	Gym          string          `json:"gym" jsonschema:"where it was done, as the user names the gym"`
+	Notes        string          `json:"notes,omitzero" jsonschema:"anything about the workout as a whole"`
+	Bodyweight   *BodyweightIn   `json:"bodyweight,omitzero" jsonschema:"the user's bodyweight, if they mentioned it"`
+	Performances []PerformanceIn `json:"performances" jsonschema:"one per slot of the session, in any order, plus any added work"`
+}
+
+// WorkoutOut is a workout as stored and echoed (design §7.3).
+type WorkoutOut struct {
+	ID           string           `json:"id,omitzero" jsonschema:"the workout's id; absent in a preview"`
+	ProgramID    *string          `json:"program_id" jsonschema:"the program the session belongs to"`
+	Session      *SessionOut      `json:"session" jsonschema:"the session this workout answers"`
+	PerformedOn  string           `json:"performed_on" jsonschema:"the local date it was done"`
+	Gym          string           `json:"gym" jsonschema:"where it was done"`
+	Notes        *string          `json:"notes" jsonschema:"the workout's note; null when none"`
+	Bodyweight   *Bodyweight      `json:"bodyweight" jsonschema:"the bodyweight recorded with it; null when none"`
+	Performances []PerformanceOut `json:"performances" jsonschema:"what was done, in the order given"`
+	CreatedAt    string           `json:"created_at,omitzero" jsonschema:"when it was first recorded, UTC RFC 3339; absent in a preview"`
+	UpdatedAt    string           `json:"updated_at,omitzero" jsonschema:"when it last changed, UTC RFC 3339; absent in a preview"`
+}
