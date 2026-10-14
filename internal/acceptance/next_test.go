@@ -23,8 +23,13 @@ type pastPerformance struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"movement"`
-	Sets  []setOut `json:"sets"`
-	Notes *string  `json:"notes"`
+	Prescribed *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"prescribed"`
+	Reason *string  `json:"reason"`
+	Sets   []setOut `json:"sets"`
+	Notes  *string  `json:"notes"`
 }
 
 type sessionRead struct {
@@ -208,6 +213,65 @@ func TestA11_LastPerformancesAreNewestFirstPerSideWithTheirGym(t *testing.T) {
 		if r := aaron.Call(t, "get_next_session", map[string]any{"history": h}); !r.IsError || !strings.HasPrefix(r.Text, "invalid_input: history:") {
 			t.Errorf("history %d = %+v", h, r)
 		}
+	}
+}
+
+func TestA45_HistorySaysWhatASwapReplacedAndWhy(t *testing.T) {
+	t.Parallel()
+	// Given a user who swapped the pull-up for chin-ups (bar busy) and added planks in Week 1 Day 1,
+	// then did Week 1 Day 1 again as written
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	swapped := aaron.RecordWorkout(t, hewntest.Week1Day1().
+		Swapped(1, hewntest.Movement().Name("Chin Up"), "equipment_busy", hewntest.Sets(3, 8, 0)).
+		Added(hewntest.Movement().Name("Plank"), "preference", hewntest.Holds(2, 60)).
+		On("2026-10-01").Build())
+	aaron.RecordWorkout(t, hewntest.Week1Day1().On("2026-10-03").Build())
+	pullUp, chinUp := movementNamed(t, aaron, "Pull Up"), movementNamed(t, aaron, "Chin Up")
+
+	// When they read Week 22 Day 1, whose first slot is the chin-up
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"week": 22, "day": 1}}, &read)
+
+	// Then its last performance says it was done in place of the pull-up, and why
+	chins := read.Session.Slots[0]
+	if chins.Movement.ID != chinUp.ID || len(chins.LastPerformances) != 1 {
+		t.Fatalf("Week 22 Day 1 slot 1 = %+v", chins)
+	}
+	got := chins.LastPerformances[0]
+	if got.WorkoutID != swapped.ID || got.Status != "swapped" || got.Prescribed == nil || got.Prescribed.ID != pullUp.ID ||
+		got.Prescribed.Name != "Pull Up" || deref(got.Reason) != "equipment_busy" {
+		t.Errorf("chin-up history = %+v (prescribed %+v, reason %s)", got, got.Prescribed, deref(got.Reason))
+	}
+
+	// When they read Week 1 Day 1
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"week": 1, "day": 1}}, &read)
+	// Then the pull-up's history is the time it was done as written: nothing replaced, no reason
+	if p := read.Session.Slots[0].LastPerformances; len(p) != 1 || p[0].Status != "done" || p[0].Prescribed != nil || p[0].Reason != nil {
+		t.Errorf("pull-up history = %+v", p)
+	}
+
+	// When they ask for the chin-up's and the plank's progressions
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"movement_id": chinUp.ID}, &prog)
+	// Then the swap says the same there
+	if p := prog.Performances; len(p) != 1 || p[0].Prescribed == nil || p[0].Prescribed.ID != pullUp.ID || deref(p[0].Reason) != "equipment_busy" {
+		t.Errorf("chin-up progression = %+v", p)
+	}
+	// And the added plank says why it was added, and replaced nothing
+	r := aaron.Decode(t, "get_progression", map[string]any{"name": "plank"}, &prog)
+	if p := prog.Performances; len(p) != 1 || p[0].Status != "added" || p[0].Prescribed != nil || deref(p[0].Reason) != "preference" {
+		t.Errorf("plank progression = %+v", p)
+	}
+	// And both fields are always there, null when they say nothing
+	var raw struct {
+		Performances []map[string]json.RawMessage `json:"performances"`
+	}
+	if err := json.Unmarshal(r.Structured, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if p := raw.Performances[0]; string(p["prescribed"]) != "null" || string(p["reason"]) != `"preference"` {
+		t.Errorf("plank performance = %s", r.Structured)
 	}
 }
 

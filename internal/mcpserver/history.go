@@ -13,7 +13,8 @@ func (s *server) addHistoryTools() {
 		title: "Get a progression",
 		description: "Progression history: one movement's performances (by movement id, or by any of its names), or every performance " +
 			"of the user's movements linked to one library family, newest first, across programs and gyms. Each performance has its " +
-			"date, gym and sets per side; dropped slots are left out. Raw facts only: nothing is precomputed. Not for the next session.",
+			"date, gym and sets per side, and a swap names the movement it replaced and why; dropped slots are left out. " +
+			"Raw facts only: nothing is precomputed. Not for the next session.",
 		kind: kindRead,
 	}, s.getProgression)
 }

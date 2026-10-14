@@ -288,8 +288,47 @@
                         "description": "the local date it was done",
                         "type": "string"
                       },
+                      "prescribed": {
+                        "additionalProperties": false,
+                        "description": "the slot's movement it was done in place of, when swapped; null otherwise",
+                        "properties": {
+                          "id": {
+                            "description": "the movement's id",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "the movement's name",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
                       "program_id": {
                         "description": "the program of the session the workout answered",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "description": "why it was swapped or added; null when done as prescribed",
+                        "enum": [
+                          "equipment_busy",
+                          "equipment_unavailable",
+                          "time",
+                          "pain",
+                          "preference",
+                          "fatigue",
+                          "other",
+                          null
+                        ],
                         "type": [
                           "null",
                           "string"
@@ -432,6 +471,8 @@
                       "session",
                       "status",
                       "movement",
+                      "prescribed",
+                      "reason",
                       "sets",
                       "notes"
                     ],

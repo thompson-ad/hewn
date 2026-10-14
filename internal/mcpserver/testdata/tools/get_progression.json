@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Progression history: one movement's performances (by movement id, or by any of its names), or every performance of the user's movements linked to one library family, newest first, across programs and gyms. Each performance has its date, gym and sets per side; dropped slots are left out. Raw facts only: nothing is precomputed. Not for the next session.",
+  "description": "Progression history: one movement's performances (by movement id, or by any of its names), or every performance of the user's movements linked to one library family, newest first, across programs and gyms. Each performance has its date, gym and sets per side, and a swap names the movement it replaced and why; dropped slots are left out. Raw facts only: nothing is precomputed. Not for the next session.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -205,8 +205,47 @@
               "description": "the local date it was done",
               "type": "string"
             },
+            "prescribed": {
+              "additionalProperties": false,
+              "description": "the slot's movement it was done in place of, when swapped; null otherwise",
+              "properties": {
+                "id": {
+                  "description": "the movement's id",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "the movement's name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
             "program_id": {
               "description": "the program of the session the workout answered",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "reason": {
+              "description": "why it was swapped or added; null when done as prescribed",
+              "enum": [
+                "equipment_busy",
+                "equipment_unavailable",
+                "time",
+                "pain",
+                "preference",
+                "fatigue",
+                "other",
+                null
+              ],
               "type": [
                 "null",
                 "string"
@@ -349,6 +388,8 @@
             "session",
             "status",
             "movement",
+            "prescribed",
+            "reason",
             "sets",
             "notes"
           ],

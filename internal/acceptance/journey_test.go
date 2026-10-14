@@ -83,11 +83,14 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 		t.Errorf("corrected bench (-want +got):\n%s created %s → %s", diff, stored.CreatedAt, corrected.Record.CreatedAt)
 	}
 
-	// Desk time: the swapped-in movement's progression, by name.
+	// Desk time: the swapped-in movement's progression, by name. It says what it replaced, and why.
 	var prog progression
 	aaron.Decode(t, "get_progression", map[string]any{"name": "seated d-handle cable row"}, &prog)
 	if prog.Total != 1 || prog.Performances[0].Gym != "City Gym" || prog.Performances[0].Status != "swapped" {
 		t.Errorf("cable row progression = %+v", prog)
+	}
+	if p := prog.Performances[0]; p.Prescribed == nil || p.Prescribed.Name != "BB Bent Over Row" || deref(p.Reason) != "equipment_busy" {
+		t.Errorf("cable row replaced %+v because %s", p.Prescribed, deref(p.Reason))
 	}
 
 	// Day 2 won't happen this week. The agent asks; the user says skip it.

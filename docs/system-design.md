@@ -636,7 +636,10 @@ type WorkoutIn  = { session: SessionRef, performed_on?: LocalDate, gym: string, 
 type WorkoutOut = { id?: ID, program_id: ID | null, session: SessionOut | null, performed_on: LocalDate,   // null only for session-less workouts (roadmap step 3); never null in step 1
                     gym, notes: string | null, bodyweight: { value, unit: LoadUnit } | null, performances: PerformanceOut[] }
 type PastPerformance = { workout_id: ID, performed_on: LocalDate, gym, program_id: ID | null, session: SessionOut | null,
-                         status: Status, movement: { id: ID, name }, sets: SetOut[], notes: string | null }
+                         status: Status, movement: { id: ID, name },
+                         prescribed: { id: ID, name } | null,   // the slot's movement, only when swapped (decision 0031)
+                         reason: Reason | null,                  // why it was swapped or added; null when done
+                         sets: SetOut[], notes: string | null }
 type Position  = { next: SessionOut | null, completed_sessions, total_sessions, program_complete: boolean }
 type Profile   = { units: LoadUnit, timezone, body, updated_at }
 type ImportPlan = { title, weeks, sessions, slots, unique_names,
@@ -702,7 +705,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
                          last_performances: PastPerformance[]}]} | null,
       bodyweight: {value, unit, measured_on} | null, profile: Profile, manual: {version, text} }
     ```
-  - `last_performances` holds the slot movement's history across any program, newest first, at most `history` entries. No target or suggestion fields anywhere.
+  - `last_performances` holds the slot movement's history across any program, newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
 - **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (default 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
 
 **Movements and library (T2)**
@@ -1064,6 +1067,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A42 | — | A handler panic gives an `internal` tool error with a request id, and the server keeps serving. |
 | A43 | — | Outputs whose enum fields are null (a set with no load, a performance with no reason) pass the SDK's output-schema validation. |
 | A44 | §6, §9 | `SessionRef` accepts `{ordinal}` and `{week, day}` for the same session; outputs always carry ordinal, week and day; giving both forms, or neither, is `invalid_input`. |
+| A45 | §5.5, §7 | History (`last_performances`, `get_progression`) says what a swap replaced (`prescribed`) and why (`reason`); a performance done as prescribed has both null, an added one only a reason. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

@@ -77,7 +77,8 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 		}
 		first := past[0]
 		if first.Status != training.Done || first.Movement != (training.MovementName{ID: saved.Created[0], Name: "Pull Up"}) ||
-			first.ProgramID == nil || *first.ProgramID != saved.ProgramID || first.Session == nil || *first.Session.Week != 1 || first.Notes != nil {
+			first.ProgramID == nil || *first.ProgramID != saved.ProgramID || first.Session == nil || *first.Session.Week != 1 || first.Notes != nil ||
+			first.Prescribed != nil || first.Reason != nil {
 			t.Errorf("first = %+v", first)
 		}
 		wantSets := []training.SetOut{{Position: 1, Side: training.Left, Value: 8, Unit: training.Reps}, {Position: 2, Side: training.Right, Value: 7, Unit: training.Reps}}

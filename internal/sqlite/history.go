@@ -12,8 +12,9 @@ import (
 // PastPerformances loads the user's performances of the given movements
 // done on or after since ("" for all), newest first: by the workout's date,
 // then by when it was recorded, then later in the workout first. A dropped
-// performance has no movement, so it never appears. It returns at most limit,
-// and how many there are in all.
+// performance has no movement, so it never appears. A swapped one names the
+// slot's movement it replaced; any other has no prescribed movement (decision
+// 0031). It returns at most limit, and how many there are in all.
 func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string, limit int) ([]training.PastPerformance, int, error) {
 	ids, err := json.Marshal(append([]string{}, movementIDs...))
 	if err != nil {
@@ -27,10 +28,11 @@ func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string
 		return nil, 0, fmt.Errorf("count past performances: %w", err)
 	}
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
-			p.status, m.id, m.name, p.notes
+			p.status, m.id, m.name, pm.id, pm.name, p.reason, p.notes
 		FROM performances p
 		JOIN workouts w ON w.id = p.workout_id
 		JOIN movements m ON m.id = p.movement_id AND m.user_id = w.user_id
+		LEFT JOIN movements pm ON pm.id = p.prescribed_movement_id AND pm.user_id = w.user_id AND p.status = 'swapped'
 		LEFT JOIN sessions s ON s.program_id = w.program_id AND s.ordinal = w.ordinal
 		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?
 		ORDER BY w.performed_on DESC, w.created_at DESC, w.id DESC, p.position DESC
@@ -43,17 +45,24 @@ func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string
 	var performanceIDs []string
 	for rows.Next() {
 		var (
-			pid                     string
-			p                       training.PastPerformance
-			programID, title, notes sql.NullString
-			ordinal, week, day      sql.NullInt64
-			status                  string
+			pid                                            string
+			p                                              training.PastPerformance
+			programID, title, prescribedID, prescribedName sql.NullString
+			reason, notes                                  sql.NullString
+			ordinal, week, day                             sql.NullInt64
+			status                                         string
 		)
 		if err := rows.Scan(&pid, &p.WorkoutID, &p.PerformedOn, &p.Gym, &programID, &ordinal, &week, &day, &title,
-			&status, &p.Movement.ID, &p.Movement.Name, &notes); err != nil {
+			&status, &p.Movement.ID, &p.Movement.Name, &prescribedID, &prescribedName, &reason, &notes); err != nil {
 			return nil, 0, err
 		}
 		p.ProgramID, p.Status, p.Notes = nullString(programID), training.PerformanceStatus(status), nullString(notes)
+		if prescribedID.Valid {
+			p.Prescribed = &training.MovementName{ID: prescribedID.String, Name: prescribedName.String}
+		}
+		if reason.Valid {
+			p.Reason = new(training.Reason(reason.String))
+		}
 		if ordinal.Valid {
 			p.Session = &training.SessionOut{Ordinal: int(ordinal.Int64), Week: nullInt(week), Day: nullInt(day), Title: nullString(title)}
 		}

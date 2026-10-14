@@ -253,7 +253,8 @@ type MovementName struct {
 
 // PastPerformance is one earlier performance of a movement, as the session
 // read and progression return it (design §7.3): its sets per side, the
-// date and gym it was done at, and the session it answered.
+// date and gym it was done at, the session it answered and, for a swap,
+// what it replaced and why (decision 0031).
 type PastPerformance struct {
 	WorkoutID   string            `json:"workout_id" jsonschema:"the workout it belongs to"`
 	PerformedOn string            `json:"performed_on" jsonschema:"the local date it was done"`
@@ -262,6 +263,8 @@ type PastPerformance struct {
 	Session     *SessionOut       `json:"session" jsonschema:"the session the workout answered"`
 	Status      PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped in for another slot's movement, or added"`
 	Movement    MovementName      `json:"movement" jsonschema:"the movement performed"`
+	Prescribed  *MovementName     `json:"prescribed" jsonschema:"the slot's movement it was done in place of, when swapped; null otherwise"`
+	Reason      *Reason           `json:"reason" jsonschema:"why it was swapped or added; null when done as prescribed"`
 	Sets        []SetOut          `json:"sets" jsonschema:"the sets in order, each with its side"`
 	Notes       *string           `json:"notes" jsonschema:"the performance's note; null when none"`
 }
