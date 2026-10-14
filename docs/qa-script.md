@@ -129,4 +129,5 @@ Every write above was real. To leave the account as the owner wants it:
 
 | Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | | |
+| 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | orchestrator, standing in for the owner | pass | pass | pass | partial | fail | pass | fail | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
+| 2026-10-14 | 2e99e58 | same harness, a fresh agent | orchestrator | | | | pass | pass | | pass | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |
