@@ -298,6 +298,8 @@ func TestPlanImportErrors(t *testing.T) {
 	otherID := NewID(KindMovement)
 	ms.List = append(ms.List, Movement{ID: otherID, Name: "Other", RepUnit: Reps, Laterality: Bilateral})
 	ms.Aliases["other"] = otherID
+	longTitle := draft([]DraftSlot{reps("Row", 3, 5, 8)})
+	longTitle.Title = strings.Repeat("x", 201)
 
 	tests := []struct {
 		name string
@@ -329,6 +331,8 @@ func TestPlanImportErrors(t *testing.T) {
 			`invalid_input: resume_at: give ordinal, or week and day`},
 		{"title too long", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Title: strings.Repeat("x", 201)},
 			`invalid_input: title: the title is 201 characters; the limit is 200`},
+		{"document title too long", ImportRequest{Draft: longTitle},
+			`invalid_input: markdown: the document's title is 201 characters; the limit is 200 Next: shorten it, or pass title`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

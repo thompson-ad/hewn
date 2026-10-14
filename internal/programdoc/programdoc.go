@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxBytes is the largest document Parse accepts.
@@ -35,6 +36,10 @@ const (
 	MaxSeconds = 3600
 	maxNumber  = 1000 // week and day numbers
 )
+
+// MaxText is the longest exercise name, week title or day title, in
+// characters: the limit a program title has.
+const MaxText = 200
 
 // Unit is what a prescription counts: reps or seconds.
 type Unit string
@@ -275,6 +280,9 @@ func (p *parser) startWeek(number, rest string, line int) {
 	if title == "" {
 		title = fmt.Sprintf("Week %d", n)
 	}
+	if c := utf8.RuneCountInString(title); c > MaxText {
+		p.errorf(line, "the Week %d title is %d characters; the limit is %d", n, c, MaxText)
+	}
 	p.week = &week{Number: n, Title: title, Line: line, days: map[int]*day{}}
 	p.weeks[n] = p.week
 }
@@ -298,6 +306,9 @@ func (p *parser) startDay(number, rest string, line int) {
 		return
 	}
 	p.day = &day{Week: p.week.Number, Day: n, Title: strings.TrimSpace(rest), Line: line}
+	if c := utf8.RuneCountInString(p.day.Title); c > MaxText {
+		p.errorf(line, "the Week %d Day %d title is %d characters; the limit is %d", p.week.Number, n, c, MaxText)
+	}
 	p.week.days[n] = p.day
 }
 
@@ -334,6 +345,10 @@ func (p *parser) table(rows []string, first int) {
 		name := cleanName(cell(c, nameCol))
 		if name == "" {
 			p.errorf(line, "empty exercise name")
+			continue
+		}
+		if c := utf8.RuneCountInString(name); c > MaxText {
+			p.errorf(line, "the exercise name is %d characters; the limit is %d", c, MaxText)
 			continue
 		}
 		pr, err := ParsePrescription(cell(c, doseCol))

@@ -29,10 +29,53 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 		t.Fatalf("profile = %+v", p.Record)
 	}
 
-	// Program upload: preview the summary, confirm, commit. Every name is in the library, so nothing is asked.
+	// An import with names not in the library. The preview is a summary: Pull Up resolves to the library,
+	// and the four other names would become unlinked movements, with a warning.
+	accessory := "# Accessory block\n\n# Week 1\n## Day 1 — Lower\n| Exercise | Sets × Reps |\n|---|---|\n" +
+		"| Belt Squat | 3 × 8–10 |\n| Meadows Row | 3 × 10–12 each side |\n| Pallof Press | 2 × 10 each side |\n" +
+		"| Plank (weighted) | 2 × 30–45 s |\n| Pull Up | 3 × 5–8 |\n"
 	var plan importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": accessory}), &plan)
+	if r := plan.Record; r.Weeks != 1 || r.Sessions != 1 || r.Slots != 5 || r.Resolved.LibraryNew != 1 || len(plan.Warnings) != 1 ||
+		!slices.Equal(r.Unlinked, []string{"Belt Squat", "Meadows Row", "Pallof Press", "Plank (weighted)"}) {
+		t.Fatalf("accessory plan = %+v, warnings %q", r, plan.Warnings)
+	}
+
+	// The agent searches the library for them and asks only about real choices. "Link the plank to the library
+	// Plank; Meadows Row is one arm at a time; leave the rest unlinked." The second preview names those choices.
+	var planks librarySearch
+	aaron.Decode(t, "search_library", map[string]any{"query": "plank"}, &planks)
+	if !slices.ContainsFunc(planks.Results, func(r libraryResult) bool { return r.ID == "plank" }) {
+		t.Fatalf("no plank among %d results", planks.Total)
+	}
+	resolved := map[string]any{"markdown": accessory, "resolutions": []any{
+		map[string]any{"name": "Plank (weighted)", "movement": hewntest.Movement().Library("plank").Ref()},
+		map[string]any{"name": "Meadows Row", "movement": hewntest.Movement().Laterality("unilateral").Ref()},
+	}}
+	decode(t, aaron.Preview(t, "import_program", resolved), &plan)
+	if !containsAll(strings.Join(plan.Effects, "\n"), "Plank → library plank", "Meadows Row (unilateral)") {
+		t.Errorf("accessory effects = %q", plan.Effects)
+	}
+	var accessoryImport importCommitted
+	if err := json.Unmarshal(aaron.ImportProgram(t, resolved).Output, &accessoryImport); err != nil {
+		t.Fatal(err)
+	}
+	if m, next := accessoryImport.Record.MovementsCreated, accessoryImport.Position.Next; m.Linked != 2 || m.Unlinked != 3 || next == nil || next.Ordinal != 1 {
+		t.Fatalf("accessory import created %+v, next %+v", m, next)
+	}
+
+	// "Belt Squat is basically a hack squat machine": linked to the closest entry, which it has no history to keep from.
+	var belt linkCommitted
+	decode(t, aaron.LinkMovement(t, movementNamed(t, aaron, "Belt Squat").ID, new("hack-squat")), &belt)
+	if r := belt.Record; r.Library == nil || r.Library.ID != "hack-squat" || r.Name != "Belt Squat" {
+		t.Fatalf("belt squat = %+v", r)
+	}
+
+	// The reference program: preview the summary, confirm, commit. Every name is in the library, so nothing is asked;
+	// Pull Up and Hack Squat resolve to the movements the accessory block made, and it replaces that block.
 	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": hewntest.FixtureProgram(t)}), &plan)
-	if r := plan.Record; r.Sessions != 90 || r.Resolved.LibraryNew != 105 || len(r.Unlinked) != 0 || r.Replaces != nil {
+	if r := plan.Record; r.Sessions != 90 || r.UniqueNames != 105 || r.Resolved.Alias != 1 || r.Resolved.LibraryExisting != 1 ||
+		r.Resolved.LibraryNew != 103 || len(r.Unlinked) != 0 || r.Replaces == nil || r.Replaces.Title != "Accessory block" {
 		t.Fatalf("import plan = %+v", r)
 	}
 	first := aaron.ImportFixtureProgram(t)

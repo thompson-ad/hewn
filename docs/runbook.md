@@ -88,8 +88,10 @@ It restores the latest replica to `/var/lib/hewn/restore-check.db`, runs `PRAGMA
 ```
 sudo systemctl stop hewn
 # /var/lib/hewn is 0700 hewn:hewn, so every step runs under sudo with absolute paths (no cd)
-sudo mkdir -p /var/lib/hewn/aside
-sudo sh -c 'for f in hewn.db hewn.db-wal hewn.db-shm .hewn.db-litestream; do [ -e "/var/lib/hewn/$f" ] && mv "/var/lib/hewn/$f" /var/lib/hewn/aside/; done; true'
+# a fresh aside directory per restore, so a second restore never overwrites the first one's files
+aside=/var/lib/hewn/aside-$(date -u +%Y%m%dT%H%M%SZ)
+sudo mkdir "$aside"
+sudo sh -c 'for f in hewn.db hewn.db-wal hewn.db-shm .hewn.db-litestream; do [ -e "/var/lib/hewn/$f" ] && mv "/var/lib/hewn/$f" "$1"/; done; true' sh "$aside"
 sudo ls -A /var/lib/hewn   # hewn.db must not be listed before you restore
 sudo systemd-run --wait --pty --uid=hewn --gid=hewn -p EnvironmentFile=/etc/hewn/litestream.env \
   /usr/bin/litestream restore -config /etc/litestream.yml /var/lib/hewn/hewn.db
@@ -98,7 +100,7 @@ sudo -u hewn sqlite3 /var/lib/hewn/hewn.db 'PRAGMA integrity_check'
 sudo systemctl start hewn
 ```
 
-Pre-migration snapshots (`/var/lib/hewn/snapshots/pre-migrate-<from>-to-<to>-<UTC>.db`) are a second, local way back from a bad migration: stop `hewn`, move the live files aside as above, `sudo -u hewn cp /var/lib/hewn/snapshots/<snapshot>.db /var/lib/hewn/hewn.db`, start the previous release with `make rollback`.
+Pre-migration snapshots (`/var/lib/hewn/snapshots/pre-migrate-<from>-to-<to>-<UTC>.db`) are a second, local way back from a bad migration: stop `hewn`, move the live files into a new aside directory as above, `sudo -u hewn cp /var/lib/hewn/snapshots/<snapshot>.db /var/lib/hewn/hewn.db`, start the previous release with `make rollback`.
 
 ## Local agent QA
 
@@ -136,10 +138,15 @@ After the final deploy the owner runs `docs/qa-script.md` in Claude against `htt
 
 ## Freezing the tool contracts (at a tag)
 
+As build plan §8.3, from a clean `main` that is deployed and green:
+
 ```
+v=v0.2.0          # the version being tagged
 make baseline     # copies internal/mcpserver/testdata/tools/ to testdata/tools-baseline/
-git add internal/mcpserver/testdata/tools-baseline && git commit -m "baseline: tool contracts at v0.1.0"
-git tag v0.1.0 && git push --tags
+git add internal/mcpserver/testdata/tools-baseline
+git commit -m "release: $v contract baseline"
+git tag "$v"
+git push origin main "$v"
 ```
 
 From then on `TestToolContractsCompatible` fails any change that removes a tool or a field, retypes a field, removes an enum value or makes an input required (roadmap §3 rule 2; decision 0027). Run it at each tag, never to make a failing change pass: a contract that must change shape gets a new tool name.

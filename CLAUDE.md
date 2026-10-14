@@ -32,7 +32,7 @@ A handler is thin: load snapshot → pure rule → save → shape output. To add
 
 - The tools are the only way data changes (decision 0014). Never add a form, endpoint or script that edits the database directly.
 - Descriptions describe; the manual instructs (decision 0015). A tool description never tells the model how to behave or when to call another tool.
-- Every session output is `SessionOut`; every workout output has a nullable session (roadmap §3).
+- An output that names a session returns `SessionOut` (only `get_program`'s overview nests rows under their week); every workout output has a nullable session (roadmap §3).
 - Timestamps are UTC RFC3339 strings and dates are `YYYY-MM-DD`. Never bind a `time.Time`.
 - No mocks: real SQLite, real JWTs, the real HTTP edge. Scenarios are written before the code they prove.
 - Never log tokens, `Authorization` headers, profile bodies or notes. Never print `~/.config/hewn/litestream.env`.

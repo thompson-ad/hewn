@@ -49,6 +49,15 @@ func TestA34_UpdateProfileReplacesAndAppends(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("get_profile (-want +got):\n%s", diff)
 	}
+	// And the session read carries the same profile
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", nil, &read)
+	if read.Profile == nil {
+		t.Fatal("get_next_session returned no profile")
+	}
+	if diff := cmp.Diff(want, *read.Profile); diff != "" {
+		t.Errorf("get_next_session profile (-want +got):\n%s", diff)
+	}
 
 	// When they append a standing rule later
 	clk.advance(time.Hour)

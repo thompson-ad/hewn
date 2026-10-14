@@ -7,7 +7,7 @@ Taken read-only on 2026-10-12 over SSH as `aaron` (build plan §4.2), before the
 | Fact | Value |
 |---|---|
 | Host | `165.227.236.140`, DigitalOcean droplet, 1 vCPU, 1.9 GiB RAM, 67 GB disk |
-| Architecture | `x86_64` / dpkg `amd64` → build `GOARCH=amd64`, Litestream `linux-amd64.deb` |
+| Architecture | `x86_64` / dpkg `amd64` → build `GOARCH=amd64`, Litestream `litestream-0.5.17-linux-x86_64.deb` (`scripts/provision.sh`) |
 | OS | Ubuntu 24.04 LTS (24.04.1 before the baseline, 24.04.5 after), kernel `6.8.0-146-generic` after the reboot |
 | systemd | 255 (`systemd-analyze verify` and `security` available) |
 | SSH | port 22, `aaron` with key `~/.ssh/spotr`; password and root login disabled by legacy provisioning |

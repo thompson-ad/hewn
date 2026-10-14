@@ -9,6 +9,7 @@ package mcpserver
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -92,7 +93,9 @@ func (s *server) addTools() {
 }
 
 // subjectLog remembers when each unknown subject was last logged, so the
-// warning fires at most once per subject per hour (design §9).
+// warning fires at most once per subject per hour (design §9). Entries an
+// hour old are dropped whenever one is logged, so the map holds only the
+// last hour's subjects.
 type subjectLog struct {
 	mu   sync.Mutex
 	last map[string]time.Time
@@ -104,6 +107,7 @@ func (l *subjectLog) due(subject string, now time.Time) bool {
 	if last, ok := l.last[subject]; ok && now.Sub(last) < time.Hour {
 		return false
 	}
+	maps.DeleteFunc(l.last, func(_ string, last time.Time) bool { return now.Sub(last) >= time.Hour })
 	l.last[subject] = now
 	return true
 }

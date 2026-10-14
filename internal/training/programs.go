@@ -171,6 +171,12 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	if n := utf8.RuneCountInString(title); n > MaxTitle {
 		return ProgramImport{}, Invalid("title", fmt.Sprintf("the title is %d characters; the limit is %d", n, MaxTitle))
 	}
+	if title == "" {
+		if n := utf8.RuneCountInString(strings.TrimSpace(req.Draft.Title)); n > MaxTitle {
+			return ProgramImport{}, Invalid("markdown", fmt.Sprintf("the document's title is %d characters; the limit is %d", n, MaxTitle)).
+				WithHint("shorten it, or pass title")
+		}
+	}
 	imp.Title = cmp.Or(title, strings.TrimSpace(req.Draft.Title), "Untitled program")
 	if len(req.Draft.Sessions) == 0 {
 		return ProgramImport{}, Invalid("markdown", "the document has no sessions")

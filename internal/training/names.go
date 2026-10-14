@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 var keyReplacer = strings.NewReplacer("–", "-", "—", "-", "‐", "-", "−", "-", "×", "x")
@@ -68,6 +69,9 @@ type MovementRef struct {
 	Name   string          `json:"name,omitzero" jsonschema:"a name: matched against the user's aliases, then the library"`
 	Create *MovementCreate `json:"create,omitzero" jsonschema:"a new movement, created only when the write commits"`
 }
+
+// MaxName is the longest name a {create} may give a movement, in characters.
+const MaxName = 200
 
 // MovementCreate describes a movement to create.
 type MovementCreate struct {
@@ -172,6 +176,9 @@ func resolveName(name string, ms Movements, lib *Library) (Resolution, *Error) {
 }
 
 func resolveCreate(c MovementCreate, ms Movements, lib *Library, defaults CreateDefaults) (Resolution, *Error) {
+	if n := utf8.RuneCountInString(strings.TrimSpace(c.Name)); n > MaxName {
+		return Resolution{}, Invalid("create.name", fmt.Sprintf("the name is %d characters; the limit is %d", n, MaxName))
+	}
 	var r Resolution
 	if c.LibraryID != "" {
 		entry, ok := lib.ByID(c.LibraryID)

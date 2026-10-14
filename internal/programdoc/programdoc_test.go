@@ -181,6 +181,7 @@ func TestParseHeaders(t *testing.T) {
 		{"lowercase no space", "#week 4", 4, "Week 4"},
 		{"title after dash", "## WEEK 5 — Deload", 5, "Deload"},
 		{"title after colon", "# Week 6: Peak", 6, "Peak"},
+		{"title at the limit", "# Week 8 — " + strings.Repeat("é", MaxText), 8, strings.Repeat("é", MaxText)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,6 +208,7 @@ func TestParseHeaders(t *testing.T) {
 		{"no separator", "## Day 5 Conditioning", 5, "Conditioning"},
 		{"no title", "## Day 6", 6, ""},
 		{"h1", "# Day 7", 7, ""},
+		{"title at the limit", "## Day 8 — " + strings.Repeat("é", MaxText), 8, strings.Repeat("é", MaxText)},
 	}
 	for _, tt := range dayTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -260,6 +262,8 @@ func TestParseTables(t *testing.T) {
 			Slot{Position: 1, Name: "Curl", Prescription: Prescription{2, 12, 15, Reps}, Line: 5}},
 		{"indented, no closing pipes", []string{"  | Exercise | Sets", "  |--|--"}, "  | Row | 3 × 10",
 			Slot{Position: 1, Name: "Row", Prescription: Prescription{3, 10, 10, Reps}, Line: 5}},
+		{"a cleaned name at the limit", table, "| 1 | [**" + strings.Repeat("é", MaxText) + "**](https://example.com/" + strings.Repeat("x", 100) + ") | 3 × 5 |",
+			Slot{Position: 1, Name: strings.Repeat("é", MaxText), Prescription: Prescription{3, 5, 5, Reps}, Line: 5}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -365,6 +369,12 @@ func TestParseErrors(t *testing.T) {
 			{Line: 2, Severity: Error, Message: "day numbers run from 1 to 1000, got 0"}}},
 		{"huge week", doc("# Week 99999999999999999999", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 1, Severity: Error, Message: "week numbers run from 1 to 1000, got 99999999999999999999"}}},
+		{"a name too long", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | "+strings.Repeat("é", MaxText+1)+" | 3 × 8 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "the exercise name is 201 characters; the limit is 200"}}},
+		{"a week title too long", doc("# Week 1 — "+strings.Repeat("é", MaxText+1), "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "the Week 1 title is 201 characters; the limit is 200"}}},
+		{"a day title too long", doc("# Week 1", "## Day 1 — "+strings.Repeat("é", MaxText+1), table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 2, Severity: Error, Message: "the Week 1 Day 1 title is 201 characters; the limit is 200"}}},
 		{"every error is reported", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | nope |", "| 2 | | 3x5 |", "# Week 2"), []Problem{
 			{Line: 5, Severity: Error, Message: `A: unparseable prescription "nope" (write it like "3 × 8–10" or "2 × 30–45 s")`},
 			{Line: 6, Severity: Error, Message: "empty exercise name"},

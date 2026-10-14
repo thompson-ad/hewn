@@ -547,6 +547,45 @@ func TestA09_ABadPrescriptionIsInvalidWithItsLineAndStoresNothing(t *testing.T) 
 	}
 }
 
+func TestA09_ANameOrLabelOver200CharactersIsInvalidAndStoresNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	long := strings.Repeat("x", 201)
+	ok := hewntest.Program().Title("Block").Week(1).Day(1, "Push").Slot("Pull Up", "3 × 5–8").Markdown()
+	before := srv.RowCounts(t)
+
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want []string
+	}{
+		"an exercise name": {map[string]any{"markdown": strings.Replace(ok, "Pull Up", long, 1)},
+			[]string{"invalid_input: markdown:", "line " + itoa(lineOf(ok, "Pull Up")) + ": the exercise name is 201 characters; the limit is 200"}},
+		"a week title": {map[string]any{"markdown": strings.Replace(ok, "# Week 1", "# Week 1 — "+long, 1)},
+			[]string{"invalid_input: markdown:", "line " + itoa(lineOf(ok, "# Week 1")) + ": the Week 1 title is 201 characters; the limit is 200"}},
+		"a day title": {map[string]any{"markdown": strings.Replace(ok, "Push", long, 1)},
+			[]string{"invalid_input: markdown:", "line " + itoa(lineOf(ok, "## Day 1")) + ": the Week 1 Day 1 title is 201 characters; the limit is 200"}},
+		"the document's title": {map[string]any{"markdown": strings.Replace(ok, "# Block", "# "+long, 1)},
+			[]string{"invalid_input: markdown: the document's title is 201 characters; the limit is 200"}},
+		"a created movement's name": {map[string]any{"markdown": ok, "resolutions": []any{map[string]any{"name": "Pull Up",
+			"movement": hewntest.Movement().Create(long).RepUnit("reps").Laterality("bilateral").Ref()}}},
+			[]string{"invalid_input: resolutions[0].movement.create.name: the name is 201 characters; the limit is 200"}},
+	} {
+		// When they preview or commit an import with one name or label over 200 characters
+		for _, res := range []hewntest.Result{aaron.Preview(t, "import_program", tc.args), aaron.Call(t, "import_program", tc.args)} {
+			// Then it is invalid_input naming the field (and the line, for the document)
+			if !res.IsError || !containsAll(res.Text, tc.want...) {
+				t.Errorf("%s: %+v, want %q", name, res, tc.want)
+			}
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
 func TestA14_GetProgramBeforeAnyImportIsNoActiveProgram(t *testing.T) {
 	t.Parallel()
 	// Given a user who has imported nothing

@@ -434,7 +434,7 @@ Aliases are unique per user by key. A movement's own name is inserted as an alia
   - none → **plan** a movement named `L.name`, linked to L, with L's `rep_unit` and `laterality` (status `library_new`); if `L.name`'s key is already an alias of another of U's movements (one unlinked from L or relinked away), `conflict` with the hint *pass {id: …}*, in an import and a recap alike
   - more than one → status `ambiguous`; the error lists those movements as candidates with the hint *pass {id: …}*.
   - No alias and no library entry → status `unresolved`. What happens next depends on the caller (§5.3, §5.5).
-- `{create: {name?, library_id?, rep_unit?, laterality?}}`: with `library_id`, the name defaults to the library name and `rep_unit`/`laterality` come from the entry (explicit values that contradict it are `invalid_input`); if U already has exactly one live movement linked to that entry, resolve to it instead of creating; if several, `ambiguous`. Without `library_id`, `name` is required and so are `rep_unit` and `laterality` unless the caller can infer them (§5.3). A name whose key is already an alias of another movement is `conflict`.
+- `{create: {name?, library_id?, rep_unit?, laterality?}}`: with `library_id`, the name defaults to the library name and `rep_unit`/`laterality` come from the entry (explicit values that contradict it are `invalid_input`); if U already has exactly one live movement linked to that entry, resolve to it instead of creating; if several, `ambiguous`. Without `library_id`, `name` is required and so are `rep_unit` and `laterality` unless the caller can infer them (§5.3). A name over 200 characters is `invalid_input` on `create.name`. A name whose key is already an alias of another movement is `conflict`.
 
 Planned creations happen only on commit, each with its own-name alias.
 
@@ -464,7 +464,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 - **Tables** are runs of lines starting with `|`: row 1 header, row 2 separator. The name column is the first header containing `exercise`, `movement` or `lift`, or equal to `name`. The prescription column is the first header containing `sets`, `reps`, `prescription` or `dose`. A table missing either column, or outside a day section (the index table), is ignored with a warning that gives its line.
 - **Name cell**: replace `[text](url)` with `text`, strip `*`, `_` and backticks, trim.
 - **Prescription cell**: lowercase and trim, then match `^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`. Gives sets, min, max (= min if absent) and unit (seconds if the suffix is present). A per-side suffix is accepted and ignored; laterality comes from the movement.
-- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week; week without days or day without slots; no weeks; sets outside 1–20, reps outside 1–200, seconds outside 1–3600; document over 1,000,000 bytes.
+- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week; week without days or day without slots; no weeks; sets outside 1–20, reps outside 1–200, seconds outside 1–3600; an exercise name, week title or day title over 200 characters; document over 1,000,000 bytes.
 - **Program order**: sessions sorted by (week, day) and numbered `ordinal` 1..N. Every session from this grammar carries week and day.
 - **Reference fixture facts** (assert in the golden test):
 
@@ -484,7 +484,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 
 **Normalise** (pure; used by `preview_write` and by the commit):
 
-1. Parse (§5.2). Any error → `invalid_input` listing every problem with its line.
+1. Parse (§5.2). Any error → `invalid_input` listing every problem with its line. The title (the `title` input, else the document's, else *Untitled program*) is at most 200 characters.
 2. Resolve each unique document name (§5.1 `{name}`), after applying `resolutions`: an entry `{name, movement}` replaces the default resolution of that document name with the given `MovementRef`. Then:
    - `unresolved` names are **planned as unlinked movements**, named as written, with `rep_unit` taken from the name's slots (if the slots disagree, `invalid_input` asking for a resolution) and `laterality` `bilateral`. They are listed under `unlinked` in the plan and raise a warning, so the agent can search the library and re-preview with resolutions, or ask the user.
    - `ambiguous` names are `invalid_input`, listing candidates. The agent asks the user and passes `{id}`.
@@ -793,7 +793,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - **Metadata**: `auth.ProtectedResourceMetadataHandler` at `GET /.well-known/oauth-protected-resource/mcp` (Claude probes this first) and `GET /.well-known/oauth-protected-resource`. Body: `{"resource":"https://app.hewn.me/mcp","authorization_servers":["<OAUTH_ISSUER>"],"bearer_methods_supported":["header"],"resource_name":"Hewn"}`. `resource` is exactly the MCP URL; exactly one authorization server.
 - **Allowlist**: a valid token for an unknown subject passes HTTP auth, but every tool returns
   `forbidden: this account isn't enabled on this server (subject <sub>). Next: the owner runs  hewn user add --subject <sub> --name "<name>"`,
-  and the server logs `unknown subject <sub>` at **warn** once per subject per hour, so the owner can enable it from the journal (`make logs`) without asking the user to read the id off a screen. A subject is not a secret.
+  and the server logs `unknown subject <sub>` at **warn** once per subject per hour (it remembers only the last hour's subjects), so the owner can enable it from the journal (`make logs`) without asking the user to read the id off a screen. A subject is not a secret.
 - **Never** log tokens, `Authorization` headers, profile bodies or notes.
 - **Dev auth** only when `HEWN_ENV=development`: `HEWN_DEV_TOKEN` is accepted for `HEWN_DEV_SUBJECT` (default `dev`). The process refuses to start if `HEWN_DEV_TOKEN` is set while `HEWN_ENV=production`.
 - **WorkOS configuration** (owner; build plan §8.1): issuer `https://<subdomain>.authkit.app`, no trailing slash; JWKS at `<issuer>/oauth2/jwks`. Under Connect → Configuration enable **Client ID Metadata Document** and **Dynamic Client Registration**. Add the Resource Indicator `https://app.hewn.me/mcp` and set it as the **default**. Restrict sign-ups if the dashboard allows.
@@ -983,7 +983,7 @@ dbs:
 
 ### 10.7 Checks, CI, local QA
 
-**`make check`** is the definition of done for every phase: `gofmt -l .` reports nothing; `go mod tidy -diff`; `go vet ./...`; `go fix ./...` then `git diff --exit-code`; `go test -race -shuffle=on ./...`; `go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...`.
+**`make check`** is the definition of done for every phase: `gofmt -l .` reports nothing; `go mod tidy -diff`; `go vet ./...`; `go fix -diff ./...` (any suggested change fails; `go fix ./...` applies them); `go test -race -shuffle=on ./...`; `go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...`.
 
 **Other targets**: `make lint` (golangci-lint v2.14.0; `.golangci.yml` sets `version: "2"`, `linters.default: standard` plus bodyclose, errorlint, exhaustive, gosec, modernize, noctx, nolintlint, rowserrcheck, sqlclosecheck, thelper, usetesting and sloglint; gofmt and goimports as formatters; falls back to `go run …@v2.14.0`); `make fuzz` (30s per target); `make golden`; `make build`; `make run-dev`; `make smoke`; `make migrate`; `make provision`, `make deploy`, `make rollback`, `make user-add`, `make logs`, `make restore-check`; `make baseline` (copies `testdata/tools/` into `testdata/tools-baseline/`, run at each tag).
 
@@ -1031,7 +1031,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A06 | §5.1.5, §1 | History survives a different program: program-1 performances appear in program 2's session read and in `get_progression`. |
 | A07 | §7 | Re-uploading mid-way with `resume_at` marks earlier sessions complete; the old program becomes inactive; its workouts stay visible. |
 | A08 | §9 | `get_program(include_source_document)` returns the submitted markdown byte-for-byte. |
-| A09 | §5.1 | A bad prescription is `invalid_input` with its line number; nothing is stored (row counts unchanged). |
+| A09 | §5.1 | A bad prescription, or a name or label over 200 characters, is `invalid_input` with its line number (a `{create}` name, with its field); nothing is stored (row counts unchanged). |
 | A10 | §5.2 | The session read returns week notes, titles, ordered slots, prescriptions, library brief, profile and manual. |
 | A11 | §5.2, §7 | Last performances: at most `history` per slot movement, newest first, with date, gym and sides. |
 | A12 | §2.2 | No load-target or suggestion field appears in any read output. |

@@ -253,6 +253,8 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 			"invalid_input: performances[1].movement: Chin Up is not slot 2's movement (BB Bent Over Row)"},
 		"an unknown movement": {hewntest.Week1Day1().Added(hewntest.Movement().Name("Mystery Lift"), "other", hewntest.Sets(1, 5, 5)),
 			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+		"a created movement's name over 200 characters": {hewntest.Week1Day1().Added(hewntest.Movement().Create(strings.Repeat("x", 201)).RepUnit("reps").Laterality("bilateral"), "other", hewntest.Sets(1, 5, 5)),
+			"invalid_input: performances[6].movement.create.name: the name is 201 characters; the limit is 200"},
 	} {
 		if res := aaron.Call(t, "record_workout", tc.w.Build()); !res.IsError || !strings.HasPrefix(res.Text, tc.want) {
 			t.Errorf("%s: %+v, want %s", name, res, tc.want)
@@ -802,6 +804,79 @@ func TestA26_ANextDayCorrectionKeepsTheDateAndSaysWhatItRemoves(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, moved.Effects); diff != "" || moved.Record.PerformedOn != "2026-10-09" {
 		t.Errorf("effects (-want +got):\n%s\nperformed_on %s", diff, moved.Record.PerformedOn)
+	}
+}
+
+func TestA26_ACorrectionsEffectsSayWhatChanged(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 at City Gym: the row swapped for a cable row (equipment busy),
+	// the curls dropped (time), bench "8, 8, 8 at 80", planks added, and a bodyweight of 82.5
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	recap := func() *hewntest.WorkoutBuilder {
+		return hewntest.Week1Day1().Gym("City Gym").Bodyweight(82.5).On("2026-10-01").
+			Swapped(2, hewntest.Movement().Name("Seated D-Handle Cable Row"), "equipment_busy", hewntest.Reps(55, 10, 10, 9)).
+			Done(3, hewntest.Reps(80, 8, 8, 8)).
+			Dropped(6, "time").
+			Added(hewntest.Movement().Name("Plank"), "preference", hewntest.Holds(2, 60))
+	}
+	rec := aaron.RecordWorkout(t, recap().Build())
+	update := func(w *hewntest.WorkoutBuilder) []string {
+		t.Helper()
+		args := w.Build()
+		args["workout_id"] = rec.ID
+		var pre workoutPreview
+		decode(t, aaron.Preview(t, "update_workout", args), &pre)
+		return pre.Effects
+	}
+	header := "Updates workout " + rec.ID + ": Week 1 Day 1 on 2026-10-01 at "
+
+	// When the correction is "the last bench set was 7"
+	got := update(recap().Done(3, hewntest.Reps(80, 8, 8, 7)))
+	// Then the effects say that and only that: the swap, the drop and the plank are not restated, and the bodyweight is kept
+	want := []string{header + "City Gym", "Changes slot 3 Flat BB Bench Press: set 3 8 → 7", "Keeps bodyweight 82.5 kg"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("one set (-want +got):\n%s", diff)
+	}
+
+	// When a correction changes the gym, a load, the number of sets, the drop's reason, undoes the swap,
+	// changes the plank and the bodyweight, and notes the workout
+	got = update(recap().Gym("Home").Bodyweight(83).Notes("felt strong").
+		Done(2, hewntest.Reps(60, 8, 8, 8)).
+		Done(3, hewntest.Reps(80, 8, 8, 8, 6)).
+		Done(5, hewntest.Reps(20, 15, 15).With("load", 22.5)).
+		Dropped(6, "preference").
+		Without(0).Added(hewntest.Movement().Name("Plank"), "other", hewntest.Holds(2, 45)))
+	// Then each change is said once, slot by slot
+	want = []string{
+		header + "Home",
+		"Changes the gym from City Gym to Home",
+		"Adds a note to the workout",
+		"Changes slot 2 BB Bent Over Row: swapped for Seated D-Handle Cable Row (equipment_busy) → done",
+		"Changes slot 3 Flat BB Bench Press: adds set 4 6 at 80 kg",
+		"Changes slot 5 Cable Face Pulls: set 1 20 kg → 22.5 kg, set 2 20 kg → 22.5 kg",
+		"Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)",
+		"Changes added Plank: added (preference) → added (other), set 1 60 s → 45 s, set 2 60 s → 45 s",
+		"Changes bodyweight from 82.5 kg to 83 kg",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("many changes (-want +got):\n%s", diff)
+	}
+
+	// When the correction drops the plank and changes nothing else
+	got = update(recap().Without(0))
+	// Then it says the plank goes
+	want = []string{header + "City Gym", "Removes added Plank (preference)", "Keeps bodyweight 82.5 kg"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("plank removed (-want +got):\n%s", diff)
+	}
+
+	// When the "correction" is the stored workout as it is
+	got = update(recap())
+	// Then the effects say nothing changes
+	want = []string{header + "City Gym", "Changes nothing: the recap matches the stored workout", "Keeps bodyweight 82.5 kg"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("no change (-want +got):\n%s", diff)
 	}
 }
 

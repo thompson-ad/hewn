@@ -2,9 +2,11 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -78,5 +80,35 @@ func TestManualVersionMatchesItsTitle(t *testing.T) {
 	title, _, _ := strings.Cut(manualText, "\n")
 	if !strings.HasSuffix(title, "("+manualVersion+")") {
 		t.Errorf("manual title %q does not end with (%s)", title, manualVersion)
+	}
+}
+
+// The unknown-subject log forgets a subject once its hour is up, so the map
+// does not grow with every subject ever seen (R8).
+func TestSubjectLogForgetsSubjectsAfterAnHour(t *testing.T) {
+	t.Parallel()
+	l := &subjectLog{last: map[string]time.Time{}}
+	t0 := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+	steps := []struct {
+		subject string
+		at      time.Duration
+		want    bool
+		kept    []string
+	}{
+		{"a", 0, true, []string{"a"}},
+		{"b", 30 * time.Minute, true, []string{"a", "b"}},
+		{"a", 59 * time.Minute, false, []string{"a", "b"}},
+		{"c", 61 * time.Minute, true, []string{"b", "c"}},
+		{"d", 3 * time.Hour, true, []string{"d"}},
+		{"d", 3*time.Hour + time.Minute, false, []string{"d"}},
+	}
+	for _, s := range steps {
+		if got := l.due(s.subject, t0.Add(s.at)); got != s.want {
+			t.Errorf("due(%s, +%s) = %t, want %t", s.subject, s.at, got, s.want)
+		}
+		kept := slices.Sorted(maps.Keys(l.last))
+		if diff := cmp.Diff(s.kept, kept); diff != "" {
+			t.Errorf("after %s at +%s, kept (-want +got):\n%s", s.subject, s.at, diff)
+		}
 	}
 }
