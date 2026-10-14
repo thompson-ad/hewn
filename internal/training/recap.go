@@ -34,13 +34,11 @@ type Slot struct {
 }
 
 // WorkoutRef is a stored workout as a recap needs to know it: the session it
-// answers, the date it was done and, for the workout an update replaces, the
-// bodyweight recorded with it.
+// answers and the date it was done.
 type WorkoutRef struct {
 	ID          string
 	Ordinal     int
 	PerformedOn string
-	Bodyweight  *Bodyweight // set only on Recap.Replacing; nil when none
 }
 
 // ProgramSnapshot is a program as a recap needs it: its sessions with their
@@ -58,7 +56,7 @@ type Recap struct {
 	Program   *ProgramSnapshot // the active program (or, for an update, the workout's own); nil when there is none
 	Movements Movements
 	Profile   Profile
-	Replacing *WorkoutRef // update_workout: the stored workout this recap replaces; nil for a new one
+	Replacing *StoredWorkout // update_workout: the stored workout this recap replaces, with its session; nil for a new one
 }
 
 // StoredWorkout is a workout as stored: what a plan will store (no ids yet)
@@ -151,6 +149,10 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 	label := SessionLabel(s.SessionOut)
 	slots := r.Program.Slots[s.Ordinal]
+	replaced := 0 // the replaced workout's session
+	if r.Replacing != nil && r.Replacing.Session != nil {
+		replaced = r.Replacing.Session.Ordinal
+	}
 
 	// 2. Date. A correction keeps the workout's date unless it gives one (decision 0029).
 	today := Today(now, r.Profile.Timezone)
@@ -254,59 +256,241 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
 
-	// 9. Effects.
+	// 9. Effects. An update in the same session says only what it changes (decision 0032).
 	record := fmt.Sprintf("Records %s on %s at %s", label, performedOn, gym)
 	if r.Replacing != nil {
 		record = fmt.Sprintf("Updates workout %s: %s on %s at %s", r.Replacing.ID, label, performedOn, gym)
 	}
 	plan.Effects = append(plan.Effects, record)
-	if r.Replacing != nil && r.Replacing.PerformedOn != performedOn {
-		plan.Effects = append(plan.Effects, fmt.Sprintf("Changes the date from %s to %s", r.Replacing.PerformedOn, performedOn))
+	var effects []string
+	if r.Replacing != nil {
+		effects = workoutChanges(*r.Replacing, plan.Workout)
 	}
 	after := slices.Clone(r.Program.Sessions)
 	for i := range after {
 		if after[i].Ordinal == s.Ordinal {
 			after[i].Workouts++
 		}
-		if r.Replacing != nil && after[i].Ordinal == r.Replacing.Ordinal {
+		if r.Replacing != nil && after[i].Ordinal == replaced {
 			after[i].Workouts--
 		}
 	}
-	if r.Replacing == nil || r.Replacing.Ordinal != s.Ordinal {
+	if r.Replacing == nil || replaced != s.Ordinal {
 		if r.Replacing != nil {
-			old, ferr := FindSession(after, SessionRef{Ordinal: r.Replacing.Ordinal})
+			old, ferr := FindSession(after, SessionRef{Ordinal: replaced})
 			if ferr == nil {
-				plan.Effects = append(plan.Effects, fmt.Sprintf("Moves it from %s to %s", SessionLabel(old.SessionOut), label))
+				effects = append(effects, fmt.Sprintf("Moves it from %s to %s", SessionLabel(old.SessionOut), label))
 				if StatusOf(old, r.Program.ResumeOrdinal) == StatusPending {
-					plan.Effects = append(plan.Effects, SessionLabel(old.SessionOut)+" becomes incomplete again")
+					effects = append(effects, SessionLabel(old.SessionOut)+" becomes incomplete again")
 				}
 			}
 		}
 		if statusBefore == StatusCompleted {
-			plan.Effects = append(plan.Effects, "Repeats "+label)
+			effects = append(effects, "Repeats "+label)
 		} else {
-			plan.Effects = append(plan.Effects, "Completes "+label)
+			effects = append(effects, "Completes "+label)
 		}
+		effects = append(effects, p.effects...)
+	} else {
+		effects = append(effects, performanceChanges(r.Replacing.Performances, plan.Workout.Performances, slots)...)
 	}
-	plan.Effects = append(plan.Effects, p.effects...)
 	for _, m := range plan.Create {
 		if m.LibraryID != "" {
-			plan.Effects = append(plan.Effects, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID))
+			effects = append(effects, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID))
 		} else {
-			plan.Effects = append(plan.Effects, fmt.Sprintf("Creates movement %s (unlinked)", m.Name))
+			effects = append(effects, fmt.Sprintf("Creates movement %s (unlinked)", m.Name))
 		}
 	}
-	if bw != nil {
-		plan.Effects = append(plan.Effects, fmt.Sprintf("Records bodyweight %s %s", number(bw.Value), bw.Unit))
-	} else if r.Replacing != nil && r.Replacing.Bodyweight != nil {
-		old := r.Replacing.Bodyweight
-		plan.Effects = append(plan.Effects, fmt.Sprintf("Removes the bodyweight recorded with it (%s %s)", number(old.Value), old.Unit))
+	var old *Bodyweight
+	if r.Replacing != nil {
+		old = r.Replacing.Bodyweight
 	}
+	var kept string
+	switch {
+	case bw != nil && old == nil:
+		effects = append(effects, fmt.Sprintf("Records bodyweight %s %s", number(bw.Value), bw.Unit))
+	case bw != nil && *bw == *old:
+		kept = fmt.Sprintf("Keeps bodyweight %s %s", number(bw.Value), bw.Unit)
+	case bw != nil:
+		effects = append(effects, fmt.Sprintf("Changes bodyweight from %s %s to %s %s", number(old.Value), old.Unit, number(bw.Value), bw.Unit))
+	case old != nil:
+		effects = append(effects, fmt.Sprintf("Removes the bodyweight recorded with it (%s %s)", number(old.Value), old.Unit))
+	}
+	if r.Replacing != nil && len(effects) == 0 {
+		effects = append(effects, "Changes nothing: the recap matches the stored workout")
+	}
+	if kept != "" {
+		effects = append(effects, kept)
+	}
+	plan.Effects = append(plan.Effects, effects...)
 	plan.Position = ComputePosition(after, r.Program.ResumeOrdinal)
 	if r.Program.Active {
 		plan.Effects = append(plan.Effects, nextEffect(ComputePosition(r.Program.Sessions, r.Program.ResumeOrdinal), plan.Position)...)
 	}
 	return plan, nil
+}
+
+// workoutChanges says how an update changes a workout's date, gym and note.
+func workoutChanges(old, w StoredWorkout) []string {
+	var out []string
+	if old.PerformedOn != w.PerformedOn {
+		out = append(out, fmt.Sprintf("Changes the date from %s to %s", old.PerformedOn, w.PerformedOn))
+	}
+	if old.Gym != w.Gym {
+		out = append(out, fmt.Sprintf("Changes the gym from %s to %s", old.Gym, w.Gym))
+	}
+	switch {
+	case old.Notes == w.Notes:
+	case old.Notes == "":
+		out = append(out, "Adds a note to the workout")
+	case w.Notes == "":
+		out = append(out, "Removes the workout's note")
+	default:
+		out = append(out, "Changes the workout's note")
+	}
+	return out
+}
+
+// performanceChanges says how an update in the same session changes each
+// performance: one effect per slot or added performance that changes, in the
+// recap's order, then each added performance it removes. An added
+// performance is matched to a stored one of the same movement.
+func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
+	bySlot := map[int]StoredPerformance{}
+	var added []StoredPerformance
+	for _, o := range old {
+		if o.Slot == 0 {
+			added = append(added, o)
+		} else {
+			bySlot[o.Slot] = o
+		}
+	}
+	var out []string
+	for _, p := range perfs {
+		if p.Slot != 0 {
+			if c := performanceChange(bySlot[p.Slot], p); len(c) > 0 {
+				out = append(out, fmt.Sprintf("Changes slot %d %s: %s", p.Slot, slots[p.Slot-1].DocumentName, strings.Join(c, ", ")))
+			}
+			continue
+		}
+		i := slices.IndexFunc(added, func(o StoredPerformance) bool { return sameMovement(o, p) })
+		if i < 0 {
+			out = append(out, fmt.Sprintf("Adds %s (%s)", p.Movement.Name, p.Reason))
+			continue
+		}
+		if c := performanceChange(added[i], p); len(c) > 0 {
+			out = append(out, fmt.Sprintf("Changes added %s: %s", p.Movement.Name, strings.Join(c, ", ")))
+		}
+		added = slices.Delete(added, i, i+1)
+	}
+	for _, o := range added {
+		out = append(out, fmt.Sprintf("Removes added %s (%s)", o.Movement.Name, o.Reason))
+	}
+	return out
+}
+
+// performanceChange lists what differs between a stored performance and its
+// replacement: what was done, then its sets (of the same movement), then its note.
+func performanceChange(old, p StoredPerformance) []string {
+	var out []string
+	if a, b := performanceState(old), performanceState(p); a != b {
+		out = append(out, a+" → "+b)
+	}
+	if sameMovement(old, p) {
+		for i := range max(len(old.Sets), len(p.Sets)) {
+			switch {
+			case i >= len(p.Sets):
+				out = append(out, fmt.Sprintf("removes set %d (%s)", i+1, setText(old.Sets[i])))
+			case i >= len(old.Sets):
+				out = append(out, fmt.Sprintf("adds set %d %s", i+1, setText(p.Sets[i])))
+			default:
+				out = append(out, setChange(i+1, old.Sets[i], p.Sets[i])...)
+			}
+		}
+	}
+	if c := noteChange(old.Notes, p.Notes); c != "" {
+		out = append(out, c)
+	}
+	return out
+}
+
+// performanceState is what was done for a slot or as added work, in words.
+func performanceState(p StoredPerformance) string {
+	switch p.Status {
+	case Done:
+		return "done"
+	case Swapped:
+		return fmt.Sprintf("swapped for %s (%s)", p.Movement.Name, p.Reason)
+	case Dropped:
+		return fmt.Sprintf("dropped (%s)", p.Reason)
+	case Added:
+		return fmt.Sprintf("added (%s)", p.Reason)
+	}
+	return "nothing recorded"
+}
+
+// sameMovement is true when both performances did the same stored movement.
+func sameMovement(a, b StoredPerformance) bool {
+	return a.Movement != nil && b.Movement != nil && a.Movement.ID != "" && a.Movement.ID == b.Movement.ID
+}
+
+// setChange says how set n changes: only its reps or seconds, only its load,
+// or the whole set, then its note.
+func setChange(n int, a, b SetOut) []string {
+	var out []string
+	sameLoad := loadText(a) == loadText(b)
+	switch {
+	case a.Side == b.Side && a.Value == b.Value && sameLoad:
+	case a.Side == b.Side && sameLoad:
+		out = append(out, fmt.Sprintf("set %d %s → %s", n, valueText(a), valueText(b)))
+	case a.Side == b.Side && a.Value == b.Value:
+		out = append(out, fmt.Sprintf("set %d %s → %s", n, loadText(a), loadText(b)))
+	default:
+		out = append(out, fmt.Sprintf("set %d %s → %s", n, setText(a), setText(b)))
+	}
+	if c := noteChange(deref(a.Notes), deref(b.Notes)); c != "" {
+		out = append(out, fmt.Sprintf("set %d %s", n, c))
+	}
+	return out
+}
+
+// setText is a set as people say it: "8 at 80 kg", "left 40 s", "12".
+func setText(s SetOut) string {
+	text := valueText(s)
+	if s.Side == Left || s.Side == Right {
+		text = string(s.Side) + " " + text
+	}
+	if s.Load != nil {
+		text += " at " + loadText(s)
+	}
+	return text
+}
+
+func valueText(s SetOut) string {
+	if s.Unit == Seconds {
+		return number(s.Value) + " s"
+	}
+	return number(s.Value)
+}
+
+func loadText(s SetOut) string {
+	if s.Load == nil || s.LoadUnit == nil {
+		return "no load"
+	}
+	return number(*s.Load) + " " + string(*s.LoadUnit)
+}
+
+// noteChange is "note added", "note removed" or "note changed"; "" when it is the same.
+func noteChange(old, note string) string {
+	switch {
+	case old == note:
+		return ""
+	case old == "":
+		return "note added"
+	case note == "":
+		return "note removed"
+	}
+	return "note changed"
 }
 
 // DeletePlan is a planned delete_workout: what it does, and the program's
@@ -643,4 +827,12 @@ func optional(s string) *string {
 		return nil
 	}
 	return new(s)
+}
+
+// deref is "" for nil.
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

@@ -52,3 +52,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0029](0029-a-correction-keeps-its-date-and-says-what-it-removes.md) | A correction keeps its workout's date and says what it changes; a recap's library name cannot take a used name |
 | [0030](0030-confirmation-is-a-yes-to-the-shown-preview.md) | The confirmation is a yes to the preview the user was shown; corrections start from the stored workout |
 | [0031](0031-history-says-what-a-swap-replaced-and-why.md) | History says what a swap replaced and why |
+| [0032](0032-a-correction-says-what-it-changes.md) | A correction's effects say what it changes, and only that |

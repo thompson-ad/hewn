@@ -81,7 +81,7 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 	case replacing == nil:
 		program, ok, err = tx.ActiveProgram(userID)
 	case replacing.ProgramID != "" && replacing.Session != nil:
-		r.Replacing = &training.WorkoutRef{ID: replacing.ID, Ordinal: replacing.Session.Ordinal, PerformedOn: replacing.PerformedOn, Bodyweight: replacing.Bodyweight}
+		r.Replacing = replacing
 		program, err = tx.Program(userID, replacing.ProgramID)
 		ok = err == nil
 	}

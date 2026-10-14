@@ -125,6 +125,11 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 	if diff := cmp.Diff([]float64{8, 8, 7}, values(corrected.Record.Performances[2].Sets)); diff != "" || corrected.Record.CreatedAt != stored.CreatedAt {
 		t.Errorf("corrected bench (-want +got):\n%s created %s → %s", diff, stored.CreatedAt, corrected.Record.CreatedAt)
 	}
+	// Its effects say what changed and nothing else: the swap, the drop and the bodyweight stay as they were.
+	if diff := cmp.Diff([]string{"Updates workout " + rec.ID + ": Week 1 Day 1 on " + stored.PerformedOn + " at City Gym",
+		"Changes slot 3 Flat BB Bench Press: set 3 8 → 7", "Keeps bodyweight 82.5 kg"}, corrected.Effects); diff != "" {
+		t.Errorf("correction effects (-want +got):\n%s", diff)
+	}
 
 	// Desk time: the swapped-in movement's progression, by name. It says what it replaced, and why.
 	var prog progression

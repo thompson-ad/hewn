@@ -697,35 +697,42 @@ func TestPlanWorkoutDropsStillComplete(t *testing.T) {
 	}
 }
 
+// stored is a recap as it would be stored by workout id on date, with
+// bodyweight (nil for none): what an update replaces.
+func stored(t *testing.T, id, date string, in WorkoutIn, bw *Bodyweight) StoredWorkout {
+	t.Helper()
+	in.PerformedOn = date
+	w := planWorkout(t, recap(in)).Workout
+	w.ID, w.Bodyweight = id, bw
+	return w
+}
+
+// replacing is a recap of in that updates w, which completed its session.
+func replacing(in WorkoutIn, w StoredWorkout) Recap {
+	r := recap(in)
+	r.Program.Sessions[w.Session.Ordinal-1].Workouts = 1
+	r.Program.Workouts = []WorkoutRef{{ID: w.ID, Ordinal: w.Session.Ordinal, PerformedOn: w.PerformedOn}}
+	r.Replacing = &w
+	return r
+}
+
 // update_workout replaces a stored workout: the effects say so, the
 // workout's own record is not a repeat of itself, and moving it to another
 // session can leave the old one incomplete.
 func TestPlanWorkoutReplacing(t *testing.T) {
 	t.Parallel()
-	stored := WorkoutRef{ID: "wo_stored", Ordinal: 1, PerformedOn: recapToday}
-	same := recap(day1())
-	same.Program.Sessions[0].Workouts = 1
-	same.Program.Workouts = []WorkoutRef{stored}
-	same.Replacing = &stored
-
-	moved := recap(WorkoutIn{Session: SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}})
-	moved.Program.Sessions[0].Workouts = 1
-	moved.Program.Workouts = []WorkoutRef{stored}
-	moved.Replacing = &stored
+	today := stored(t, "wo_stored", recapToday, day1(), nil)
+	same := replacing(day1(), today)
+	moved := replacing(WorkoutIn{Session: SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}}, today)
 
 	// A correction the day after, with no date, keeps the stored date; one
 	// with a date says it changes it; one without the bodyweight says it goes.
-	yesterday := WorkoutRef{ID: "wo_stored", Ordinal: 1, PerformedOn: "2026-10-11", Bodyweight: &Bodyweight{Value: 82.5, Unit: KG}}
-	nextDay := recap(day1())
-	nextDay.Program.Sessions[0].Workouts = 1
-	nextDay.Program.Workouts = []WorkoutRef{yesterday}
-	nextDay.Replacing = &yesterday
-	redated := recap(day1())
-	redated.In.PerformedOn = "2026-10-09"
-	redated.In.Bodyweight = &BodyweightIn{Value: 82}
-	redated.Program.Sessions[0].Workouts = 1
-	redated.Program.Workouts = []WorkoutRef{yesterday}
-	redated.Replacing = &yesterday
+	yesterday := stored(t, "wo_stored", "2026-10-11", day1(), &Bodyweight{Value: 82.5, Unit: KG})
+	nextDay := replacing(day1(), yesterday)
+	redatedIn := day1()
+	redatedIn.PerformedOn = "2026-10-09"
+	redatedIn.Bodyweight = &BodyweightIn{Value: 82}
+	redated := replacing(redatedIn, yesterday)
 
 	tests := []struct {
 		name         string
@@ -734,7 +741,10 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 		wantWarnings []string
 		wantNext     int
 	}{
-		{"the same session", same, []string{"Updates workout wo_stored: Week 1 Day 1 on 2026-10-12 at Home"}, nil, 2},
+		{"the same session, unchanged", same, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-12 at Home",
+			"Changes nothing: the recap matches the stored workout",
+		}, nil, 2},
 		{"the next day, without a date or the bodyweight", nextDay, []string{
 			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-11 at Home",
 			"Removes the bodyweight recorded with it (82.5 kg)",
@@ -742,7 +752,7 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 		{"to another date, with a new bodyweight", redated, []string{
 			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-09 at Home",
 			"Changes the date from 2026-10-11 to 2026-10-09",
-			"Records bodyweight 82 kg",
+			"Changes bodyweight from 82.5 kg to 82 kg",
 		}, nil, 2},
 		{"moved to another session", moved, []string{
 			"Updates workout wo_stored: Week 1 Day 2 on 2026-10-12 at Home",
@@ -764,6 +774,119 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 			}
 			if p.Position.Next == nil || p.Position.Next.Ordinal != tt.wantNext {
 				t.Errorf("position = %+v", p.Position)
+			}
+		})
+	}
+}
+
+// An update in the same session says what changed and nothing else
+// (decision 0032): per slot, per set, per added performance, then the
+// workout's gym, note and bodyweight.
+func TestPlanWorkoutUpdateEffects(t *testing.T) {
+	t.Parallel()
+	const header = "Updates workout wo_stored: Week 1 Day 1 on 2026-10-12 at "
+	set := func(side Side, value float64, load *float64) SetIn {
+		return SetIn{Side: side, Value: value, Load: load}
+	}
+	// day1 stored with a dropped slot 4 is the "before" of the drop rows.
+	dropped := func() WorkoutIn { return with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Time}) }
+	withPlank := func() WorkoutIn {
+		return plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Reason: Preference, Sets: []SetIn{{Value: 60}}})
+	}
+	swapped := func() WorkoutIn {
+		return with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Chin Up"}, Reason: EquipmentBusy, Sets: tenReps})
+	}
+	tests := []struct {
+		name   string
+		before WorkoutIn
+		bw     *Bodyweight
+		after  func(in *WorkoutIn)
+		want   []string // after the header
+	}{
+		{"nothing", day1(), nil, func(*WorkoutIn) {}, []string{"Changes nothing: the recap matches the stored workout"}},
+		{"nothing, with the bodyweight kept", day1(), &Bodyweight{Value: 82.5, Unit: KG}, func(in *WorkoutIn) {
+			in.Bodyweight = &BodyweightIn{Value: 82.5}
+		}, []string{"Changes nothing: the recap matches the stored workout", "Keeps bodyweight 82.5 kg"}},
+		{"a bodyweight where there was none", day1(), nil, func(in *WorkoutIn) { in.Bodyweight = &BodyweightIn{Value: 82} },
+			[]string{"Records bodyweight 82 kg"}},
+		{"the bodyweight's unit", day1(), &Bodyweight{Value: 82, Unit: KG}, func(in *WorkoutIn) { in.Bodyweight = &BodyweightIn{Value: 181, Unit: LB} },
+			[]string{"Changes bodyweight from 82 kg to 181 lb"}},
+		{"a set's reps", day1(), nil, func(in *WorkoutIn) { in.Performances[0].Sets[2].Value = 6 },
+			[]string{"Changes slot 1 Pull Up: set 3 7 → 6"}},
+		{"a set's load", day1(), nil, func(in *WorkoutIn) { in.Performances[3].Sets[0].Load = new(float64(55)) },
+			[]string{"Changes slot 4 Hip Adduction Machine: set 1 50 kg → 55 kg"}},
+		{"a set's reps and load", day1(), nil, func(in *WorkoutIn) { in.Performances[3].Sets[0] = set("", 12, new(float64(55))) },
+			[]string{"Changes slot 4 Hip Adduction Machine: set 1 15 at 50 kg → 12 at 55 kg"}},
+		{"a load where there was none", day1(), nil, func(in *WorkoutIn) { in.Performances[2].Sets[1].Load = new(float64(5)) },
+			[]string{"Changes slot 3 Side Plank: set 2 no load → 5 kg"}},
+		{"a load in another unit", day1(), nil, func(in *WorkoutIn) { in.Performances[3].Sets[0].LoadUnit = LB },
+			[]string{"Changes slot 4 Hip Adduction Machine: set 1 50 kg → 50 lb"}},
+		{"held for longer", day1(), nil, func(in *WorkoutIn) { in.Performances[2].Sets[0].Value = 45 },
+			[]string{"Changes slot 3 Side Plank: set 1 40 s → 45 s"}},
+		{"sides the other way round", day1(), nil, func(in *WorkoutIn) {
+			in.Performances[1].Sets = []SetIn{set(Right, 10, new(float64(20))), set(Left, 10, new(float64(20)))}
+		}, []string{"Changes slot 2 RFE DB Split Squat: set 1 left 10 at 20 kg → right 10 at 20 kg, set 2 right 10 at 20 kg → left 10 at 20 kg"}},
+		{"a set more and a set less", day1(), nil, func(in *WorkoutIn) {
+			in.Performances[0].Sets = in.Performances[0].Sets[:2]
+			in.Performances[3].Sets = append(in.Performances[3].Sets, set("", 12, nil))
+		}, []string{"Changes slot 1 Pull Up: removes set 3 (7 at 10 kg)", "Changes slot 4 Hip Adduction Machine: adds set 2 12"}},
+		{"notes on a set and a performance", day1(), nil, func(in *WorkoutIn) {
+			in.Performances[0].Sets[2].Notes = "grip went"
+			in.Performances[3].Notes = "seat 4"
+		}, []string{"Changes slot 1 Pull Up: set 3 note added", "Changes slot 4 Hip Adduction Machine: note added"}},
+		{"a swap", day1(), nil, func(in *WorkoutIn) { *in = swapped() },
+			[]string{"Changes slot 1 Pull Up: done → swapped for Chin Up (equipment_busy)"}},
+		{"a swap undone", swapped(), nil, func(in *WorkoutIn) {}, []string{"Changes slot 1 Pull Up: swapped for Chin Up (equipment_busy) → done"}},
+		{"a swap's reason", swapped(), nil, func(in *WorkoutIn) { *in = swapped(); in.Performances[0].Reason = EquipmentUnavailable },
+			[]string{"Changes slot 1 Pull Up: swapped for Chin Up (equipment_busy) → swapped for Chin Up (equipment_unavailable)"}},
+		{"a swap for a new movement", day1(), nil, func(in *WorkoutIn) {
+			*in = with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Lat Pulldown"}, Reason: EquipmentBusy, Sets: tenReps})
+		}, []string{"Changes slot 1 Pull Up: done → swapped for Lat Pulldown (equipment_busy)", "Creates movement Lat Pulldown (linked to library lat-pulldown)"}},
+		{"a drop", day1(), nil, func(in *WorkoutIn) { *in = dropped() },
+			[]string{"Changes slot 4 Hip Adduction Machine: done → dropped (time)"}},
+		{"a drop's reason", dropped(), nil, func(in *WorkoutIn) { *in = dropped(); in.Performances[3].Reason = Preference },
+			[]string{"Changes slot 4 Hip Adduction Machine: dropped (time) → dropped (preference)"}},
+		{"an added performance", day1(), nil, func(in *WorkoutIn) { *in = withPlank() }, []string{"Adds Plank (preference)"}},
+		{"an added performance changed", withPlank(), nil, func(in *WorkoutIn) {
+			*in = withPlank()
+			in.Performances[4].Reason = Other
+			in.Performances[4].Sets[0].Value = 45
+		}, []string{"Changes added Plank: added (preference) → added (other), set 1 60 s → 45 s"}},
+		{"an added performance removed", withPlank(), nil, func(*WorkoutIn) {}, []string{"Removes added Plank (preference)"}},
+		{"the gym and the workout's note", day1(), nil, func(in *WorkoutIn) { in.Gym, in.Notes = "City Gym", "felt strong" },
+			[]string{"Changes the gym from Home to City Gym", "Adds a note to the workout"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := stored(t, "wo_stored", recapToday, tt.before, tt.bw)
+			in := day1()
+			tt.after(&in)
+			p := planWorkout(t, replacing(in, w))
+			want := append([]string{header + p.Workout.Gym}, tt.want...)
+			if diff := cmp.Diff(want, p.Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A workout's own note, added, changed or removed.
+func TestPlanWorkoutUpdateNoteEffects(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ before, after, want string }{
+		{"", "felt strong", "Adds a note to the workout"},
+		{"felt strong", "felt weak", "Changes the workout's note"},
+		{"felt strong", "", "Removes the workout's note"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			before, after := day1(), day1()
+			before.Notes, after.Notes = tt.before, tt.after
+			p := planWorkout(t, replacing(after, stored(t, "wo_stored", recapToday, before, nil)))
+			if len(p.Effects) != 2 || p.Effects[1] != tt.want {
+				t.Errorf("effects = %q, want %s", p.Effects, tt.want)
 			}
 		})
 	}
