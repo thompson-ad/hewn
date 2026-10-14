@@ -76,3 +76,21 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 | D2-qa: qa-script run with the owner, incl. redeploy mid-conversation | done 2e99e58 (run locally by the orchestrator at the owner's request: MCP Inspector CLI, an agent under test, an independent judge; production redeploy checked through the owner's connector; 3 agent-behaviour fails fixed by decision 0030 and re-run green; see the run log in docs/qa-script.md) |
 | D2-tag: `make baseline`, `v0.1.0` tagged and pushed | done v0.1.0 (this release commit is the tag; 16 tool contracts frozen in testdata/tools-baseline; TestToolContractsCompatible green against them) |
 | D2-report: final report delivered; §8.4 checklist handed over | done 2026-10-15 (live = v0.1.0 d6aa87b; review queue and §8.4 checklist delivered to the owner) |
+
+## Post-v0.1.0
+
+Work after the tag, one row per item. Contracts only widen from here (`TestToolContractsCompatible` against `testdata/tools-baseline`).
+
+| Item | Status |
+|---|---|
+| R3: names, week and day titles, and `{create}` names capped at 200 characters | done 9fbdf5c (parse error at the line on `markdown`; `create.name` in an import or a recap; an over-long document title too; A09 extended) |
+| R8: unknown-subject warn-log map pruned | done 9fbdf5c (entries an hour old dropped whenever a subject is logged) |
+| R4: A34 asserts the session read's profile | done 9fbdf5c (units, timezone, body, updated_at in `get_next_session` after `update_profile`) |
+| R5: journey test runs qa-script part 2 | done 9fbdf5c (accessory block, resolutions, Belt Squat link; part 3's counts follow from it) |
+| R6: CLAUDE.md's `SessionOut` rule made true | done 9fbdf5c (`get_program`'s overview named as the exception; still 59 lines) |
+| R9: inventory names the real Litestream asset | done 9fbdf5c (`litestream-0.5.17-linux-x86_64.deb`) |
+| L1: manual restore sets files aside in a timestamped directory | done 9fbdf5c |
+| R10/L2: runbook baseline and tag steps match build plan §8.3 | done 9fbdf5c |
+| Design §10.7 describes `go fix -diff` | done 9fbdf5c |
+| Decision 0030 links the 0021 it narrows | done 9fbdf5c (README has no partial-supersession convention, so 0030's Links line only) |
+| Deploy of 9fbdf5c | todo (make check, lint and smoke green; `make deploy` awaits the owner's approval) |
