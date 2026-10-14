@@ -212,7 +212,8 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 
 	targets := map[string]MovementTarget{} // name key → target
 	planned := map[string]int{}            // Key(planned name) → index into imp.Create
-	unlinked := []string{}
+	unlinked := []string{}                 // every name that becomes an unlinked movement (the plan's list)
+	var unresolved []string                // those of them nobody resolved (the warning's list)
 	var counts ResolvedCounts
 	for _, n := range names {
 		unit := MeasureUnit("")
@@ -255,7 +256,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 				if res, err = Resolve(MovementRef{Create: &MovementCreate{}}, ms, lib, defaults); err != nil {
 					return ProgramImport{}, err.At(field)
 				}
-				unlinked = append(unlinked, n.name)
+				unresolved = append(unresolved, n.name)
 			}
 		}
 
@@ -268,6 +269,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 			counts.LibraryNew++
 		case ResolvedUnlinkedNew:
 			counts.UnlinkedNew++
+			unlinked = append(unlinked, n.name)
 		case ResolvedAmbiguous, ResolvedUnresolved: // returned as errors above
 		}
 
@@ -346,14 +348,14 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 
 	imp.Effects = importEffects(imp, ms)
 	imp.Warnings = append([]string{}, req.ParseWarnings...)
-	switch len(unlinked) {
+	switch len(unresolved) {
 	case 0:
 	case 1:
 		imp.Warnings = append(imp.Warnings, "1 name matches none of your movements and no library entry, "+
-			"so it will become an unlinked movement (no demo, family or equipment): "+unlinked[0])
+			"so it will become an unlinked movement (no demo, family or equipment): "+unresolved[0])
 	default:
 		imp.Warnings = append(imp.Warnings, fmt.Sprintf("%d names match none of your movements and no library entry, "+
-			"so they will become unlinked movements (no demo, family or equipment): %s", len(unlinked), strings.Join(unlinked, ", ")))
+			"so they will become unlinked movements (no demo, family or equipment): %s", len(unresolved), strings.Join(unresolved, ", ")))
 	}
 	for _, n := range names {
 		m := imp.movement(targets[n.key], ms)

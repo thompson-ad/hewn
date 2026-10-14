@@ -320,11 +320,28 @@ func TestA04_AnUnresolvedNameBecomesAnUnlinkedMovement(t *testing.T) {
 		t.Errorf("warnings = %q, want one naming the unlinked movements", preview.Warnings)
 	}
 
-	// When they commit, linking one name with {create:{library_id}} and making another unilateral
-	imp := aaron.ImportProgram(t, map[string]any{"markdown": md, "resolutions": []any{
+	// When they preview again, linking one name with {create:{library_id}} and making another unilateral
+	resolutions := []any{
 		map[string]any{"name": "Long Side Hold", "movement": map[string]any{"create": map[string]any{"library_id": "side-plank"}}},
 		map[string]any{"name": "single leg wobble", "movement": map[string]any{"create": map[string]any{"laterality": "unilateral"}}},
-	}})
+	}
+	var resolved importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resolutions": resolutions}), &resolved)
+
+	// Then every name that will become an unlinked movement is listed, the one created on purpose included,
+	// and the warning names only the one nobody resolved
+	if diff := cmp.Diff([]string{"Zercher Carry Of Doom", "Single Leg Wobble"}, resolved.Record.Unlinked); diff != "" {
+		t.Errorf("unlinked with resolutions (-want +got):\n%s", diff)
+	}
+	if resolved.Record.Resolved.UnlinkedNew != 2 {
+		t.Errorf("resolved with resolutions = %+v", resolved.Record.Resolved)
+	}
+	if w := strings.Join(resolved.Warnings, "\n"); !strings.Contains(w, "Zercher Carry Of Doom") || strings.Contains(w, "Single Leg Wobble") {
+		t.Errorf("warnings with resolutions = %q, want only the unresolved name", resolved.Warnings)
+	}
+
+	// When they commit those resolutions
+	imp := aaron.ImportProgram(t, map[string]any{"markdown": md, "resolutions": resolutions})
 	var committed importCommitted
 	if err := json.Unmarshal(imp.Output, &committed); err != nil {
 		t.Fatal(err)

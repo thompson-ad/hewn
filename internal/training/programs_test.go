@@ -166,6 +166,10 @@ func TestPlanImportResolutions(t *testing.T) {
 	if diff := cmp.Diff(ResolvedCounts{Alias: 1, LibraryNew: 2, UnlinkedNew: 1}, imp.Plan.Resolved); diff != "" {
 		t.Errorf("resolved (-want +got):\n%s", diff)
 	}
+	// Wobble becomes an unlinked movement on purpose: it is listed, but raises no warning (below).
+	if diff := cmp.Diff([]string{"Wobble"}, imp.Plan.Unlinked); diff != "" {
+		t.Errorf("unlinked (-want +got):\n%s", diff)
+	}
 	wantCreate := []Movement{
 		{Name: "Side Plank", LibraryID: "side-plank", RepUnit: Seconds, Laterality: Unilateral},
 		{Name: "Pull Up", LibraryID: "pull-up", RepUnit: Reps, Laterality: Bilateral},
