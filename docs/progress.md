@@ -93,7 +93,7 @@ Work after the tag, one row per item. Contracts only widen from here (`TestToolC
 | R10/L2: runbook baseline and tag steps match build plan §8.3 | done 9fbdf5c |
 | Design §10.7 describes `go fix -diff` | done 9fbdf5c |
 | Decision 0030 links the 0021 it narrows | done 9fbdf5c (README has no partial-supersession convention, so 0030's Links line only) |
-| Deploy of 9fbdf5c | todo (make check, lint and smoke green; `make deploy` awaits the owner's approval) |
+| Deploy of 9fbdf5c | done b4cdc99 (deployed with O1–O4 by the outputs session; /up ok b4cdc99. 9fbdf5c alone is red: it swept in O2's unfinished A26 scenario, which b347e02 made green) |
 | O1: history (`last_performances`, `get_progression`) says what a swap replaced and why | done 58e3c4a (`PastPerformance` gains nullable `prescribed: {id, name}` and `reason`; decision 0031; A45; get_progression description; qa-script 4.7 and the journey check them) |
 | O2: `update_workout` effects say what changed | done b347e02 (per slot, set and added performance; gym and note; `Keeps bodyweight …`; `Changes nothing …`; 0029's date and removed-bodyweight effects kept; a move still restates; decision 0032; A26; qa-script 4.6 and the journey) |
 | O3: a planned movement's empty `id` in previews | done 9ba718a (stays `""`: absent or null breaks roadmap §3 rules 2–3; description says so; A23 asserts it; the contract guard now refuses an output that stops being always present; decision 0033) |
