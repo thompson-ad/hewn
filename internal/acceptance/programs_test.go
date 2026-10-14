@@ -829,6 +829,31 @@ func TestA32_SkipAndUnskipASession(t *testing.T) {
 	}
 }
 
+func TestA32_SkipEffectsNameTheNextSessionOnlyWhenItChanges(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	later := map[string]any{"session": map[string]any{"week": 2, "day": 1}}
+
+	// When they skip a later session, and then unskip it
+	var skip, unskip skipCommitted
+	decode(t, aaron.Call(t, "skip_session", later), &skip)
+	later["skipped"] = false
+	decode(t, aaron.Call(t, "skip_session", later), &unskip)
+
+	// Then neither names the next session, which stays Week 1 Day 1, as a recap or a delete would not
+	if diff := cmp.Diff([]string{"Skips Week 2 Day 1"}, skip.Effects); diff != "" {
+		t.Errorf("skip effects (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"Unskips Week 2 Day 1"}, unskip.Effects); diff != "" {
+		t.Errorf("unskip effects (-want +got):\n%s", diff)
+	}
+	if n := unskip.Position.Next; n == nil || n.Ordinal != 1 {
+		t.Errorf("position = %+v", unskip.Position)
+	}
+}
+
 func TestA32_SkippingBeforeTheResumePointIsAConflict(t *testing.T) {
 	t.Parallel()
 	// Given a user who imported the reference program resuming at Week 2 Day 1

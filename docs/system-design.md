@@ -539,7 +539,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
   - `null` unlinks.
   - If the movement has **no performances**, linking adopts the entry's `rep_unit` and `laterality` (this is how an import-created unlinked movement gets corrected). If it has history, they are kept and a warning says they differ from the entry.
   - Linking to an entry already linked by another of the user's movements is allowed with a warning (*two movements now share this entry; names matching it will be ambiguous*).
-- **`skip_session(session, skipped=true, reason?)`**: active program only. With `skipped=true`, a session that has a workout is `conflict`; a `before_resume` or already-skipped session is `conflict`. With `skipped=false`, the skip is removed; none → `not_found`.
+- **`skip_session(session, skipped=true, reason?)`**: active program only. With `skipped=true`, a session that has a workout is `conflict`; a `before_resume` or already-skipped session is `conflict`. With `skipped=false`, the skip is removed; none → `not_found`. The effects are `Skips <session>[ (<reason>)]` or `Unskips <session>`, then the next session only when it changes, as for the other writes (decision 0034).
 - **`update_profile(mode, body?, units?, timezone?)`**: `replace` sets body to the input (required, may be empty); `append` sets body to trimmed old + `\n\n` + trimmed input. `units` ∈ {kg, lb}; `timezone` must be accepted by `time.LoadLocation`.
 
 ### 5.7 Dates, units, bodyweight
@@ -1054,7 +1054,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A29 | §5.5, §7 | `get_progression(family)` aggregates two movements linked to the same family and excludes unlinked movements. |
 | A30 | §5.5 | `list_recent_workouts` and `list_movements` work. `search_library` filters by query, family, `uses_equipment`, `available_equipment` and `movement_pattern`, and reports a `total`. |
 | A31 | §5.6 | Link, relink and unlink. Metadata is adopted only when the movement has no history; otherwise a warning. |
-| A32 | §5.6, §6 | Skip and unskip. Skipping a session that has a workout, or is `before_resume`, is `conflict`. |
+| A32 | §5.6, §6 | Skip and unskip. Skipping a session that has a workout, or is `before_resume`, is `conflict`. The effects name the next session only when it changes. |
 | A33 | §6 | Recording Day 3 before Day 2 leaves Day 2 as next. |
 | A34 | §5.6 | `update_profile` replace and append work; units and timezone are validated; `get_profile` and the session read reflect them. |
 | A35 | §7 | Negative and zero loads are stored. The load unit is defaulted, and a unit without a load is invalid. |

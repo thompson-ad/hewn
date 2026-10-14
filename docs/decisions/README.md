@@ -54,3 +54,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0031](0031-history-says-what-a-swap-replaced-and-why.md) | History says what a swap replaced and why |
 | [0032](0032-a-correction-says-what-it-changes.md) | A correction's effects say what it changes, and only that |
 | [0033](0033-a-planned-movement-keeps-an-empty-id.md) | A planned movement's id stays an empty string, and an output that was always present stays so |
+| [0034](0034-a-skip-names-the-next-session-only-when-it-changes.md) | A skip names the next session only when it changes |

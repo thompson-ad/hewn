@@ -537,6 +537,7 @@ type SkipPlan struct {
 // PlanSkip decides a skip_session (design §5.6): only in the active
 // program; a session with a workout, one before the resume point, or one
 // already skipped cannot be skipped; only a skipped session can be unskipped.
+// The effects name the next session only when it changes (decision 0034).
 // Error fields are the tool's input names.
 func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string) (SkipPlan, *Error) {
 	if active == nil {
@@ -589,10 +590,6 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 		}
 	}
 	p.Position = ComputePosition(after, active.ResumeOrdinal)
-	if p.Position.Next == nil {
-		p.Effects = append(p.Effects, "The program becomes complete")
-	} else {
-		p.Effects = append(p.Effects, "Next session becomes "+SessionLabel(*p.Position.Next))
-	}
+	p.Effects = append(p.Effects, nextEffect(ComputePosition(active.Sessions, active.ResumeOrdinal), p.Position)...)
 	return p, nil
 }

@@ -382,13 +382,13 @@ func TestPlanSkip(t *testing.T) {
 		{"skip a later session, no reason", SessionRef{Week: 3, Day: 2}, true, "", SkipPlan{
 			ProgramID: "prg_x", Ordinal: 6, Skip: true,
 			Record:   SkipRecord{Session: Labelled(6, 3, 2, ""), Status: StatusSkipped},
-			Effects:  []string{"Skips Week 3 Day 2", "Next session becomes Week 1 Day 2"},
+			Effects:  []string{"Skips Week 3 Day 2"},
 			Position: Position{Next: new(Labelled(2, 1, 2, "")), CompletedSessions: 4, TotalSessions: 6},
 		}},
 		{"unskip", SessionRef{Ordinal: 4}, false, "", SkipPlan{
 			ProgramID: "prg_x", Ordinal: 4, Skip: false,
 			Record:   SkipRecord{Session: Labelled(4, 2, 2, ""), Status: StatusPending},
-			Effects:  []string{"Unskips Week 2 Day 2", "Next session becomes Week 1 Day 2"},
+			Effects:  []string{"Unskips Week 2 Day 2"},
 			Position: Position{Next: new(Labelled(2, 1, 2, "")), CompletedSessions: 2, TotalSessions: 6},
 		}},
 	}
@@ -403,6 +403,21 @@ func TestPlanSkip(t *testing.T) {
 				t.Errorf("PlanSkip (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// Unskipping a session before the next one makes it next again, and says so.
+func TestPlanSkipUnskipBeforeTheNextSession(t *testing.T) {
+	t.Parallel()
+	a := &ActiveProgram{ID: "prg_y", ResumeOrdinal: 1, Sessions: program()}
+	a.Sessions[0].Workouts = 1
+	a.Sessions[1].Skipped = true
+	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"Unskips Week 1 Day 2", "Next session becomes Week 1 Day 2"}, got.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
 	}
 }
 
