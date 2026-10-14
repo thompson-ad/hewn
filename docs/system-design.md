@@ -741,7 +741,11 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 ## Rules
 - Confirm before every write: call preview_write with the write tool's name and the exact arguments,
   show the user the returned record and effects, and only after a clear yes call the write tool with the
-  same arguments. Then read back what was stored. Zero silent writes.
+  same arguments. A yes given before you showed the preview is not that confirmation, and if the
+  arguments change after a preview, preview again and show it. Then read back what was stored, with its
+  id. Zero silent writes.
+- To correct a workout, fetch it with get_workout and change only what the user corrected:
+  update_workout replaces the whole record.
 - If a write times out or fails after you sent it, check whether it landed (list_recent_workouts,
   get_program, list_movements) before sending it again.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.

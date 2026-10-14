@@ -50,3 +50,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0027](0027-contract-guard-and-sweep-as-built.md) | The contract guard and the sweep as built: what counts as a break, and every tool has a case |
 | [0028](0028-reconciled-phase-decisions.md) | Reconciled: phase decisions that changed a rule but had no record |
 | [0029](0029-a-correction-keeps-its-date-and-says-what-it-removes.md) | A correction keeps its workout's date and says what it changes; a recap's library name cannot take a used name |
+| [0030](0030-confirmation-is-a-yes-to-the-shown-preview.md) | The confirmation is a yes to the preview the user was shown; corrections start from the stored workout |

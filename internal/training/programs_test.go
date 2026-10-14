@@ -1,6 +1,8 @@
 package training
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +87,7 @@ func TestPlanImportFreshUser(t *testing.T) {
 	}
 	wantEffects := []string{
 		`Imports "Test Program": 1 week, 2 sessions, 3 slots`,
-		"Creates 2 movements linked to the library",
+		"Creates 2 movements linked to the library: Pull Up → library pull-up, Side Plank → library side-plank",
 		"Next session becomes Week 1 Day 1",
 	}
 	if diff := cmp.Diff(wantEffects, imp.Effects); diff != "" {
@@ -143,7 +145,7 @@ func TestPlanImportUnresolvedNamesBecomeUnlinked(t *testing.T) {
 	if diff := cmp.Diff([]string{wantWarning}, imp.Warnings); diff != "" {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
-	if !strings.Contains(strings.Join(imp.Effects, "\n"), "Creates 2 unlinked movements: Sled Hold, Banded Wobble") {
+	if !strings.Contains(strings.Join(imp.Effects, "\n"), "Creates 2 unlinked movements: Sled Hold (seconds), Banded Wobble") {
 		t.Errorf("effects = %q", imp.Effects)
 	}
 }
@@ -193,6 +195,25 @@ func TestPlanImportResolutions(t *testing.T) {
 	}
 }
 
+func TestPlanImportEffectsCountLargeLinkedCreations(t *testing.T) {
+	t.Parallel()
+	var slots []DraftSlot
+	for _, n := range []string{"Pull Up", "BB Bent Over Row", "Flat BB Bench Press", "Standing BB Shoulder Press", "Cable Face Pulls",
+		"EZ Bar Preacher Curl", "Single Leg Dumbbell RDL", "DB Split Squat (Opposite Hand)", "One-Arm DB Row", "Single Arm Press Around", "Side Plank"} {
+		slots = append(slots, reps(n, 3, 8, 10))
+	}
+	imp := plan(t, ImportRequest{Draft: draft(slots)}, Movements{}, nil)
+	n := len(imp.Create)
+	if n <= 10 {
+		t.Fatalf("created %d linked movements, want more than 10 for this case", n)
+	}
+	// More than ten linked creations are counted, not listed.
+	want := fmt.Sprintf("Creates %d movements linked to the library", n)
+	if !slices.Contains(imp.Effects, want) {
+		t.Errorf("effects = %q, want %q", imp.Effects, want)
+	}
+}
+
 func TestPlanImportSharesAPlannedMovement(t *testing.T) {
 	t.Parallel()
 	// The second name is the source_name of the first one's library entry.
@@ -233,7 +254,7 @@ func TestPlanImportResumeAndReplace(t *testing.T) {
 	}
 	wantEffects := []string{
 		`Imports "New": 1 week, 3 sessions, 3 slots`,
-		"Creates 1 movement linked to the library",
+		"Creates 1 movement linked to the library: Pull Up → library pull-up",
 		`Replaces the active program "Old" (2 sessions completed); its workouts stay in your history`,
 		"Starts at Week 1 Day 3: marks the 2 sessions before it complete",
 		"Next session becomes Week 1 Day 3",

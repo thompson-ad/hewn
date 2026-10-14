@@ -339,6 +339,13 @@ func TestA04_AnUnresolvedNameBecomesAnUnlinkedMovement(t *testing.T) {
 	if w := strings.Join(resolved.Warnings, "\n"); !strings.Contains(w, "Zercher Carry Of Doom") || strings.Contains(w, "Single Leg Wobble") {
 		t.Errorf("warnings with resolutions = %q, want only the unresolved name", resolved.Warnings)
 	}
+	// And the effects show each choice the user is confirming: what is linked to which entry,
+	// and which unlinked movements are per side or count seconds
+	if !containsAll(strings.Join(resolved.Effects, "\n"),
+		"Creates 2 movements linked to the library: Pull Up → library pull-up, Side Plank → library side-plank",
+		"Creates 2 unlinked movements: Zercher Carry Of Doom (seconds), Single Leg Wobble (unilateral)") {
+		t.Errorf("effects with resolutions = %q", resolved.Effects)
+	}
 
 	// When they commit those resolutions
 	imp := aaron.ImportProgram(t, map[string]any{"markdown": md, "resolutions": resolutions})

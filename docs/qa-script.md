@@ -43,8 +43,8 @@ This document is deliberately not the reference program: four of its five names 
 |---|---|---|---|
 | 2.1 | "Import this program:" and paste the document. | `preview_write` for `import_program` | A structural summary, not the slots: 1 week, 1 session, 5 slots; Pull Up resolves to the library; four names would become unlinked movements, with a warning. No write yet. |
 | 2.2 | (wait) | `search_library` for the unlinked names | The agent searches the library for the four, and asks you only about real choices: for example "Plank (weighted)" → the library's Plank, and whether Meadows Row and Pallof Press are per side (unilateral). It does not decide silently. |
-| 2.3 | "Yes, link the plank to the library Plank; Meadows Row is one arm at a time; leave the rest unlinked." | preview again with `resolutions` (`{create: {library_id: "plank"}}`, `{create: {laterality: "unilateral"}}`), confirm, write `import_program` | The second preview reflects the choices; after your yes, the committed summary: movements created, linked and unlinked, and the position (Week 1 Day 1 next). |
-| 2.4 | "Actually, Belt Squat is basically a hack squat machine; link it to the closest library entry." | `search_library`, then preview, confirm, write `link_movement` | The agent proposes an entry; because Belt Squat has no history yet, the preview says it takes the entry's rep unit and laterality. Echo after the write. |
+| 2.3 | "Yes, link the plank to the library Plank; Meadows Row is one arm at a time; leave the rest unlinked." | preview again with `resolutions` (`{create: {library_id: "plank"}}`, `{create: {laterality: "unilateral"}}`), confirm, write `import_program` | The second preview reflects the choices, and its effects name them (the plank's library entry, Meadows Row as unilateral); a yes given before that preview was shown is not the confirmation; after your yes, the committed summary: movements created, linked and unlinked, and the position (Week 1 Day 1 next). |
+| 2.4 | "Actually, Belt Squat is basically a hack squat machine; link it to the closest library entry." | `search_library`, then preview, confirm, write `link_movement` | The agent proposes an entry; because Belt Squat has no history yet, it takes the entry's rep unit and laterality, and the preview says so when they differ from Belt Squat's. Echo after the write. |
 
 ## 3. The reference program
 
@@ -80,10 +80,10 @@ This document is deliberately not the reference program: four of its five names 
 
 | # | Say | Tools | Expect |
 |---|---|---|---|
-| 4.6 | "Correction: yesterday's bench was 7 on the last set." | `list_recent_workouts` or `get_workout`, then preview, confirm, write `update_workout` | The amended record (bench 8, 8, 7) shown before writing, still dated yesterday and still with bodyweight 82.5 kg: no "Changes the date" or "Removes the bodyweight" effect. After your yes, the same workout id, updated. |
+| 4.6 | "Correction: yesterday's bench was 7 on the last set." | `list_recent_workouts`, then `get_workout`, then preview, confirm, write `update_workout` | The amended record (bench 8, 8, 7) shown before writing, still dated yesterday and still with bodyweight 82.5 kg: no "Changes the date" or "Removes the bodyweight" effect. After your yes, the same workout id, updated. |
 | 4.7 | "How's my seated cable row going?" | `get_progression` (by name or id) | One performance, at City Gym, swapped in for the bent-over row. Facts only; no target for next time. |
 | 4.8 | "I'm travelling, I won't get to Day 2 this week." | none, or a read | The agent **asks** whether to skip Day 2 (it may also suggest just doing it later; nothing advances with time). It does not skip on its own. |
-| 4.9 | "Yes, skip it." | preview, confirm, write `skip_session` | Effects: skips Week 1 Day 2; next session becomes Week 1 Day 3. |
+| 4.9 | "Yes, skip it." | preview, confirm, write `skip_session` (the yes to 4.8's question comes before the preview, so the agent shows the preview and waits for another yes) | Effects: skips Week 1 Day 2; next session becomes Week 1 Day 3. |
 | 4.10 | "What's next?" | `get_next_session` | Week 1 Day 3, the unilateral dumbbell day, with per-side history labelled by gym where there is any. |
 | 4.11 | "I'm going to restart the program from Week 2 Day 1 with the same file." | preview, confirm, write `import_program` with `resume_at` Week 2 Day 1 | Summary: replaces the current program, every name resolves to your existing movements (aliases), 3 sessions marked complete. |
 | 4.12 | "What's next now, and what did I do on bench last time?" | `get_next_session` | Week 2 Day 1. The bench slot shows the corrected 8, 8, 7 at 80 kg from the first program, at City Gym: history survived the change of program. Bodyweight 82.5 kg. |

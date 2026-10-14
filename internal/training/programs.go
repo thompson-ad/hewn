@@ -412,17 +412,33 @@ func importEffects(imp ProgramImport, ms Movements) []string {
 	}
 	effects := []string{fmt.Sprintf("Imports %q: %s, %s, %s", imp.Title,
 		plural(len(imp.Weeks), "week", "weeks"), plural(len(imp.Sessions), "session", "sessions"), plural(slots, "slot", "slots"))}
-	var linked int
-	var unlinked []string
+	// Name what the user is confirming: each link (up to ten; a whole program is counted),
+	// and each unlinked movement with whatever it doesn't take by default.
+	var linked, unlinked []string
 	for _, m := range imp.Create {
 		if m.LibraryID != "" {
-			linked++
+			linked = append(linked, m.Name+" → library "+m.LibraryID)
+			continue
+		}
+		var notes []string
+		if m.Laterality != Bilateral {
+			notes = append(notes, string(m.Laterality))
+		}
+		if m.RepUnit != Reps {
+			notes = append(notes, string(m.RepUnit))
+		}
+		if len(notes) > 0 {
+			unlinked = append(unlinked, m.Name+" ("+strings.Join(notes, ", ")+")")
 		} else {
 			unlinked = append(unlinked, m.Name)
 		}
 	}
-	if linked > 0 {
-		effects = append(effects, "Creates "+plural(linked, "movement", "movements")+" linked to the library")
+	switch n := len(linked); {
+	case n == 0:
+	case n <= 10:
+		effects = append(effects, "Creates "+plural(n, "movement", "movements")+" linked to the library: "+strings.Join(linked, ", "))
+	default:
+		effects = append(effects, "Creates "+plural(n, "movement", "movements")+" linked to the library")
 	}
 	if len(unlinked) > 0 {
 		effects = append(effects, "Creates "+plural(len(unlinked), "unlinked movement", "unlinked movements")+": "+strings.Join(unlinked, ", "))
