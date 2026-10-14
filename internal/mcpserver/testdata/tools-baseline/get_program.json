@@ -1,0 +1,581 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Program overview: the active program's weeks and sessions with each session's status, slot count and workouts, the user's position, and earlier programs. Optionally one week in detail with every slot's movement and prescription, or the submitted document. Not for recording or reading workouts.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "include_source_document": {
+        "description": "also return the submitted markdown, byte for byte",
+        "type": "boolean"
+      },
+      "week": {
+        "description": "a week to return in detail, with every slot's movement and prescription",
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "name": "get_program",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "position": {
+        "additionalProperties": false,
+        "description": "where the user is; null when there is no active program",
+        "properties": {
+          "completed_sessions": {
+            "description": "sessions with a workout, a skip, or before the resume point",
+            "type": "integer"
+          },
+          "next": {
+            "additionalProperties": false,
+            "description": "the first session in program order that is not completed; null when the program is complete",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "program_complete": {
+            "description": "every session is completed",
+            "type": "boolean"
+          },
+          "total_sessions": {
+            "description": "sessions in the program",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next",
+          "completed_sessions",
+          "total_sessions",
+          "program_complete"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "previous_programs": {
+        "description": "programs this user imported before, newest first; their workouts stay in history",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "created_at": {
+              "description": "when it was imported, UTC RFC 3339",
+              "type": "string"
+            },
+            "id": {
+              "description": "the program's id",
+              "type": "string"
+            },
+            "title": {
+              "description": "the program's title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "created_at"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "program": {
+        "additionalProperties": false,
+        "description": "the active program; null when there is none",
+        "properties": {
+          "created_at": {
+            "description": "when it was imported, UTC RFC 3339",
+            "type": "string"
+          },
+          "id": {
+            "description": "the program's id",
+            "type": "string"
+          },
+          "library_version": {
+            "description": "the movement library version it was imported against",
+            "type": "string"
+          },
+          "resume_at": {
+            "additionalProperties": false,
+            "description": "the session the import resumed at; earlier sessions count as completed",
+            "properties": {
+              "day": {
+                "description": "the session's day within its week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "ordinal": {
+                "description": "the session's position in program order, from 1",
+                "type": "integer"
+              },
+              "title": {
+                "description": "the day's title from the program; null when it has none",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "week": {
+                "description": "the session's week; null when the program has no weeks",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "ordinal",
+              "week",
+              "day",
+              "title"
+            ],
+            "type": "object"
+          },
+          "title": {
+            "description": "the program's title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "library_version",
+          "resume_at"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "source_document": {
+        "description": "the submitted markdown, when asked for",
+        "type": "string"
+      },
+      "status": {
+        "description": "ok, or no_active_program when nothing has been imported",
+        "enum": [
+          "ok",
+          "no_active_program"
+        ],
+        "type": "string"
+      },
+      "week_detail": {
+        "additionalProperties": false,
+        "description": "the requested week with its slots",
+        "properties": {
+          "notes": {
+            "description": "the week's notes; null when none",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sessions": {
+            "description": "the week's sessions in order, with their slots",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "day": {
+                  "description": "the day within the week",
+                  "type": "integer"
+                },
+                "ordinal": {
+                  "description": "the session's position in program order",
+                  "type": "integer"
+                },
+                "slots": {
+                  "description": "the session's slots in order",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "document_name": {
+                        "description": "the exercise name as the program wrote it",
+                        "type": "string"
+                      },
+                      "movement": {
+                        "additionalProperties": false,
+                        "description": "the user's movement this slot prescribes",
+                        "properties": {
+                          "id": {
+                            "description": "the movement's id",
+                            "type": "string"
+                          },
+                          "laterality": {
+                            "description": "unilateral movements are recorded per side",
+                            "enum": [
+                              "bilateral",
+                              "unilateral",
+                              "alternating"
+                            ],
+                            "type": "string"
+                          },
+                          "library": {
+                            "additionalProperties": false,
+                            "description": "the library entry it links to; null when unlinked",
+                            "properties": {
+                              "caution_tags": {
+                                "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "null",
+                                  "array"
+                                ]
+                              },
+                              "demo_url": {
+                                "description": "demo video",
+                                "type": "string"
+                              },
+                              "equipment": {
+                                "description": "everything the movement needs",
+                                "items": {
+                                  "enum": [
+                                    "back_extension_bench",
+                                    "band",
+                                    "barbell",
+                                    "bodyweight",
+                                    "box",
+                                    "cable",
+                                    "dip_station",
+                                    "dumbbell",
+                                    "ez_bar",
+                                    "ghd",
+                                    "kettlebell",
+                                    "machine",
+                                    "preacher_bench",
+                                    "pull_up_bar",
+                                    "smith_machine",
+                                    "trap_bar",
+                                    "trx"
+                                  ],
+                                  "type": "string"
+                                },
+                                "type": [
+                                  "null",
+                                  "array"
+                                ]
+                              },
+                              "family": {
+                                "description": "substitution group: movements in one family fill the same slot",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "the library entry's id",
+                                "type": "string"
+                              },
+                              "load_progression": {
+                                "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "the library entry's name",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "family",
+                              "equipment",
+                              "demo_url",
+                              "load_progression",
+                              "caution_tags"
+                            ],
+                            "type": [
+                              "null",
+                              "object"
+                            ]
+                          },
+                          "name": {
+                            "description": "the movement's name",
+                            "type": "string"
+                          },
+                          "rep_unit": {
+                            "description": "what its sets count",
+                            "enum": [
+                              "reps",
+                              "seconds"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "laterality",
+                          "rep_unit",
+                          "library"
+                        ],
+                        "type": "object"
+                      },
+                      "position": {
+                        "description": "the slot's place in the session, from 1",
+                        "type": "integer"
+                      },
+                      "prescription": {
+                        "additionalProperties": false,
+                        "description": "sets and the rep or seconds range",
+                        "properties": {
+                          "max": {
+                            "description": "top of the rep or seconds range; equal to min for a single number",
+                            "type": "integer"
+                          },
+                          "min": {
+                            "description": "bottom of the rep or seconds range",
+                            "type": "integer"
+                          },
+                          "sets": {
+                            "description": "number of sets; for a unilateral movement, sets per side",
+                            "type": "integer"
+                          },
+                          "unit": {
+                            "description": "what min and max count",
+                            "enum": [
+                              "reps",
+                              "seconds"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sets",
+                          "min",
+                          "max",
+                          "unit"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "position",
+                      "document_name",
+                      "movement",
+                      "prescription"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "status": {
+                  "description": "completed, skipped, before_resume, or pending",
+                  "enum": [
+                    "completed",
+                    "skipped",
+                    "before_resume",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                "title": {
+                  "description": "the day's title; null when none",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "ordinal",
+                "day",
+                "title",
+                "status",
+                "slots"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "title": {
+            "description": "the week's title",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "week": {
+            "description": "the week number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "week",
+          "title",
+          "notes",
+          "sessions"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "weeks": {
+        "description": "the program's weeks in order, each with its sessions",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "notes": {
+              "description": "the week's notes from the program; null when none",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "sessions": {
+              "description": "the week's sessions in order",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "day": {
+                    "description": "the day within the week; null without a week",
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "last_performed_on": {
+                    "description": "the latest of those workouts' dates; null when none",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "ordinal": {
+                    "description": "the session's position in program order",
+                    "type": "integer"
+                  },
+                  "slot_count": {
+                    "description": "prescribed movements in the session",
+                    "type": "integer"
+                  },
+                  "status": {
+                    "description": "completed (has a workout), skipped, before_resume, or pending",
+                    "enum": [
+                      "completed",
+                      "skipped",
+                      "before_resume",
+                      "pending"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "the day's title; null when none",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "workout_count": {
+                    "description": "workouts recorded against the session",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "ordinal",
+                  "day",
+                  "title",
+                  "slot_count",
+                  "status",
+                  "workout_count",
+                  "last_performed_on"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "title": {
+              "description": "the week's title",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "week": {
+              "description": "the week number; null for sessions without a week",
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "required": [
+            "week",
+            "title",
+            "notes",
+            "sessions"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "status",
+      "program",
+      "position",
+      "weeks",
+      "previous_programs"
+    ],
+    "type": "object"
+  },
+  "title": "Get the program"
+}

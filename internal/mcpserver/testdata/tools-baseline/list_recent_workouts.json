@@ -1,0 +1,168 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Lists the user's most recent workouts, newest first, each with its session, date, gym and a one-line summary of every performance, for audit and correction. Not for a movement's progression.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "description": "how many workouts to return, 1–20; default 5",
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "name": "list_recent_workouts",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "total": {
+        "description": "how many workouts the user has recorded in all",
+        "type": "integer"
+      },
+      "workouts": {
+        "description": "the newest workouts, by date and then by when they were recorded",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "gym": {
+              "description": "where it was done",
+              "type": "string"
+            },
+            "id": {
+              "description": "the workout's id",
+              "type": "string"
+            },
+            "notes": {
+              "description": "the workout's note; null when none",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "performances": {
+              "description": "each performance in order, summarised",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "movement_name": {
+                    "description": "the movement performed; for a dropped slot, the slot's movement",
+                    "type": "string"
+                  },
+                  "set_count": {
+                    "description": "how many sets were recorded",
+                    "type": "integer"
+                  },
+                  "slot": {
+                    "description": "the slot's position; null when added",
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "status": {
+                    "description": "done, swapped, dropped or added",
+                    "enum": [
+                      "done",
+                      "swapped",
+                      "dropped",
+                      "added"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "status",
+                  "movement_name",
+                  "set_count"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "performed_on": {
+              "description": "the local date it was done",
+              "type": "string"
+            },
+            "program_id": {
+              "description": "the program the session belongs to",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "session": {
+              "additionalProperties": false,
+              "description": "the session it answers",
+              "properties": {
+                "day": {
+                  "description": "the session's day within its week; null when the program has no weeks",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "ordinal": {
+                  "description": "the session's position in program order, from 1",
+                  "type": "integer"
+                },
+                "title": {
+                  "description": "the day's title from the program; null when it has none",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "week": {
+                  "description": "the session's week; null when the program has no weeks",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "ordinal",
+                "week",
+                "day",
+                "title"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "performed_on",
+            "gym",
+            "program_id",
+            "session",
+            "notes",
+            "performances"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "total",
+      "workouts"
+    ],
+    "type": "object"
+  },
+  "title": "List recent workouts"
+}

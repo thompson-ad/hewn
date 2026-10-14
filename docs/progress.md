@@ -74,5 +74,5 @@ Status values: `todo` · `done <sha>` · `done <sha> (note)`.
 |---|---|
 | D2-deploy: final sha live, restore-check | done da69361 (/up ok da69361; metadata exact; 401 + resource_metadata; Litestream replicating; restore-check integrity ok, every table live = restored) |
 | D2-qa: qa-script run with the owner, incl. redeploy mid-conversation | done 2e99e58 (run locally by the orchestrator at the owner's request: MCP Inspector CLI, an agent under test, an independent judge; production redeploy checked through the owner's connector; 3 agent-behaviour fails fixed by decision 0030 and re-run green; see the run log in docs/qa-script.md) |
-| D2-tag: `make baseline`, `v0.1.0` tagged and pushed | todo |
+| D2-tag: `make baseline`, `v0.1.0` tagged and pushed | done v0.1.0 (this release commit is the tag; 16 tool contracts frozen in testdata/tools-baseline; TestToolContractsCompatible green against them) |
 | D2-report: final report delivered; §8.4 checklist handed over | todo |

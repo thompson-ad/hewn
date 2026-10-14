@@ -1,0 +1,385 @@
+{
+  "annotations": {
+    "destructiveHint": "nil (means true)",
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": true
+  },
+  "description": "Progression history: one movement's performances (by movement id, or by any of its names), or every performance of the user's movements linked to one library family, newest first, across programs and gyms. Each performance has its date, gym and sets per side; dropped slots are left out. Raw facts only: nothing is precomputed. Not for the next session.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "family": {
+        "description": "a library family: every movement of the user's linked to an entry in it; give this, movement_id or name",
+        "type": "string"
+      },
+      "limit": {
+        "description": "how many performances to return, 1–100; default 10",
+        "type": "integer"
+      },
+      "movement_id": {
+        "description": "one of the user's movement ids (mov_…); give this, name or family",
+        "type": "string"
+      },
+      "name": {
+        "description": "a name or alias of one of the user's movements; give this, movement_id or family",
+        "type": "string"
+      },
+      "since": {
+        "description": "only performances done on or after this local date, YYYY-MM-DD",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "get_progression",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "family": {
+        "description": "the family asked for, or the movement's library family; null for an unlinked movement",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "movements": {
+        "description": "the movements covered",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "description": "the movement's id",
+              "type": "string"
+            },
+            "laterality": {
+              "description": "unilateral movements are recorded per side",
+              "enum": [
+                "bilateral",
+                "unilateral",
+                "alternating"
+              ],
+              "type": "string"
+            },
+            "library": {
+              "additionalProperties": false,
+              "description": "the library entry it links to; null when unlinked",
+              "properties": {
+                "caution_tags": {
+                  "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "demo_url": {
+                  "description": "demo video",
+                  "type": "string"
+                },
+                "equipment": {
+                  "description": "everything the movement needs",
+                  "items": {
+                    "enum": [
+                      "back_extension_bench",
+                      "band",
+                      "barbell",
+                      "bodyweight",
+                      "box",
+                      "cable",
+                      "dip_station",
+                      "dumbbell",
+                      "ez_bar",
+                      "ghd",
+                      "kettlebell",
+                      "machine",
+                      "preacher_bench",
+                      "pull_up_bar",
+                      "smith_machine",
+                      "trap_bar",
+                      "trx"
+                    ],
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "family": {
+                  "description": "substitution group: movements in one family fill the same slot",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "the library entry's id",
+                  "type": "string"
+                },
+                "load_progression": {
+                  "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "the library entry's name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "family",
+                "equipment",
+                "demo_url",
+                "load_progression",
+                "caution_tags"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "name": {
+              "description": "the movement's name",
+              "type": "string"
+            },
+            "rep_unit": {
+              "description": "what its sets count",
+              "enum": [
+                "reps",
+                "seconds"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "laterality",
+            "rep_unit",
+            "library"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "performances": {
+        "description": "the newest performances, at most limit",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "gym": {
+              "description": "where it was done; machine loads differ between gyms",
+              "type": "string"
+            },
+            "movement": {
+              "additionalProperties": false,
+              "description": "the movement performed",
+              "properties": {
+                "id": {
+                  "description": "the movement's id",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "the movement's name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "notes": {
+              "description": "the performance's note; null when none",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "performed_on": {
+              "description": "the local date it was done",
+              "type": "string"
+            },
+            "program_id": {
+              "description": "the program of the session the workout answered",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "session": {
+              "additionalProperties": false,
+              "description": "the session the workout answered",
+              "properties": {
+                "day": {
+                  "description": "the session's day within its week; null when the program has no weeks",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "ordinal": {
+                  "description": "the session's position in program order, from 1",
+                  "type": "integer"
+                },
+                "title": {
+                  "description": "the day's title from the program; null when it has none",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "week": {
+                  "description": "the session's week; null when the program has no weeks",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "ordinal",
+                "week",
+                "day",
+                "title"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "sets": {
+              "description": "the sets in order, each with its side",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "load": {
+                    "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "load_unit": {
+                    "description": "the load's unit; null when there is no load",
+                    "enum": [
+                      "kg",
+                      "lb",
+                      null
+                    ],
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "notes": {
+                    "description": "the set's note; null when none",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "position": {
+                    "description": "the set's place in the performance, from 1",
+                    "type": "integer"
+                  },
+                  "side": {
+                    "description": "left or right for a unilateral movement, none otherwise",
+                    "enum": [
+                      "left",
+                      "right",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "what value counts",
+                    "enum": [
+                      "reps",
+                      "seconds"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "description": "reps or seconds actually done",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "position",
+                  "side",
+                  "value",
+                  "unit",
+                  "load",
+                  "load_unit",
+                  "notes"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "status": {
+              "description": "done as prescribed, swapped in for another slot's movement, or added",
+              "enum": [
+                "done",
+                "swapped",
+                "dropped",
+                "added"
+              ],
+              "type": "string"
+            },
+            "workout_id": {
+              "description": "the workout it belongs to",
+              "type": "string"
+            }
+          },
+          "required": [
+            "workout_id",
+            "performed_on",
+            "gym",
+            "program_id",
+            "session",
+            "status",
+            "movement",
+            "sets",
+            "notes"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "scope": {
+        "description": "movement or family",
+        "enum": [
+          "movement",
+          "family"
+        ],
+        "type": "string"
+      },
+      "total": {
+        "description": "how many performances match in all",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "scope",
+      "family",
+      "movements",
+      "total",
+      "performances"
+    ],
+    "type": "object"
+  },
+  "title": "Get a progression"
+}

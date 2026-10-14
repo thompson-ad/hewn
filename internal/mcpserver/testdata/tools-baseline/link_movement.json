@@ -1,0 +1,196 @@
+{
+  "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+  },
+  "description": "Links one of the user's movements to a library entry, relinks it to another, or with library_id null unlinks it. A movement with no performances takes the entry's rep unit and laterality; one with history keeps its own. History stays with the movement whatever it links to. Not for renaming or merging movements. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "library_id": {
+        "description": "the library entry to link it to; null unlinks it",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "movement_id": {
+        "description": "the movement to link (mov_…)",
+        "type": "string"
+      }
+    },
+    "required": [
+      "movement_id",
+      "library_id"
+    ],
+    "type": "object"
+  },
+  "name": "link_movement",
+  "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "effects": {
+        "description": "what the write did, in words",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "mode": {
+        "description": "always committed: the write was stored",
+        "type": "string"
+      },
+      "record": {
+        "additionalProperties": false,
+        "description": "what was stored",
+        "properties": {
+          "aliases": {
+            "description": "the movement's other names, which resolve to it like its name",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "id": {
+            "description": "the movement's id",
+            "type": "string"
+          },
+          "laterality": {
+            "description": "unilateral movements are recorded per side",
+            "enum": [
+              "bilateral",
+              "unilateral",
+              "alternating"
+            ],
+            "type": "string"
+          },
+          "library": {
+            "additionalProperties": false,
+            "description": "the library entry it links to; null when unlinked",
+            "properties": {
+              "caution_tags": {
+                "description": "screening flags such as axial_compression or deep_knee_flexion; empty when none",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "demo_url": {
+                "description": "demo video",
+                "type": "string"
+              },
+              "equipment": {
+                "description": "everything the movement needs",
+                "items": {
+                  "enum": [
+                    "back_extension_bench",
+                    "band",
+                    "barbell",
+                    "bodyweight",
+                    "box",
+                    "cable",
+                    "dip_station",
+                    "dumbbell",
+                    "ez_bar",
+                    "ghd",
+                    "kettlebell",
+                    "machine",
+                    "preacher_bench",
+                    "pull_up_bar",
+                    "smith_machine",
+                    "trap_bar",
+                    "trx"
+                  ],
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "family": {
+                "description": "substitution group: movements in one family fill the same slot",
+                "type": "string"
+              },
+              "id": {
+                "description": "the library entry's id",
+                "type": "string"
+              },
+              "load_progression": {
+                "description": "how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only",
+                "type": "string"
+              },
+              "name": {
+                "description": "the library entry's name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "family",
+              "equipment",
+              "demo_url",
+              "load_progression",
+              "caution_tags"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "name": {
+            "description": "the movement's name",
+            "type": "string"
+          },
+          "rep_unit": {
+            "description": "what its sets count",
+            "enum": [
+              "reps",
+              "seconds"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "laterality",
+          "rep_unit",
+          "library",
+          "aliases"
+        ],
+        "type": "object"
+      },
+      "warnings": {
+        "description": "things worth telling the user; none of them stopped the write",
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "mode",
+      "record",
+      "effects",
+      "warnings"
+    ],
+    "type": "object"
+  },
+  "title": "Link a movement to the library"
+}
