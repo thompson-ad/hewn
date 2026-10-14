@@ -94,9 +94,11 @@ type LibraryBrief struct {
 	CautionTags     []string    `json:"caution_tags" jsonschema:"screening flags such as axial_compression or deep_knee_flexion; empty when none"`
 }
 
-// MovementBrief is one of the user's movements as reads return it.
+// MovementBrief is one of the user's movements as reads return it. In a
+// preview, a movement the write would create has no id yet: ID is "", and
+// stays a string rather than absent or null (decision 0033).
 type MovementBrief struct {
-	ID         string        `json:"id" jsonschema:"the movement's id"`
+	ID         string        `json:"id" jsonschema:"the movement's id; empty only in a preview, for a movement the write would create"`
 	Name       string        `json:"name" jsonschema:"the movement's name"`
 	Laterality Laterality    `json:"laterality" jsonschema:"unilateral movements are recorded per side"`
 	RepUnit    MeasureUnit   `json:"rep_unit" jsonschema:"what its sets count"`

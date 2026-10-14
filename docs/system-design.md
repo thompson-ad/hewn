@@ -623,7 +623,7 @@ type Reason = "equipment_busy" | "equipment_unavailable" | "time" | "pain" | "pr
 type Equipment = /* 17 values, §5.8 */ string
 
 type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_progression, caution_tags: string[] }
-type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }
+type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }  // id is "" only in a preview, for a movement the write would create (decision 0033)
 type MovementRef   = { id?: ID, name?: string, create?: { name?, library_id?, rep_unit?, laterality? } }  // exactly one
 type Prescription  = { sets, min, max, unit: MeasureUnit }
 type SetIn  = { side?: Side, value: number, unit?: MeasureUnit, load?: number | null, load_unit?: LoadUnit, notes?: string }
@@ -1075,7 +1075,7 @@ Rules that live only in documents decay; these fail the build instead.
 
 - **`TestMigrationsImmutable`** (`sqlite`). `migrations/CHECKSUMS` lists the SHA-256 of every migration file. The test fails if any listed file's hash differs. New files are appended with `HEWN_UPDATE_GOLDEN=1`; an existing entry is never rewritten, even with the flag. Roadmap rule 1 in practice: once a migration is committed, the only way forward is a new file.
 - **`TestImportBoundaries`** (`arch`). Parses the imports of every package under `internal/` with `go/parser` and checks them against the table in §3: `training` imports only the standard library; `programdoc` and `authn` import nothing internal; `sqlite` imports only `training`; `mcpserver` never imports `authn`; `acceptance` imports only `hewntest`. The test's table *is* the import-direction rule, so changing the rule means changing the test in the same commit.
-- **`TestToolContractsCompatible`** (`mcpserver`, T3). When `testdata/tools-baseline/` is non-empty, every baseline tool still exists; no output property has been removed; no input has become required; no enum value has been removed. `make baseline` copies the current snapshots into the baseline at each tag, starting with `v0.1.0`. Roadmap rule 2 in practice. Descriptions may change; the ordinary snapshot test still shows the diff for review.
+- **`TestToolContractsCompatible`** (`mcpserver`, T3). When `testdata/tools-baseline/` is non-empty, every baseline tool still exists; no output property has been removed or has stopped being always present (decision 0033); no input has become required; no enum value has been removed. `make baseline` copies the current snapshots into the baseline at each tag, starting with `v0.1.0`. Roadmap rule 2 in practice. Descriptions may change; the ordinary snapshot test still shows the diff for review.
 
 ---
 

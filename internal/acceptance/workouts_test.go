@@ -401,11 +401,23 @@ func TestA23_AnInlineCreateExistsOnlyAfterTheCommit(t *testing.T) {
 
 	// When they preview a recap that creates a movement inline
 	var preview workoutPreview
-	decode(t, aaron.Preview(t, "record_workout", args), &preview)
+	res := aaron.Preview(t, "record_workout", args)
+	decode(t, res, &preview)
 
 	// Then the preview describes the movement, and nothing exists yet
 	if m := preview.Record.Performances[6].Movement; m == nil || m.Name != "Sled Push" || m.ID != "" || m.Library != nil {
 		t.Errorf("previewed movement = %+v", m)
+	}
+	// And its id is there and empty, as MovementBrief's id always is a string (decision 0033)
+	var raw struct {
+		Record struct {
+			Performances []struct {
+				Movement map[string]json.RawMessage `json:"movement"`
+			} `json:"performances"`
+		} `json:"record"`
+	}
+	if err := json.Unmarshal(res.Structured, &raw); err != nil || string(raw.Record.Performances[6].Movement["id"]) != `""` {
+		t.Errorf("previewed movement's id = %s (%v)", raw.Record.Performances[6].Movement["id"], err)
 	}
 	if !containsAll(strings.Join(preview.Effects, "\n"), "Creates movement Sled Push (unlinked)") {
 		t.Errorf("effects = %q", preview.Effects)

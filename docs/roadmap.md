@@ -101,7 +101,7 @@ These are what every builder and reviewer checks. They are what keep each step a
 | Rule | Guard |
 |---|---|
 | 1. Migrations additive | `TestMigrationsImmutable`: a committed migration file whose hash changes fails the build; only new files can be added. |
-| 2. Tool contracts widen only | `TestToolContractsCompatible`: against the baseline frozen at the last tag, no tool removed, no output field removed, no input made required, no enum value removed. |
+| 2. Tool contracts widen only | `TestToolContractsCompatible`: against the baseline frozen at the last tag, no tool removed, no output field removed or made optional, no input made required, no enum value removed. |
 | 3. Vocabulary only grows | The per-tool contract snapshots show every shape change for review; rule 2's guard refuses the breaking ones. |
 | Import direction (design §3) | `TestImportBoundaries`: `training` imports only the standard library; the rest of the table in design §3 is the test's table. |
 

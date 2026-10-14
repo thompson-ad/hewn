@@ -15,8 +15,9 @@ import (
 
 // TestToolContractsCompatible is roadmap §3 rule 2 as code (design §11.3):
 // against the baseline frozen at the last tag (make baseline), every tool
-// still exists, no property has been removed or retyped, no input has
-// become required, and no enum value has gone. Descriptions may change;
+// still exists, no property has been removed or retyped, no output that was
+// always present has become optional, no input has become required, and no
+// enum value has gone. Descriptions may change;
 // TestToolSnapshots shows that diff for review. With an empty baseline
 // (before v0.1.0) there is nothing to be compatible with.
 func TestToolContractsCompatible(t *testing.T) {
@@ -105,6 +106,10 @@ func TestToolContractsCompatibleCatchesBreaks(t *testing.T) {
 		{"a field is no longer nullable", func(c map[string]map[string]any) {
 			props(c["get_workout"], "outputSchema")["notes"].(map[string]any)["type"] = "string"
 		}, `get_workout: outputSchema.notes lost type "null"`},
+		{"an output field becomes optional", func(c map[string]map[string]any) {
+			movement := props(c["get_workout"], "outputSchema")["performances"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["movement"]
+			movement.(map[string]any)["required"] = []any{"name", "laterality", "rep_unit", "library"}
+		}, "get_workout: outputSchema.performances[].movement.id is no longer always present"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,7 +174,8 @@ func incompatibilities(baseline, current map[string]map[string]any) []string {
 
 // compareSchema walks old and now together. Properties may be added, types
 // and enum values may be added, and inputs may become optional; nothing may
-// be taken away, and no input may become required.
+// be taken away, no output that was always present may become optional, and
+// no input may become required.
 func compareSchema(path string, old, now map[string]any, input bool, out *[]string) {
 	if old == nil {
 		return
@@ -202,11 +208,17 @@ func compareSchema(path string, old, now map[string]any, input bool, out *[]stri
 		}
 		compareSchema(path+"."+k, o, n, input, out)
 	}
+	oldRequired, nowRequired := stringsOf(old["required"]), stringsOf(now["required"])
 	if input {
-		oldRequired := stringsOf(old["required"])
-		for _, k := range stringsOf(now["required"]) {
+		for _, k := range nowRequired {
 			if !slices.Contains(oldRequired, k) {
 				*out = append(*out, path+"."+k+" became required")
+			}
+		}
+	} else {
+		for _, k := range oldRequired {
+			if _, kept := nowProps[k]; kept && !slices.Contains(nowRequired, k) {
+				*out = append(*out, path+"."+k+" is no longer always present")
 			}
 		}
 	}

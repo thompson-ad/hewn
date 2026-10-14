@@ -376,7 +376,7 @@
                   "description": "the movement performed; null when dropped",
                   "properties": {
                     "id": {
-                      "description": "the movement's id",
+                      "description": "the movement's id; empty only in a preview, for a movement the write would create",
                       "type": "string"
                     },
                     "laterality": {
@@ -507,7 +507,7 @@
                   "description": "the slot's movement when this was recorded; null when added",
                   "properties": {
                     "id": {
-                      "description": "the movement's id",
+                      "description": "the movement's id; empty only in a preview, for a movement the write would create",
                       "type": "string"
                     },
                     "laterality": {

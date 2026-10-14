@@ -24,6 +24,6 @@ The contract is `docs/system-design.md` §7.4: name, kind, inputs, outputs, desc
 - Errors are `*training.Error` with a field path and a `Next:` hint an agent can act on. Other users' ids are `not_found`.
 - Every query is user-scoped. No `SELECT *`. Never bind a `time.Time`.
 - Fixtures go through the real tools, never SQL, and assert their own state before returning. A fixture is added only when a second scenario would repeat setup.
-- The snapshot diff is reviewed. After `v0.1.0`, `TestToolContractsCompatible` refuses a removed or retyped field, a lost enum value or a newly required input: a contract that must change shape is a new tool. Never regenerate `testdata/tools-baseline/` to make it pass; `make baseline` runs only at a tag.
+- The snapshot diff is reviewed. After `v0.1.0`, `TestToolContractsCompatible` refuses a removed or retyped field, an output that is no longer always present, a lost enum value or a newly required input: a contract that must change shape is a new tool. Never regenerate `testdata/tools-baseline/` to make it pass; `make baseline` runs only at a tag.
 - `docs/roadmap.md` §3 is checked and listed under `roadmap_checks`.
 - `go fix ./...`, then `make check` and `make lint`.
