@@ -53,17 +53,78 @@ make rollback SHA=<sha>
 
 Points `current` at that release (a unique prefix is enough), restarts and health-checks it. A migration that already ran stays applied: migrations are additive, so the older binary starts against the newer schema (it logs a warning and carries on).
 
-## Enable a user
+## Connect and enable a user
 
-A new user connects Claude or ChatGPT to `https://app.hewn.me/mcp` and signs in through AuthKit. Their calls answer `forbidden … (subject <sub>)`, and the journal has a warn line `unknown subject <sub>` (at most once per subject per hour). Then:
+Hewn is invite-only. Connecting takes two people: the new user signs in from their assistant, then you add their AuthKit id to the allowlist. Nobody reconnects afterwards.
+
+**AuthKit, once (WorkOS dashboard).** Sign-in depends on these settings. Change them only if sign-in breaks.
+
+- The issuer is `https://loving-bud-20.authkit.app`, with no trailing slash. It must equal `OAUTH_ISSUER` in `deploy/hewn.env`.
+- Under *Connect → Configuration*, **Client ID Metadata Document** and **Dynamic Client Registration** are both on. Claude uses the first; clients that can't use it fall back to the second.
+- The Resource Indicator `https://app.hewn.me/mcp` is added and set as the **default**, so tokens carry that audience. Hewn rejects any other audience.
+- Sign-ups are restricted, if the dashboard allows. Anyone who can sign in only reaches "not enabled", but there's no reason to collect accounts.
+
+Check from anywhere:
 
 ```
-make logs                                   # find "unknown subject user_…"
-make user-add SUBJECT=user_01… NAME=Aaron   # sudo -u hewn /opt/hewn/current/hewn user add …
-scripts/remote.sh users                     # list enabled users
+curl -s https://app.hewn.me/.well-known/oauth-protected-resource/mcp
+# {"resource":"https://app.hewn.me/mcp","authorization_servers":["https://loving-bud-20.authkit.app"],…}
+curl -s https://loving-bud-20.authkit.app/.well-known/oauth-authorization-server
+# must include "client_id_metadata_document_supported":true and a "registration_endpoint"
 ```
 
-`hewn user remove --subject <sub>` disables a user who has no training data; it refuses otherwise (decision 0017).
+**What the user does.** The page at `https://app.hewn.me/` walks them through it.
+
+1. In Claude (web, desktop or mobile), open *Settings → Connectors → Add custom connector*.
+2. Enter the name `Hewn` and the URL `https://app.hewn.me/mcp`.
+3. Keep the two options Claude marks *Detected*: **Sign in now** for authentication, and **Use Claude's published identity** for the OAuth client. Leave request headers empty. If sign-in later fails at the AuthKit step, the fallback is *Register automatically* for the OAuth client.
+4. Choose *Connect* and sign in, or create an account, on AuthKit's page.
+5. Turn Hewn on in a chat and ask anything, for example "What's my Hewn profile?". The first answer is:
+
+   ```
+   forbidden: this account isn't enabled on this server (subject user_01…). Next: the owner runs  hewn user add --subject user_01… --name "<name>"
+   ```
+
+ChatGPT should work the same way: developer mode, then a connector with OAuth (steps on the landing page). Only Claude has been tested.
+
+**What you do.**
+
+1. Get their subject, the `user_01…` id. The simplest way is to ask them for it: it's in the answer above. Or find it in the journal. The warning is logged at most once an hour per subject, so search the recent journal rather than following it:
+
+   ```
+   ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 \
+     'sudo journalctl -u hewn --since "-1 day" -o cat | grep "unknown subject"'
+   # {"time":"…","level":"WARN","msg":"unknown subject user_01…","subject":"user_01…",…}
+   ```
+
+   `make logs` shows only new lines. It works if you're watching while they ask.
+2. Enable them. `NAME` is a display name for `user list`.
+
+   ```
+   make user-add SUBJECT=user_01… NAME=Sam
+   # enabled Sam (subject user_01…) as usr_…
+   scripts/remote.sh users        # ID, SUBJECT, NAME, CREATED for every enabled user
+   ```
+
+3. Tell them to ask again. It works at once: the allowlist is read on every request, so there's no restart and no reconnect.
+
+Each AuthKit account is its own subject. A second account, or a teammate, needs its own `user-add`.
+
+**Disable a user.** This only works for an account with no training data. It refuses otherwise, because history is never deleted from the CLI (decision 0017).
+
+```
+ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 'sudo -u hewn /opt/hewn/current/hewn user remove --subject user_01…'
+```
+
+**When connecting goes wrong**
+
+| What they see | Likely cause | Check or fix |
+|---|---|---|
+| Claude can't add or reach the connector | Hewn or Caddy is down, or the URL is wrong | `curl -s https://app.hewn.me/up` answers `ok <sha>`. The URL ends in `/mcp`. |
+| An error on AuthKit's page before or after signing in | The WorkOS settings above: CIMD or DCR off, or the Resource Indicator missing | Fix it in the dashboard, then have them press *Connect* again. As a stopgap, *Register automatically* for the OAuth client. |
+| Signed in, but Claude keeps asking them to reconnect, and the journal shows `"status":401` on `/mcp` | The token's issuer or audience doesn't match: `OAUTH_ISSUER` differs from the AuthKit domain, or the Resource Indicator isn't the default | Compare `/etc/hewn/hewn.env` with the issuer above, and the Resource Indicator with `https://app.hewn.me/mcp`. |
+| `forbidden: this account isn't enabled … (subject user_…)` | Not on the allowlist yet | Steps 1–3 above. |
+| No `unknown subject` line to find | It's logged once an hour per subject, or they haven't asked anything yet | Search the last day as above, or ask them for the id. |
 
 ## Logs
 

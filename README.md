@@ -2,7 +2,7 @@
 
 An agent-first workout tracker. One Go binary serves MCP tools over HTTPS, backed by SQLite; Claude or ChatGPT is the interface. Hewn stores the user's program, their movements and what they actually did, returns facts, and never suggests loads or progression.
 
-The MCP endpoint is `https://app.hewn.me/mcp`. The page at `https://app.hewn.me/` says how to connect.
+The MCP endpoint is `https://app.hewn.me/mcp`. The page at `https://app.hewn.me/` says how to connect. Hewn is invite-only: the owner enables each new account by its AuthKit id (`docs/runbook.md`, *Connect and enable a user*).
 
 ## What it does
 

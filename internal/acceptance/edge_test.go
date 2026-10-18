@@ -273,6 +273,13 @@ func TestLanding_FrontDoorSaysHowToConnect(t *testing.T) {
 			t.Errorf("the page does not mention %q", want)
 		}
 	}
+	// And it tells a new user which connector options to keep, and that the id in their first
+	// "isn't enabled" answer is what the owner needs to let them in
+	for _, want := range []string{"Sign in now", "published identity", "invite-only", "user_"} {
+		if !strings.Contains(resp.Body, want) {
+			t.Errorf("the page does not mention %q", want)
+		}
+	}
 	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=3600" {
 		t.Errorf("Cache-Control = %q", got)
 	}
