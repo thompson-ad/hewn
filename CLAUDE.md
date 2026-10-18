@@ -9,7 +9,7 @@ This file is loaded into every session, so it holds only what every session need
 1. `docs/ux-spec.md`: what the product does. Authoritative for behaviour.
 2. `docs/system-design.md`: every technical decision. §0.2 says what is in step 1, §3 the layout, §7.4 the tool contract, §11 the tests.
 3. `docs/roadmap.md`: what comes next, and §3, the three rules nobody breaks.
-4. `docs/build-plan.md`: how step 1 is built, slice by slice. `docs/progress.md`: what is done. `docs/decisions/`: why.
+4. `docs/decisions/`: why things are the way they are. `docs/runbook.md`: how it runs in production.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ Functional core, imperative shell. Packages are architectural roles; a feature i
 - `internal/mcpserver`: the edge. `addTool` and `addWriteTool`, `preview_write`, the embedded manual, the landing page at `/`.
 - `internal/hewntest` and `internal/acceptance`: the test DSL and the black-box scenarios.
 
-A handler is thin: load snapshot → pure rule → save → shape output. To add or change a tool, use the `add-tool` skill.
+A handler is thin: load snapshot → pure rule → save → shape output. To add or change a tool, use the `add-tool` skill; to check agent behaviour against the manual, `agent-qa`.
 
 ## Rules the build enforces
 
@@ -46,14 +46,13 @@ make smoke        the real binary: /up, landing page, metadata, 401, tools/list 
 make golden       regenerate tool snapshots and goldens (review the diff)  make fuzz   30s per fuzz target
 make run-dev      local server with a dev token, for agent QA through Claude Code
 make deploy       build, upload, switch, restart, health-check by sha      make rollback SHA=<sha>
-make provision    one-time server setup (orchestrator only)                make user-add SUBJECT=<sub> NAME=<name>
+make provision    one-time server setup                                    make user-add SUBJECT=<sub> NAME=<name>
 make logs         journalctl -f over SSH    make restore-check    make baseline (freeze contracts, at a tag)    make migrate (dev db)
 ```
 
 ## Gotchas
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
-- A commit can't hold its own sha: tick `docs/progress.md` in a `<slice>: tick ledger` commit right after, naming the slice's last code commit.
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
 - `make check` fails on `go fix -diff` (modernize: embedded fields in composite literals, and more): run `go fix ./...` before it.
 - A planned movement's name must be checked against the user's aliases on every path (`{create}`, import, recap `{name}`), or the commit fails as `internal` (0029).

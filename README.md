@@ -29,8 +29,8 @@ The agent manual (`internal/mcpserver/manual.md`) is the server's instructions a
 | `internal/authn` | AuthKit JWT verification (Hewn is a resource server only) |
 | `internal/mcpserver` | the edge: routes, tools, the embedded manual and landing page |
 | `internal/hewntest`, `internal/acceptance` | the test DSL and the black-box scenarios |
-| `deploy/`, `scripts/` | the systemd unit, Caddyfile, Litestream config; provision, deploy, remote ops, smoke |
-| `docs/` | UX spec, system design, roadmap, build plan, progress ledger, decisions, runbook, agent QA script |
+| `deploy/`, `scripts/` | the systemd unit, Caddyfile, Litestream config; provision, deploy, remote ops, smoke, agent QA |
+| `docs/` | UX spec, system design, roadmap, decision records, runbook, agent QA script, movement library schema |
 
 Start with `CLAUDE.md` (the guide for agents working on the code), then `docs/ux-spec.md` and `docs/system-design.md`.
 
@@ -46,7 +46,7 @@ make run-dev   a local server with a dev token, for trying it from Claude Code
 make golden    regenerate tool snapshots and goldens; review the diff, it is the contract
 ```
 
-The acceptance scenarios (`internal/acceptance`) run against the real HTTP edge with real JWTs and a real SQLite file; there are no mocks. `journey_test.go` is one user's first day end to end and mirrors `docs/qa-script.md`, which checks the same day with a real agent in Claude.
+The acceptance scenarios (`internal/acceptance`) run against the real HTTP edge with real JWTs and a real SQLite file; there are no mocks. `journey_test.go` is one user's first day end to end and mirrors `docs/qa-script.md`, which checks the same day with a real agent (in Claude, or locally with the `agent-qa` skill).
 
 ## Operate
 

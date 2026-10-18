@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision the droplet for Hewn (design §10.4; `make provision`; orchestrator only).
+# Provision the droplet for Hewn (design §10.4; `make provision`).
 #
 # Run once to set a server up; safe to re-run to push changed config. Runs on the
 # laptop and drives the host over SSH as aaron (passwordless sudo). Short and
@@ -15,8 +15,8 @@ HOST=${HOST:-165.227.236.140}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/spotr}
 SECRETS=${HEWN_LITESTREAM_ENV:-$HOME/.config/hewn/litestream.env}
 
-# Litestream 0.5.17 for the droplet's architecture (docs/droplet-inventory.md:
-# x86_64 / dpkg amd64). The SHA-256 is copied from the release's checksums.txt
+# Litestream 0.5.17 for the droplet's architecture (x86_64 / dpkg amd64;
+# docs/runbook.md). The SHA-256 is copied from the release's checksums.txt
 # and was confirmed by downloading the asset and hashing it.
 LITESTREAM_VERSION=0.5.17
 LITESTREAM_DEB=litestream-${LITESTREAM_VERSION}-linux-x86_64.deb
@@ -30,7 +30,7 @@ remote() { ssh -o BatchMode=yes -i "$SSH_KEY" "aaron@$HOST" "$@"; }
 # 1. Refuse placeholders. Comment lines may mention them; values may not.
 for f in deploy/hewn.env deploy/litestream.yml; do
 	if grep -v '^[[:space:]]*#' "$f" | grep -Eq '<[^>]+>'; then
-		die "$f still contains a <…> placeholder; fill it in first (build plan §8.1)"
+		die "$f still contains a <…> placeholder; fill it in first (docs/runbook.md, Provision)"
 	fi
 done
 

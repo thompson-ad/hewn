@@ -1,6 +1,6 @@
 # Hewn — Roadmap
 
-Status: rev 4, 2026-10-04 (step order and §6 added the same day). Companion to `docs/system-design.md` rev 4 and `docs/build-plan.md` rev 4. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
+Status: rev 4, 2026-10-04 (step order and §6 added the same day). Companion to `docs/system-design.md`. Step 1 shipped as `v0.1.0` on 2026-10-14. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
 
 ## 1. The vision and the first step
 

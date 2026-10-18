@@ -1,50 +1,23 @@
-# Hewn — System Design (rev 4)
+# Hewn — System Design
 
-Status: build contract, rev 4, 2026-10-04. Supersedes rev 3.
-
-Rev 3 cut the build to the **first step** towards the vision and added `docs/roadmap.md`, which maps every deferred part of the UX spec to a later step and checks that each one is additive. Rev 4 changes how it is built, not what: a true walking skeleton first, hour-sized slices that each end in a pushed green commit, and the knowledge future agents need kept in the repo rather than in prompts. §0.1 lists every change and why.
+Status: rev 4 (2026-10-04), as built and shipped in `v0.1.0` (2026-10-14), and kept current since. A change that alters a shape updates the section it touches and adds a record in `docs/decisions/`.
 
 - Behaviour comes from `docs/ux-spec.md`. It is authoritative for what the product does. §0.2 says which parts of it step 1 implements; the rest is in the roadmap, not dropped.
 - This document fixes every technical decision for step 1.
-- `docs/build-plan.md` says who builds what, in what order, and how a session resumes.
 - `docs/roadmap.md` says what comes next and the three rules that keep it cheap.
-- `CLAUDE.md` is the agent guide: the architecture map, the add-a-tool checklist, the test strategy and the commands. `docs/decisions/` holds the decision records. `docs/progress.md` is the slice ledger and the resume point.
+- `CLAUDE.md` is the agent guide, `.claude/skills/` holds the procedures (adding a tool, agent QA), `docs/decisions/` holds why, and `docs/runbook.md` says how it runs.
 
-**Rules for builders**
+**Rules for changes**
 
-- Follow this document exactly.
-- Where it is silent, choose the simplest behaviour consistent with the UX spec and report the choice.
-- Where it contradicts reality (the SDK's API differs, a fixture disagrees), implement what reality does, record a divergence, and keep going. Never resolve a conflict silently.
+- Follow this document. Where it is silent, choose the simplest behaviour consistent with the UX spec, and record the choice if it changes a shape.
+- Where it contradicts reality (the SDK's API differs, a fixture disagrees), implement what reality does, record the divergence in `docs/decisions/`, update this document, and keep going. Never resolve a conflict silently.
 - **Never preclude a roadmap step.** Migrations are additive. Tools are never renamed or removed. New fields are optional. Check the roadmap before changing a shared type.
 
 ---
 
 ## 0. Decisions
 
-### 0.1 What rev 3 and rev 4 changed
-
-| # | Rev 2.1 | Rev 3 | Why |
-|---|---|---|---|
-| 1 | 24 tools | **16 tools** (§7.4) | The two hero operations plus what they need. The rest is roadmap steps 2 and 5. |
-| 2 | Two-phase writes bound by HMAC confirm tokens, a `confirmations` table, replay idempotency | `preview_write` stays, read-only, with no token. Write tools take the same arguments and commit. (§6) | For one user, the manual plus the host prompt already enforce confirm-then-write. Elicitation is the long-term mechanism (roadmap step 4); a bespoke protocol now would be debt. |
-| 3 | Staged import, five resolution statuses, Jaccard-ranked candidates, 24-hour staging table | One `import_program` call with an optional `resolutions` list. Preview shows the plan. (§5.3) | The reference program needs none of it. Staging is roadmap step 2. |
-| 4 | Proposals engine; equipment check with ranked alternatives | Dropped from the app | The agent can do both today with `get_progression` and `search_library`, which is the "app stores, agent interprets" principle. Roadmap step 5. |
-| 5 | `create_movement`, `add_alias`, `merge_movements`, standalone `record_bodyweight`, `get_manual` | Dropped | Import and recap create movements inline; the manual ships in the server instructions and the session read. Roadmap step 2. |
-| 6 | Sessions keyed by `(week, day)` everywhere | Sessions keyed by **ordinal**; week and day are optional labels. Tools accept either form. (§4, §7.3) | "Track any program" includes programs without weeks. Changing a composite key later touches four tables. Roadmap step 6. |
-| 7 | Workouts must reference a session | The reference is **nullable** in the schema; step 1 tools still require it (§4) | On-the-fly workouts are the vision. Relaxing NOT NULL later means rebuilding a STRICT table. Roadmap step 3. |
-| 8 | Litestream as a second systemd unit with a hardening drop-in | **Litestream supervises the app**: one unit runs `litestream replicate -exec` (§10.4) | Removes the unit ordering, the root-versus-hewn ownership problem and the start-after-database sequencing. |
-| 9 | `provision.sh` with change detection and dry-run; `deploy.sh` with a CI gate, automatic rollback and pruning; `make ops-check` in containers; bash 3.2 and Make 3.81 rules; a restore-drill target | Short scripts. Provision once. Deploy builds, uploads, switches, restarts, checks. Rollback is one documented command. Config is validated on the host. (§10) | One user. The ceremony cost more than the failures it prevented, and nothing in it is hard to add later. |
-| 10 | 17 tables | **13 tables** | `app_secrets`, `confirmations`, `program_imports`, `proposal_dismissals` go. |
-| 11 | 52 acceptance rows, run under two protocol versions | **44 rows**, default protocol (§11.2) | Rows for removed subsystems go. |
-| 12 | 25–40 agents in parallel worktrees, blind acceptance slice | **Four phases of three or four hour-sized slices, one agent per phase, in sequence on `main`** (rev 4; build plan §3) | Vertical slices find foundation gaps one at a time. Hour-sized slices make every green commit a resume point. |
-| 13 | Docker required locally for ops checks | No Docker anywhere | — |
-| 14 | Legacy droplet torn down at go-live, after a confirmation | Wiped at **preflight**, before the build, under the owner's standing authorisation (legacy Hewn has zero users). | The riskiest integration moves from the last hour to the first. |
-| 15 | Rev 3's foundation phase built the whole domain core before anything deployed | **The skeleton has no interesting logic** (rev 4): schema, migrator, CLI, auth, one read tool (`get_profile`), one end-to-end test with nothing stubbed, provision, deploy, sign in from Claude. Features attach afterwards. | A walking skeleton proves the seams; a fat foundation defers that proof while adding code on top of unproven wiring. |
-| 16 | Commits at phase boundaries; first push at go-live | **Every slice ends in a green commit that is pushed, and deployed once the skeleton is live.** The repo is created and pushed at preflight. | Credits can run out at any moment; the repo, not the session, is the checkpoint. |
-| 17 | Decisions collected into a report; rules carried in prompts | **Knowledge lives in the repo, where Claude Code loads it at the right time**: `CLAUDE.md` for what every session needs, `.claude/skills/` for procedures, `.claude/rules/` for path-scoped guidance, `docs/decisions/` records, `docs/progress.md` ledger, and guard tests that enforce the roadmap's rules mechanically (§11.3). Decision 0016. | Every future agent session starts with an empty head. What is only in a prompt decays; what is in a test or a file does not. |
-| 19 | `GET /` returned one line of text; "no UI" read as "no HTML ever" | **The principle is narrower: the tools are the only way data changes.** A static landing page is embedded in the binary and served at `/` (K4). Host-rendered UI and an account page are roadmap steps 8 and 7. Decision record 0014. | A bare domain looks broken; a brochure page is documentation, not a second write path. |
-| 20 | Roadmap: proposals at step 3, on-the-fly workouts at step 5; tool descriptions carried behavioural instructions | **Swapped** (roadmap §6): a workout without a program is what lets an agent offer Hewn right after writing a plan, the recommendation moment on both platforms. **Descriptions describe; the manual instructs** (decision 0015): both directories reject descriptions that steer the model. | Distribution research against the Claude and ChatGPT developer docs, 2026-10-04. |
-| 18 | Acceptance tests hand-built JSON through the SDK client | A **DSL layer** (`internal/hewntest`) of self-verifying fixtures and builders over the protocol driver; acceptance tests written **first**, red, as named scenarios; one **journey test** at the top of the pyramid (§11.1). | The brain's four-layer rig: what reads separately from how; setup that proves its own state cannot green-light a false positive. |
+How the design got here (revisions 2.1 to 4) is in git at `v0.1.0`; the reasons that still matter are decision records 0001–0016.
 
 ### 0.2 Step 1 scope against the UX spec
 
@@ -120,21 +93,21 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
 
 | Concern | Choice |
 |---|---|
-| Go | `go 1.27.1` in `go.mod`, which implies the toolchain. Every build, local or CI (`go-version-file: go.mod`), uses that toolchain; `GOTOOLCHAIN=auto` downloads it. |
+| Go | `go 1.27.1` in `go.mod`, with `toolchain go1.27.2` for standard-library security fixes govulncheck reported (decision 0019). Every build, local or CI (`go-version-file: go.mod`), uses that toolchain; `GOTOOLCHAIN=auto` downloads it. |
 | MCP | `github.com/modelcontextprotocol/go-sdk` v1.8.0: packages `mcp`, `auth` and `oauthex`, plus `github.com/google/jsonschema-go` v0.4.3 (already an SDK dependency) for enum schemas. |
 | SQLite | `modernc.org/sqlite` v1.60.1 (pure Go, driver name `sqlite`). Requires go ≥ 1.26. |
 | JWT | `github.com/golang-jwt/jwt/v5` v5.3.1 (already an SDK dependency) and `github.com/MicahParks/keyfunc/v3` v3.8.2. |
 | Test assertions | The standard `testing` package plus `github.com/google/go-cmp` v0.7.0 (already an SDK dependency). No testify. |
 | Standard library in use | `uuid` (NewV7), `encoding/json`, ServeMux method and wildcard patterns, `log/slog`, `embed`, `time/tzdata`, `cmp.Or`, `errors.AsType`, `new(expr)`, `strings.Lines`, `sync.OnceValues`, `signal.NotifyContext`, `testing/synctest`, `T.Context`, `T.ArtifactDir`. |
 | Tooling (kept out of `go.mod`) | golangci-lint v2.14.0 (binary, or `go run …@v2.14.0`); govulncheck via `go run golang.org/x/vuln/cmd/govulncheck@v1.8.0`; `go fix`; `go mod tidy -diff`; shellcheck in CI. |
-| Artifact | A static Linux binary: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o build/hewn ./cmd/hewn`. Go stamps the commit; `debug.ReadBuildInfo` reads it back for `hewn version` and `/up`. `GOARCH` matches the droplet (`docs/droplet-inventory.md`; amd64 expected). |
+| Artifact | A static Linux binary: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o build/hewn ./cmd/hewn`. Go stamps the commit; `debug.ReadBuildInfo` reads it back for `hewn version` and `/up`. `GOARCH` matches the droplet (amd64; `docs/runbook.md`). |
 | Runtime and deploy | systemd on the existing Ubuntu droplet. Caddy 2.11 from its official apt repository. `scripts/provision.sh` (run once) and `scripts/deploy.sh` over SSH. No Docker, registry or Ruby. |
 | Backups | Litestream 0.5.17 from its official `.deb`, checksum-verified, supervising the app and streaming to Cloudflare R2. |
 | Authorization server | WorkOS AuthKit (hosted). |
 
 **Direct dependencies:** the go-sdk, modernc sqlite and keyfunc. Nothing else is added without a recorded decision.
 
-**SDK v1.8.0 facts, verified in the source.** Builders still run `go doc` on the pinned SDK before writing edge code, and implement what it actually does if this list is wrong.
+**SDK v1.8.0 facts, verified in the source and end to end** (decision 0018). Before changing edge code, run `go doc` on the pinned SDK, and implement what it actually does if this list is wrong.
 
 - **Tools**
   - `tools/list` is served **sorted by tool name**.
@@ -147,7 +120,8 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
   - A nullable enum (pointer to an enum type) must list `null` among its enum values.
 - **Annotations:** `ReadOnlyHint` and `IdempotentHint` are `bool`. `DestructiveHint` and `OpenWorldHint` are `*bool`, and **nil means true**.
 - **Middleware:** the SDK does **not** recover panics. `Server.AddReceivingMiddleware` wraps every method on the handler's goroutine; use it for recovery and logging.
-- **Streamable HTTP:** `mcp.NewStreamableHTTPHandler(getServer, opts)`. With `Stateless: true`: no session id, GET and DELETE return 405. Options `MaxRequestBodyBytes` and `PropagateRequestCancellation`.
+- **Streamable HTTP:** `mcp.NewStreamableHTTPHandler(getServer, opts)`. With `Stateless: true`: no session id, GET and DELETE return 405. Options `MaxRequestBodyBytes` and `PropagateRequestCancellation`. Its DNS-rebinding guard is on by default and answers 403 to any request on a loopback listener whose `Host` is not loopback, which is every request Caddy proxies; production sets `DisableLocalhostProtection` (the listener is loopback-only behind Caddy), development keeps the guard.
+- **Protocol:** the v1.8.0 client speaks 2026-07-28 (`server/discover`, no `initialize`). The server also answers 2025-11-25 clients and bare `tools/list` or `tools/call` POSTs with no handshake; the instructions arrive either way.
 - **Auth:** `auth.RequireBearerToken(verifier, opts)` returns 401 **only** for errors wrapping `auth.ErrInvalidToken`; anything else is a 500. It re-checks `exp` with `opts.ClockSkew`. Inside a tool, identity is `req.Extra.TokenInfo` (nil over in-memory transports). `auth.ProtectedResourceMetadataHandler` serves RFC 9728 metadata.
 
 ---
@@ -166,75 +140,69 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
 ```
 hewn/
 ├── CLAUDE.md                            the agent guide, loaded into every session: index, architecture in a screen, rules, commands, gotchas (under 60 lines)
-├── .claude/skills/add-tool/SKILL.md     the add-or-change-a-tool procedure, loaded on demand
+├── .claude/skills/add-tool/, agent-qa/  procedures loaded on demand: add or change a tool; QA agent behaviour against the manual
 ├── .claude/rules/testing.md             test style, loaded only when a test file or test package is touched
-├── cmd/hewn/main.go                     K1  main → run(); config; version | migrate | user add|list|remove   (K3 adds serve)
+├── cmd/hewn/                            main.go: main → run(); config.go (§10.1); serve.go (§10.6); admin.go: version | migrate | user add|list|remove
 ├── internal/
 │   ├── training/                        pure domain — imports stdlib only (enforced by internal/arch)
-│   │   ├── training.go                  K2  package doc; Profile; vocabulary types + JSON tags (§7.3; grown in A2 and W1)
-│   │   ├── errors.go                    K2  Error{Code, Field, Message, Hint}, codes, constructors
-│   │   ├── ids.go                       K2  NewID(kind) = prefix + base32(uuid.NewV7()); CheckID(kind, s)
-│   │   ├── names.go                     A2  Key(); MovementRef resolution (§5.1) over loaded snapshots
-│   │   ├── library.go, library.json     A2  embedded library (§5.8): indexes, Search, UsableWith, Brief
-│   │   ├── position.go                  A2  completion + next session (§5.4); SessionRef validation; SessionLabel
-│   │   ├── programs.go                  A3  import plan, resume point (§5.3)   A4  skip rules (§5.6)
-│   │   ├── recap.go                     W1  recap normalisation (§5.5) — the hot spot: the deepest tables live here
-│   │   ├── profile.go                   W4  replace/append, units, timezone (§5.6)
-│   │   ├── next.go                      T1  session-read assembly (§7.4)
-│   │   └── movements.go                 T2  link rules (§5.6)
-│   ├── programdoc/                      A1  canonical markdown → Document, line-numbered problems (§5.2); golden + fuzz tests
+│   │   ├── training.go                  package doc; Profile; the shared vocabulary and JSON tags (§7.3)
+│   │   ├── errors.go                    Error{Code, Field, Message, Hint}, codes, constructors
+│   │   ├── ids.go                       NewID(kind) = prefix + base32(uuid.NewV7()); CheckID(kind, s)
+│   │   ├── names.go                     Key(); MovementRef resolution (§5.1) over loaded snapshots
+│   │   ├── library.go, library.json     embedded library (§5.8): indexes, Search, UsableWith, Brief
+│   │   ├── position.go                  completion + next session (§5.4); SessionRef validation; SessionLabel
+│   │   ├── programs.go                  import plan, resume point (§5.3); skip rules (§5.6)
+│   │   ├── recap.go                     recap normalisation (§5.5) — the hot spot: the deepest tables live here
+│   │   ├── profile.go                   replace/append, units, timezone (§5.6)
+│   │   ├── next.go                      session-read assembly (§7.4)
+│   │   └── movements.go                 progression, link rules (§5.6)
+│   ├── programdoc/                      canonical markdown → Document, line-numbered problems (§5.2); golden + fuzz tests
 │   ├── sqlite/                          the only database/sql user
-│   │   ├── sqlite.go                    K2  Open (writer + reader pool), DB.Read / DB.Write, Tx, Close
-│   │   ├── migrate.go, migrations/      K2  user_version migrator, pre-migration snapshots, 0001_init.sql (the whole §4 schema), CHECKSUMS
-│   │   ├── shared.go                    K2  loaders several features use (user + profile first; grown as slices need)
-│   │   ├── programs.go                  A3
-│   │   ├── workouts.go                  W2
-│   │   ├── profile.go                   W4
-│   │   ├── history.go                   T1  last performances, progression
-│   │   ├── movements.go                 T2
-│   │   └── sqlitetest/                  K2  migrated template copied per test (sync.OnceValues + VACUUM INTO); seeders for sqlite's own tests only
-│   ├── authn/                           K3  AuthKit verifier (golang-jwt + keyfunc) → *auth.TokenInfo; dev-token guard (§9)
-│   │   └── authntest/                   K3  test issuer: JWKS server + token minting
+│   │   ├── sqlite.go                    Open (writer + reader pool), DB.Read / DB.Write, Tx, Close
+│   │   ├── migrate.go, migrations/      user_version migrator, pre-migration snapshots, 0001_init.sql (the whole §4 schema), CHECKSUMS
+│   │   ├── shared.go                    loaders several features use (user, profile, the user's movements)
+│   │   ├── programs.go, workouts.go, profile.go, movements.go
+│   │   ├── history.go                   last performances, progression
+│   │   └── sqlitetest/                  migrated template copied per test (sync.OnceValues + VACUUM INTO); seeders for sqlite's own tests only
+│   ├── authn/                           AuthKit verifier (golang-jwt + keyfunc) → *auth.TokenInfo; dev-token guard (§9)
+│   │   └── authntest/                   test issuer: JWKS server + token minting
 │   ├── mcpserver/
-│   │   ├── server.go                    K3  Config; New(cfg, db, lib, verifier, now, log) http.Handler
-│   │   ├── routes.go                    K3  every route (§10.2)
-│   │   ├── middleware.go                K3  HTTP request log; MCP receiving middleware: recover, log
-│   │   ├── tool.go                      K3  addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering)
-│   │   │                                A3  addWriteTool, the preview_write registry and dispatcher (§6)
-│   │   ├── manual.go, manual.md         K3  embedded manual (§8), served as the server's instructions
-│   │   ├── landing.html                 K4  the static landing page served at `/` (§10.2): what Hewn is, how to connect; no scripts, no user data
-│   │   ├── profile.go                   K3  get_profile — the skeleton's one tool     W4  update_profile
-│   │   ├── programs.go                  A3  import_program, get_program             A4  skip_session
-│   │   ├── workouts.go                  W2  record_workout, get_workout, list_recent_workouts     W3  update_workout, delete_workout
-│   │   ├── next.go                      T1  get_next_session
-│   │   ├── history.go                   T2  get_progression
-│   │   ├── movements.go                 T2  list_movements, search_library, link_movement
-│   │   ├── testdata/tools/<name>.json       per-tool contract snapshot        testdata/tools-baseline/   T3  frozen at each tag (§11.3)
-│   │   └── mcpservertest/               K3  the protocol driver: production server on httptest + authntest issuer + sqlitetest DB; SDK client with bearer token
-│   ├── hewntest/                        K3  the DSL layer (§11.1): Start, User, self-verifying fixtures and builders; grown every slice
-│   ├── arch/                            K3  guard tests only: import boundaries (§11.3)
+│   │   ├── server.go                    Config; New(cfg, db, lib, verifier, now, log) http.Handler
+│   │   ├── routes.go                    every route (§10.2)
+│   │   ├── middleware.go                HTTP request log; MCP receiving middleware: recover, log
+│   │   ├── tool.go                      addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering);
+│   │   │                                addWriteTool, the preview_write registry and dispatcher (§6)
+│   │   ├── manual.go, manual.md         embedded manual (§8), served as the server's instructions
+│   │   ├── landing.go, landing.html     the landing page at `/` (§10.2): what Hewn is, how to connect; no scripts, no user data
+│   │   ├── profile.go                   get_profile, update_profile
+│   │   ├── programs.go                  import_program, get_program, skip_session
+│   │   ├── workouts.go                  record_workout, get_workout, list_recent_workouts, update_workout, delete_workout
+│   │   ├── next.go                      get_next_session
+│   │   ├── history.go                   get_progression
+│   │   ├── movements.go                 list_movements, search_library, link_movement
+│   │   ├── testdata/tools/<name>.json   per-tool contract snapshot; testdata/tools-baseline/ frozen at each tag (§11.3)
+│   │   └── mcpservertest/               the protocol driver: production server on httptest + authntest issuer + sqlitetest DB; SDK client with bearer token
+│   ├── hewntest/                        the DSL layer (§11.1): Start, User, self-verifying fixtures and builders, one file per area
+│   ├── arch/                            guard tests only: import boundaries (§11.3)
 │   └── acceptance/                      black-box scenarios through hewntest, own result structs, one file per feature area:
-│                                        edge_test.go K3 · programs_test.go A3–A4 · workouts_test.go W2–W3 · profile_test.go W4
-│                                        next_test.go T1 · movements_test.go T2 · journey_test.go + sweep_test.go T3
-├── testdata/programs/30-training-weeks/       index.md + week-01…30.md
-├── Makefile, .golangci.yml, .gitignore        K1  `make check` is everyone's definition of done
-├── deploy/hewn.service, Caddyfile, litestream.yml, hewn.env                K4  (§10.4)
-├── scripts/provision.sh, deploy.sh, remote.sh, smoke.sh                    K4   (scripts/wipe-legacy.sh: preflight)
-├── .github/workflows/ci.yml                                                K4
-├── README.md                                                               K4, finished in T4
+│                                        edge · programs · workouts · profile · next · movements · journey · sweep
+├── testdata/programs/30-training-weeks/       index.md + week-01…30.md: the reference program
+├── Makefile, .golangci.yml, .gitignore        `make check` is the definition of done
+├── deploy/hewn.service, Caddyfile, litestream.yml, hewn.env   (§10.4)
+├── scripts/provision.sh, deploy.sh, remote.sh, smoke.sh, qa-tool.sh
+├── .github/workflows/ci.yml
+├── README.md
 └── docs/
-    ├── ux-spec.md, system-design.md, build-plan.md, roadmap.md, movement-schema.md   committed before the build
-    ├── decisions/                       seeded in rev 4 (README + 0001–0013); one more whenever a decision changes a shape
-    ├── progress.md                      seeded in rev 4 — the slice ledger; ticked in the same commit that finishes a slice
-    ├── droplet-inventory.md             preflight
-    ├── runbook.md                       K4, finished in T4
-    └── qa-script.md                     T4
+    ├── ux-spec.md, system-design.md, roadmap.md
+    ├── movement-schema.md               the library's schema (v1.0.0)
+    ├── decisions/                       one record per decision that changed a shape; frozen once written
+    ├── runbook.md                       production and local operations, the host
+    └── qa-script.md                     the agent QA script and its run log
 ```
 
 - **Import direction:** `cmd → mcpserver → {sqlite, programdoc, training}`; `sqlite → training`; `authn` and `programdoc` import nothing internal; `training` imports nothing internal; `hewntest → {mcpservertest, sqlitetest, authntest, training}`; `acceptance → hewntest` only. `cmd` hands `authn`'s verifier to `mcpserver` as an `auth.TokenVerifier`. The `arch` guard test (§11.3) fails the build when any of this is violated.
-- **Slice labels** (K1–K4, A1–A4, W1–W4, T1–T4) say which build-plan slice writes or extends each file (build plan §5). Slices run in sequence on `main`, so there is no file-ownership protocol and no prefix rule. A later slice may extend an earlier file; it records why in its commit.
 
-**Sources** (master copies in `~/code/specs/hewn/`; the repo copies are canonical): `track-any-program-ux-spec.md` → `docs/ux-spec.md`; `hewn-system-design.md` → `docs/system-design.md`; `hewn-build-plan.md` → `docs/build-plan.md`; `hewn-roadmap.md` → `docs/roadmap.md`; `movement_library.json` → `internal/training/library.json`; `movement_schema.md` → `docs/movement-schema.md`; `30-training-weeks/*` → `testdata/programs/30-training-weeks/`.
+**Reference inputs:** `internal/training/library.json` is the movement library (588 movements, schema v1.0.0, `docs/movement-schema.md`); `testdata/programs/30-training-weeks/` is the reference program. Both were committed before the build and are canonical here.
 
 ---
 
@@ -584,7 +552,8 @@ srv := mcp.NewServer(&mcp.Implementation{Name: "hewn", Version: version},
 	&mcp.ServerOptions{Instructions: manualText, Logger: log})
 srv.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log)) // first = outermost
 mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
-	&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 2 << 20, PropagateRequestCancellation: true})
+	&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 2 << 20, PropagateRequestCancellation: true,
+		DisableLocalhostProtection: !cfg.LocalhostProtection}) // off in production behind Caddy (§2, decision 0018)
 mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{
 	ResourceMetadataURL: publicURL + "/.well-known/oauth-protected-resource/mcp", ClockSkew: 60 * time.Second})(mcpHandler))
 ```
@@ -654,11 +623,11 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 ### 7.4 Tool catalogue (16 tools, served in name order)
 
-**Edge (K3, A3)**
+**Edge**
 
 - **`preview_write`** — Read (§6). In: `{tool: "import_program" | "skip_session" | "record_workout" | "update_workout" | "delete_workout" | "link_movement" | "update_profile", arguments: object}`. Out: `{mode: "preview", tool, record: object, effects, warnings}`.
 
-**Programs (A3, A4)**
+**Programs**
 
 - **`import_program`** — Write. Description carries the grammar summary from §8 and the WRITE sentence.
   - In: `{markdown, title?, resolutions?: [{name, movement: MovementRef}], resume_at?: SessionRef}`
@@ -677,7 +646,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
     Sessions without a week (none in step 1) are grouped under `week: null`.
 - **`skip_session`** — Write. In: `{session: SessionRef, skipped?: boolean (default true), reason?}`. Out: `Committed<{session: SessionOut, status}> & {position}`.
 
-**Workouts (W2, W3)**
+**Workouts**
 
 - **`record_workout`** — Write. Description, verbatim:
 
@@ -689,7 +658,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 - **`get_workout`** — Read. In: `{workout_id}`. Out: `WorkoutOut`.
 - **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (default 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
 
-**Session read and history (T1, T2)**
+**Session read and history**
 
 - **`get_next_session`** — Read. Description, verbatim:
 
@@ -708,13 +677,13 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
   - `last_performances` holds the slot movement's history across any program, newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
 - **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (default 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
 
-**Movements and library (T2)**
+**Movements and library**
 
 - **`list_movements`** — Read. In: `{query?}`. Out: `{total, movements: [{id, name, aliases, laterality, rep_unit, library: LibraryBrief | null, performance_count, last_performed_on: LocalDate | null}]}`.
 - **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (default 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`.
 - **`link_movement`** — Write. In: `{movement_id, library_id: string | null}`. Out: `Committed<MovementBrief & {aliases}>`.
 
-**Profile (K3, W4)**
+**Profile**
 
 - **`get_profile`** — Read. In: `{}`. Out: `Profile`.
 - **`update_profile`** — WriteDestructive. Its description notes that the profile holds standing rules only and is kept condensed; the manual carries the rule. In: `{mode: "replace" | "append", body?, units?, timezone?}`. Out: `Committed<Profile>`.
@@ -788,7 +757,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   if err != nil { return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err) }   // 401, never 500
   return &auth.TokenInfo{UserID: claims.Subject, Expiration: claims.ExpiresAt.Time}, nil
   ```
-- **JWKS**: `keyfunc.NewDefaultOverrideCtx(ctx, []string{jwksURL}, keyfunc.Override{RefreshInterval: 15*time.Minute, HTTPTimeout: 5*time.Second, RateLimitWaitMax: 2*time.Second})`. Refreshes on an unknown `kid`, rate-limited. Startup doesn't block on the fetch.
+- **JWKS**: `keyfunc.NewDefaultOverrideCtx(ctx, []string{jwksURL}, keyfunc.Override{RefreshInterval: 15*time.Minute, HTTPTimeout: 5*time.Second, RateLimitWaitMax: 2*time.Second})`. Refreshes on an unknown `kid`, rate-limited (at most one such refresh per 5 minutes). The first fetch happens at startup, bounded by `HTTPTimeout`; a failure is logged and startup carries on (decision 0018).
 - **Middleware**: `auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: "https://app.hewn.me/.well-known/oauth-protected-resource/mcp", ClockSkew: 60*time.Second})`. A missing or invalid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"`.
 - **Metadata**: `auth.ProtectedResourceMetadataHandler` at `GET /.well-known/oauth-protected-resource/mcp` (Claude probes this first) and `GET /.well-known/oauth-protected-resource`. Body: `{"resource":"https://app.hewn.me/mcp","authorization_servers":["<OAUTH_ISSUER>"],"bearer_methods_supported":["header"],"resource_name":"Hewn"}`. `resource` is exactly the MCP URL; exactly one authorization server.
 - **Allowlist**: a valid token for an unknown subject passes HTTP auth, but every tool returns
@@ -796,7 +765,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   and the server logs `unknown subject <sub>` at **warn** once per subject per hour (it remembers only the last hour's subjects), so the owner can enable it from the journal (`make logs`) without asking the user to read the id off a screen. A subject is not a secret.
 - **Never** log tokens, `Authorization` headers, profile bodies or notes.
 - **Dev auth** only when `HEWN_ENV=development`: `HEWN_DEV_TOKEN` is accepted for `HEWN_DEV_SUBJECT` (default `dev`). The process refuses to start if `HEWN_DEV_TOKEN` is set while `HEWN_ENV=production`.
-- **WorkOS configuration** (owner; build plan §8.1): issuer `https://<subdomain>.authkit.app`, no trailing slash; JWKS at `<issuer>/oauth2/jwks`. Under Connect → Configuration enable **Client ID Metadata Document** and **Dynamic Client Registration**. Add the Resource Indicator `https://app.hewn.me/mcp` and set it as the **default**. Restrict sign-ups if the dashboard allows.
+- **WorkOS configuration** (owner): issuer `https://<subdomain>.authkit.app`, no trailing slash; JWKS at `<issuer>/oauth2/jwks`. Under Connect → Configuration enable **Client ID Metadata Document** and **Dynamic Client Registration**. Add the Resource Indicator `https://app.hewn.me/mcp` and set it as the **default**. Restrict sign-ups if the dashboard allows.
 
 ---
 
@@ -825,7 +794,7 @@ Read through an injected `getenv`, defaults from `cmp.Or`. Invalid configuration
 | `/mcp` (any method; the SDK answers GET and DELETE with 405 in stateless mode) | bearer | MCP |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | none | §9 |
 | `GET /up` | none | `SELECT 1` on the reader and a library check. 200 `ok <version>` (the VCS revision from `debug.ReadBuildInfo`, or `dev`); otherwise 503. |
-| `GET /{$}` | none | 200 `text/html`: the embedded `landing.html`. What Hewn is, how to add the connector in Claude and ChatGPT, the MCP URL, a link to the repo. Static, no scripts, no user data; cached for an hour. It is documentation at the front door, not a UI (decision 0014). |
+| `GET /{$}` | none | 200 `text/html`: the embedded `landing.html`, rendered once at startup with the MCP URL (decision 0020). What Hewn is, how to add the connector in Claude and ChatGPT, the MCP URL, a link to the repo. No scripts, no user data; cached for an hour. It is documentation at the front door, not a UI (decision 0014). |
 
 - `http.Server` timeouts: ReadHeader 10s, Read 30s, Write 30s, Idle 120s.
 - The request log is `slog` JSON: method, path, status, duration, user id, tool, code and request id.
@@ -848,7 +817,7 @@ reader.SetMaxOpenConns(4); reader.SetMaxIdleConns(4)
 
 ### 10.4 Server, systemd and deploys
 
-No containers. One systemd unit runs Litestream, which supervises the app as a child process and replicates its database. Caddy terminates HTTPS. Every file that configures the server lives under `deploy/` and is installed by `scripts/provision.sh`. SSH runs as `aaron` with `~/.ssh/spotr` to `165.227.236.140`; the Makefile variables `HOST` and `SSH_KEY` hold these. The key is passphrase-protected and must be in ssh-agent; every script passes `-o BatchMode=yes` so a missing key fails fast. `aaron` has passwordless sudo, verified at preflight. The host's state before Hewn, and the wipe that cleared it, are recorded in `docs/droplet-inventory.md` and `scripts/wipe-legacy.sh` (build plan §4).
+No containers. One systemd unit runs Litestream, which supervises the app as a child process and replicates its database. Caddy terminates HTTPS. Every file that configures the server lives under `deploy/` and is installed by `scripts/provision.sh`. SSH runs as `aaron` with `~/.ssh/spotr` to `165.227.236.140`; the Makefile variables `HOST` and `SSH_KEY` hold these. The key is passphrase-protected and must be in ssh-agent; every script passes `-o BatchMode=yes` so a missing key fails fast. `aaron` has passwordless sudo. The host's facts, and how the legacy install was wiped from it, are in `docs/runbook.md`.
 
 **Layout on the droplet**
 
@@ -949,7 +918,7 @@ It leaves the firewall, SSH configuration and every other account alone.
 
 **`make rollback SHA=<sha>`** points `current` at that release and restarts. A migration that already ran stays applied; the previous binary starts against it (§10.3).
 
-**Who deploys.** Once the skeleton is live, every slice ends with `make deploy` run by the phase agent. On a failed health check the agent runs `make rollback`, records the failure under `open_questions`, and continues with the next slice; it never debugs the server over SSH, and never runs `provision`, `user-add` or `wipe-legacy`. Those stay with the orchestrator.
+**Who deploys.** Every change that lands on `main` green is deployed with `make deploy`. On a failed health check, `make rollback SHA=<previous>` first, then find out why. `provision` and `user-add` are the owner's, run deliberately, never as part of a change.
 
 **Other targets** go through `scripts/remote.sh <command>`: `make user-add SUBJECT=… NAME=…` (`sudo -u hewn /opt/hewn/current/hewn user add …`), `make logs` (`journalctl -u hewn -f -o cat`), `make restore-check` (§10.5).
 
@@ -989,7 +958,7 @@ dbs:
 
 **`make smoke`** (`scripts/smoke.sh`): build the binary; start `hewn serve` with `HEWN_ENV=development`, a dev token, a database in a temporary directory and a free loopback port; check `/up` answers `ok <version>`, `/` serves the landing page with the MCP URL in it, both metadata documents work, `/mcp` without a token gets 401; send `tools/list` as a plain JSON-RPC POST and expect exactly as many tools as there are snapshot files under `internal/mcpserver/testdata/tools/` (16 when complete); run `hewn user add` and `user list` against the same database; SIGTERM and expect exit 0 within 10s.
 
-**Commits and pushes.** Commit only in green, and commit on every green: a slice usually has several commits. Push after every commit; the repo on GitHub is the checkpoint, not the session. A slice's final commit ticks its row in `docs/progress.md`. Check CI's verdict for the previous push at the start of the next slice; a red CI is fixed before anything else.
+**Commits and pushes.** Commit only in green, and commit on every green. Push after every commit; the repo on GitHub is the checkpoint, not the session. A red CI is fixed before anything else.
 
 **CI** (`.github/workflows/ci.yml`; push to main, pull requests, weekly; `permissions: contents: read`): one job on `ubuntu-24.04`: `actions/setup-go` with `go-version-file: go.mod`, `make check`, `golangci/golangci-lint-action` pinned to v2.14.0, `shellcheck scripts/*.sh`, `systemd-analyze verify deploy/hewn.service` (with stub executables at `/opt/hewn/current/hewn` and `/usr/bin/litestream`), `make smoke`.
 
@@ -1003,7 +972,7 @@ dbs:
 
 ### 11.1 Layers
 
-The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For every slice: write the slice's acceptance scenarios first, through the real edge, and watch them fail for the right reason; then drive the pure rule with unit tables from the inside until the scenarios pass; then refactor only what the examples revealed; then commit. The outer loop catches regressions for the life of the project; the inner loop measures progress and shapes the design.
+The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For every change: write its acceptance scenarios first, through the real edge, and watch them fail for the right reason; then drive the pure rule with unit tables from the inside until the scenarios pass; then refactor only what the examples revealed; then commit. The outer loop catches regressions for the life of the project; the inner loop measures progress and shapes the design.
 
 | Layer | How |
 |---|---|
@@ -1012,8 +981,8 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | Storage (`sqlite`) | Each test copies the migrated template into `t.TempDir()` and opens it with the production `Open`. A golden `sqlite_schema` test, `foreign_key_check` after seeding, every query exercised. Raw seeders live here and nowhere else: every other layer reaches a state through the real tools. |
 | Edge (`mcpserver`) | `mcpservertest.Start` runs the production handler on httptest with the `authntest` issuer and the SDK client over Streamable HTTP. Per-tool contract snapshots, manual golden. The auth middleware is tested directly over HTTP, because it runs on every request (A38). Token expiry and JWKS refresh run in `synctest` bubbles. |
 | DSL (`hewntest`) | The layer that lets a scenario say *what* without *how*. `Start(t)` gives a server; `User(t, name)` an enabled user with a client. **Fixtures go through the real tools, never SQL, and are self-verifying**: `ImportFixtureProgram` imports the 30-week program and asserts the counts and that next is ordinal 1 before returning; `RecordWorkout` previews, commits, asserts the echo equals the stored record, and returns it. **Builders** compose inputs: `Program().Week(1).Day(1, …).Slot("Pull Up", "3 × 5–8")…Markdown()`, `Workout().Session(3, 2).Gym("Home").Done(1, Sets(3, 8, 80)).Dropped(5, "time")…Build()`. `RowCounts(t)` for A24. A fixture is added when a second scenario would otherwise repeat setup, not before. |
-| Acceptance (`acceptance`) | Named scenarios `TestA<NN>_<Behaviour>` with Given / When / Then comments, through `hewntest`, decoding into their own structs. One file per feature area. Readability over DRY: duplication in a test is fine; a helper more complex than the behaviour under test is not. A scenario is written **before** the code it proves and is committed with it. A later slice may extend an earlier scenario when it adds what the scenario needs. |
-| Journey (`acceptance/journey_test.go`, T3) | One multi-step user-journey test mirroring the QA script: import the fixture → session read → record Week 1 Day 1 with a swap and a drop → correct a set → progression for the swapped movement → skip Day 2 → next is Day 3 → re-import with `resume_at` → history still visible. The top of the pyramid, and the template for `docs/qa-script.md`. |
+| Acceptance (`acceptance`) | Named scenarios `TestA<NN>_<Behaviour>` with Given / When / Then comments, through `hewntest`, decoding into their own structs. One file per feature area. Readability over DRY: duplication in a test is fine; a helper more complex than the behaviour under test is not. A scenario is written **before** the code it proves and is committed with it. A later change may extend an earlier scenario when it adds what the scenario needs. |
+| Journey (`acceptance/journey_test.go`) | One multi-step user-journey test mirroring the QA script: import the fixture → session read → record Week 1 Day 1 with a swap and a drop → correct a set → progression for the swapped movement → skip Day 2 → next is Day 3 → re-import with `resume_at` → history still visible. The top of the pyramid, and the template for `docs/qa-script.md`. |
 | Guards (§11.3) | Migration immutability, import boundaries, tool-contract compatibility. They turn roadmap §3 from prose into failing tests. |
 | CLI | `run(ctx, args, getenv, stdout, stderr)` in-process; tests pass `getenv` and never use `t.Setenv`. |
 | Binary smoke | `scripts/smoke.sh`, locally and in CI. |
@@ -1075,7 +1044,7 @@ Rules that live only in documents decay; these fail the build instead.
 
 - **`TestMigrationsImmutable`** (`sqlite`). `migrations/CHECKSUMS` lists the SHA-256 of every migration file. The test fails if any listed file's hash differs. New files are appended with `HEWN_UPDATE_GOLDEN=1`; an existing entry is never rewritten, even with the flag. Roadmap rule 1 in practice: once a migration is committed, the only way forward is a new file.
 - **`TestImportBoundaries`** (`arch`). Parses the imports of every package under `internal/` with `go/parser` and checks them against the table in §3: `training` imports only the standard library; `programdoc` and `authn` import nothing internal; `sqlite` imports only `training`; `mcpserver` never imports `authn`; `acceptance` imports only `hewntest`. The test's table *is* the import-direction rule, so changing the rule means changing the test in the same commit.
-- **`TestToolContractsCompatible`** (`mcpserver`, T3). When `testdata/tools-baseline/` is non-empty, every baseline tool still exists; no output property has been removed or has stopped being always present (decision 0033); no input has become required; no enum value has been removed. `make baseline` copies the current snapshots into the baseline at each tag, starting with `v0.1.0`. Roadmap rule 2 in practice. Descriptions may change; the ordinary snapshot test still shows the diff for review.
+- **`TestToolContractsCompatible`** (`mcpserver`). When `testdata/tools-baseline/` is non-empty, every baseline tool still exists; no output property has been removed or has stopped being always present (decision 0033); no input has become required; no enum value has been removed. `make baseline` copies the current snapshots into the baseline at each tag, starting with `v0.1.0`. Roadmap rule 2 in practice. Descriptions may change; the ordinary snapshot test still shows the diff for review.
 
 ---
 

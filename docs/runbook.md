@@ -1,6 +1,6 @@
 # Hewn — runbook
 
-How to run Hewn in production and locally. The design behind it is `docs/system-design.md` §10; the host as it was found and wiped is `docs/droplet-inventory.md`.
+How to run Hewn in production and locally. The design behind it is `docs/system-design.md` §10.
 
 **Where:** DigitalOcean droplet `165.227.236.140` (Ubuntu 24.04, amd64), `app.hewn.me`. SSH as `aaron` with `~/.ssh/spotr`, which is passphrase-protected and must be in ssh-agent (`ssh-add --apple-use-keychain ~/.ssh/spotr`). Every script uses `-o BatchMode=yes`, so a missing key fails at once instead of prompting. The Makefile's `HOST` and `SSH_KEY` hold the address and key.
 
@@ -15,7 +15,9 @@ How to run Hewn in production and locally. The design behind it is `docs/system-
 | `/etc/hewn/litestream.env` | the two R2 keys (0600), from `~/.config/hewn/litestream.env` on the laptop |
 | `/etc/litestream.yml`, `/etc/caddy/Caddyfile`, `/etc/systemd/system/hewn.service` | from `deploy/` |
 
-## Provision (once; orchestrator)
+**The host:** Ubuntu 24.04 LTS on amd64 (1 vCPU, 1.9 GiB RAM, 67 GB disk), systemd 255. `aaron` has passwordless sudo (`/etc/sudoers.d/aaron`); root and password SSH are off. `ufw` denies incoming except 22, 80 and 443 (each listed twice, with and without `/tcp`: harmless, and the SSH rule is never touched). `fail2ban` and `unattended-upgrades` run, the latter including Caddy's apt origin (`site=dl.cloudsmith.io`). Swap is a 2 GB `/swapfile`; its `/etc/fstab` line was repaired on 2026-10-12 (the original, with a literal `\n` that stopped swap coming back after a reboot, is `/etc/fstab.pre-hewn-2026-10-12`). The box ran legacy Hewn (Docker, Kamal, Postgres) until it was wiped on 2026-10-12; the inventory and the wipe script are in git at `v0.1.0` (`git show v0.1.0:docs/droplet-inventory.md`).
+
+## Provision (once)
 
 Prerequisites: `deploy/hewn.env` has the real `OAUTH_ISSUER` and `deploy/litestream.yml` the real R2 account id, committed; `~/.config/hewn/litestream.env` holds `LITESTREAM_ACCESS_KEY_ID=…` and `LITESTREAM_SECRET_ACCESS_KEY=…` (mode 0600; never print it).
 
@@ -31,7 +33,7 @@ After the first deploy, record the unit's exposure score here:
 ssh -i ~/.ssh/spotr aaron@165.227.236.140 'systemd-analyze security hewn.service | tail -1'
 ```
 
-Security score: **3.3 OK** (`systemd-analyze security hewn.service`, systemd 255, provisioned 2026-10-12 at D1).
+Security score: **3.3 OK** (`systemd-analyze security hewn.service`, systemd 255, provisioned 2026-10-12).
 
 ## Deploy
 
@@ -51,7 +53,7 @@ make rollback SHA=<sha>
 
 Points `current` at that release (a unique prefix is enough), restarts and health-checks it. A migration that already ran stays applied: migrations are additive, so the older binary starts against the newer schema (it logs a warning and carries on).
 
-## Enable a user (orchestrator)
+## Enable a user
 
 A new user connects Claude or ChatGPT to `https://app.hewn.me/mcp` and signs in through AuthKit. Their calls answer `forbidden … (subject <sub>)`, and the journal has a warn line `unknown subject <sub>` (at most once per subject per hour). Then:
 
@@ -134,11 +136,11 @@ Builds the binary for this machine and checks it end to end on a free loopback p
 
 ## Agent QA in production
 
-After the final deploy the owner runs `docs/qa-script.md` in Claude against `https://app.hewn.me/mcp`, with the orchestrator, who runs `make deploy` once mid-conversation (part 4) to prove a redeploy is a pause, not an error. Every write in it is real; its part 7 says how to clean up. Record the run in the table at its end.
+Run `docs/qa-script.md` in Claude against `https://app.hewn.me/mcp`, with someone running `make deploy` once mid-conversation (part 4) to prove a redeploy is a pause, not an error. Every write in it is real; its part 7 says how to clean up. Record the run in the table at its end.
 
 ## Freezing the tool contracts (at a tag)
 
-As build plan §8.3, from a clean `main` that is deployed and green:
+From a clean `main` that is deployed and green:
 
 ```
 v=v0.2.0          # the version being tagged

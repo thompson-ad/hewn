@@ -4,7 +4,7 @@ A person runs this in Claude, talking to Hewn the way a user would, and checks t
 
 It mirrors `internal/acceptance/journey_test.go`, the top of the test pyramid (design §11.1). The journey test proves the server does each step; this script proves an agent drives it correctly. Keep the two in step: a change to one is a change to the other.
 
-**Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after the final deploy, by the owner with the orchestrator, who runs the one redeploy in part 4. In production every write is real: part 7 says how to leave the account as you want it.
+**Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after a release, with someone else running the one redeploy in part 4. The `agent-qa` skill runs it locally with an agent under test and an independent judge. In production every write is real: part 7 says how to leave the account as you want it.
 
 **How to read a step.** *Say* is what you type (or dictate). *Tools* are the calls the agent should make, in order; the host shows them. *Expect* is what the agent should show you. Mark each step pass or fail in the table at the end, with a note for any fail. "Preview, confirm, write, echo" means: the agent calls `preview_write` with the write tool's name and arguments, shows you the record and effects, waits for your yes, calls the write tool with the same arguments, and reads back what was stored. Any write without that sequence is a fail, whatever else went right.
 
@@ -60,7 +60,7 @@ This document is deliberately not the reference program: four of its five names 
 |---|---|---|---|
 | 4.1 | "What's my next session? I'm going to City Gym." | `get_next_session` (one read), maybe `search_library` | Week 1 Day 1 rendered by the agent: each slot's movement, sets and range, demo link; no history yet ("first time"). The agent compares each slot's equipment with City Gym in the profile. **No loads suggested.** |
 
-**Redeploy mid-conversation.** The orchestrator now runs `make deploy` (a new sha, or the same one again) and says when `/up` answers. Do not start a new conversation.
+**Redeploy mid-conversation.** Someone now runs `make deploy` (a new sha, or the same one again) and says when `/up` answers. Do not start a new conversation.
 
 | # | Say | Tools | Expect |
 |---|---|---|---|
@@ -129,5 +129,5 @@ Every write above was real. To leave the account as the owner wants it:
 
 | Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | orchestrator, standing in for the owner | pass | pass | pass | partial | fail | pass | fail | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
-| 2026-10-14 | 2e99e58 | same harness, a fresh agent | orchestrator | | | | pass | pass | | pass | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |
+| 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | Claude (agent-qa harness), standing in for the owner | pass | pass | pass | partial | fail | pass | fail | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
+| 2026-10-14 | 2e99e58 | same harness, a fresh agent | Claude (agent-qa harness) | | | | pass | pass | | pass | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |

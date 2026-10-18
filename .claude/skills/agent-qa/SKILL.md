@@ -5,7 +5,7 @@ description: Run docs/qa-script.md locally against a real agent to QA Hewn's age
 
 # Agent QA, locally
 
-Three roles: you (the orchestrator) run the server and play the user; the agent under test sees only what a host would; a judge with no stake grades. This is how the 2026-10-14 runs were done (the record at the end of `docs/qa-script.md`).
+Three roles: you run the server and play the user; the agent under test sees only what a host would; a judge with no stake grades. This is how the 2026-10-14 runs were done (the record at the end of `docs/qa-script.md`).
 
 ## Set up
 

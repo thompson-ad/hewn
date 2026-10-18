@@ -1,6 +1,6 @@
 # Track Any Program — UX Specification
 
-Status: final UX. The reader's job is system design. The UX and edge cases below are settled and are not up for re-litigation; technical decisions are open.
+Status: final UX, and authoritative for behaviour. The UX and edge cases below are settled; `docs/system-design.md` §0.2 says which parts step 1 implements, and `docs/roadmap.md` places the rest.
 
 ---
 

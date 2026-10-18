@@ -1,5 +1,5 @@
 # Hewn. Plain GNU Make (3.81 on macOS). Design §10.7.
-# `make check` is the definition of done for every slice.
+# `make check` is the definition of done for every change.
 
 HOST     ?= 165.227.236.140
 SSH_KEY  ?= $(HOME)/.ssh/spotr
@@ -45,7 +45,7 @@ golden:
 	HEWN_UPDATE_GOLDEN=1 go test ./...
 	@git status --short
 
-# The production artifact: a static linux/amd64 binary (droplet-inventory.md).
+# The production artifact: a static linux/amd64 binary (the droplet is amd64; docs/runbook.md).
 build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o build/hewn ./cmd/hewn
 
@@ -65,7 +65,7 @@ migrate:
 	@mkdir -p $(DEV_DIR)
 	HEWN_DB_PATH=$(DEV_DB) go run ./cmd/hewn migrate
 
-# --- Operations (scripts/; docs/runbook.md). provision and user-add are the orchestrator's.
+# --- Operations (scripts/; docs/runbook.md).
 
 provision:
 	scripts/provision.sh

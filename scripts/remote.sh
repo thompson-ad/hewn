@@ -4,7 +4,7 @@
 #   scripts/remote.sh switch <sha>          point current at a release, restart, health-check by sha
 #   scripts/remote.sh rollback <sha>        the same, for `make rollback SHA=<sha>` (a unique prefix is enough)
 #   scripts/remote.sh prune                 keep the newest five releases (never the current one)
-#   scripts/remote.sh user-add <sub> <name> enable an AuthKit subject (orchestrator only)
+#   scripts/remote.sh user-add <sub> <name> enable an AuthKit subject
 #   scripts/remote.sh users                 list enabled users
 #   scripts/remote.sh logs                  follow the hewn journal
 #   scripts/remote.sh restore-check         restore the latest replica aside and compare row counts

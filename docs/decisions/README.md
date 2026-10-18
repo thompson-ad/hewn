@@ -2,6 +2,8 @@
 
 One file per decision that shaped the code. Frozen once written: a reversed decision gets a new record that supersedes the old one, never an edit. The *why* is the part that cannot be recovered later, so it is the part that matters most.
 
+Records written during the step-1 build cite `docs/build-plan.md`, `docs/progress.md`, `docs/droplet-inventory.md` and `scripts/wipe-legacy.sh`, which were retired after `v0.1.0`; read them at that tag (`git show v0.1.0:docs/build-plan.md`).
+
 Add a record whenever a decision changes a shape: a type, a table, a tool contract, a rule the design was silent on, or a departure from the design because reality disagreed. Report-only decisions (naming, test layout) do not need one.
 
 ## Template
@@ -55,3 +57,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0032](0032-a-correction-says-what-it-changes.md) | A correction's effects say what it changes, and only that |
 | [0033](0033-a-planned-movement-keeps-an-empty-id.md) | A planned movement's id stays an empty string, and an output that was always present stays so |
 | [0034](0034-a-skip-names-the-next-session-only-when-it-changes.md) | A skip names the next session only when it changes |
+| [0035](0035-step-1-build-scaffolding-retired.md) | The step-1 build scaffolding is retired; the repo describes the product, not how it was built |
