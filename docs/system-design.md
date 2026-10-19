@@ -432,7 +432,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 - **Tables** are runs of lines starting with `|`: row 1 header, row 2 separator. The name column is the first header containing `exercise`, `movement` or `lift`, or equal to `name`. The prescription column is the first header containing `sets`, `reps`, `prescription` or `dose`. A table missing either column, or outside a day section (the index table), is ignored with a warning that gives its line.
 - **Name cell**: replace `[text](url)` with `text`, strip `*`, `_` and backticks, trim.
 - **Prescription cell**: lowercase and trim, then match `^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`. Gives sets, min, max (= min if absent) and unit (seconds if the suffix is present). A per-side suffix is accepted and ignored; laterality comes from the movement.
-- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week; week without days or day without slots; no weeks; sets outside 1–20, reps outside 1–200, seconds outside 1–3600; an exercise name, week title or day title over 200 characters; document over 1,000,000 bytes.
+- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week; week without days or day without slots; no weeks; sets outside 1–20, reps outside 1–200, seconds outside 1–3600; an exercise name, week title or day title over 200 characters; document over 1,000,000 bytes (its error's hint says to leave out link-only columns or import a block of weeks with `resume_at`; decision 0036).
 - **Program order**: sessions sorted by (week, day) and numbered `ordinal` 1..N. Every session from this grammar carries week and day.
 - **Reference fixture facts** (assert in the golden test):
 
@@ -462,6 +462,8 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 5. **Warnings**: a slot's unit differs from its movement's `rep_unit`; unlinked movements planned.
 
 **Commit**, in one `db.Write`: create planned movements (each with its own-name alias); add document-name aliases; deactivate the old active program; insert the program, weeks, sessions and slots with `library_version`; return the committed record.
+
+**Size in practice** (decision 0036). The whole document travels in one tool call, and the agent writes it twice (the preview, then the import), so the real ceiling is how much an agent can write in one reply, not the 1 MB limit. Measured on 2026-10-19 with the reference program: thirty weeks with a demo-link column (77 KB of arguments, about 21,000 tokens) was cut off mid-reply three times and never reached the server; the same program without the link column (36 KB, about 10,000 tokens) imported. Link-only columns carry nothing Hewn keeps, because demo links come from the library, so the manual and the tool description say to leave them out, and to import a longer program a block of weeks at a time with `resume_at`. A staged import that takes a long program in pieces is roadmap step 2.
 
 ### 5.4 Position (UX §6)
 
@@ -737,8 +739,13 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Programs: convert any document (PDF, spreadsheet, CSV, notes) into Hewn program markdown, then call
   preview_write for import_program: "# Week N", optional week notes, "## Day N — Title", then a table with
   Exercise and "Sets × Reps" columns. Prescriptions look like "3 × 8–10" or "2 × 30–45 s". Keep exercise
-  names exactly as written. Link-only columns such as demo videos may be omitted. The preview lists names
-  that would become unlinked movements: search the library for them and pass resolutions, or ask the user.
+  names exactly as written. Leave out link-only columns such as demo videos: each movement's demo link comes
+  from the library. The preview lists names that would become unlinked movements: search the library for
+  them and pass resolutions, or ask the user.
+- The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
+  reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
+  program is too long, import a block of weeks now and the next block later, with resume_at at that block's
+  first session; history carries across imports.
 - Dates are the user's local dates (YYYY-MM-DD) and default to today. Sessions are identified by week
   and day, or by ordinal; outputs always give both.
 ```

@@ -17,6 +17,9 @@ func (s *server) addProgramTools() {
 		description: "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. " +
 			`The markdown has "# Week N" headers, optional week notes, "## Day N — Title" headers, and for each day a table with ` +
 			`Exercise and "Sets × Reps" columns, with prescriptions like "3 × 8–10" or "2 × 30–45 s". ` +
+			"The whole document travels in this one call, up to 1,000,000 bytes. Link-only columns such as demo links are not needed, " +
+			"since each movement's demo comes from the library, and a long program can be imported a block of weeks at a time, " +
+			"with resume_at at the block's first session. " +
 			"Each exercise name resolves to one of the user's movements or a library entry, or becomes a new unlinked movement; " +
 			"resolutions say which movement an ambiguous or unknown name means. History stays with the movements, so it survives the change of program. " +
 			"Returns a structural summary, not the slots. Not for recording workouts.",
@@ -79,6 +82,12 @@ type importProgramOut struct {
 // state, in whichever transaction it is given.
 func (s *server) planImport(tx *sqlite.Tx, userID string, in importProgramIn) (training.ProgramImport, error) {
 	doc, problems := programdoc.Parse(in.Markdown)
+	if len(in.Markdown) > programdoc.MaxBytes {
+		// Too long for one call: say how to get under the limit (decision 0036).
+		return training.ProgramImport{}, documentError(problems).WithHint("leave out link-only columns such as demo links " +
+			"(each movement's demo comes from the library), or import a block of weeks now and the next block later, " +
+			"with resume_at at its first session")
+	}
 	if programdoc.HasErrors(problems) {
 		return training.ProgramImport{}, documentError(problems)
 	}

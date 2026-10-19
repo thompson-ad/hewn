@@ -40,7 +40,12 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Programs: convert any document (PDF, spreadsheet, CSV, notes) into Hewn program markdown, then call
   preview_write for import_program: "# Week N", optional week notes, "## Day N — Title", then a table with
   Exercise and "Sets × Reps" columns. Prescriptions look like "3 × 8–10" or "2 × 30–45 s". Keep exercise
-  names exactly as written. Link-only columns such as demo videos may be omitted. The preview lists names
-  that would become unlinked movements: search the library for them and pass resolutions, or ask the user.
+  names exactly as written. Leave out link-only columns such as demo videos: each movement's demo link comes
+  from the library. The preview lists names that would become unlinked movements: search the library for
+  them and pass resolutions, or ask the user.
+- The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
+  reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
+  program is too long, import a block of weeks now and the next block later, with resume_at at that block's
+  first session; history carries across imports.
 - Dates are the user's local dates (YYYY-MM-DD) and default to today. Sessions are identified by week
   and day, or by ordinal; outputs always give both.

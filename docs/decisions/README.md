@@ -58,3 +58,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0033](0033-a-planned-movement-keeps-an-empty-id.md) | A planned movement's id stays an empty string, and an output that was always present stays so |
 | [0034](0034-a-skip-names-the-next-session-only-when-it-changes.md) | A skip names the next session only when it changes |
 | [0035](0035-step-1-build-scaffolding-retired.md) | The step-1 build scaffolding is retired; the repo describes the product, not how it was built |
+| [0036](0036-long-programs-import-in-blocks.md) | A program's size limit is the agent's reply, so Hewn says so up front and in its error |

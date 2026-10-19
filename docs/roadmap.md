@@ -22,6 +22,7 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 - **Schema:** new table `program_imports` (staged documents with expiry). `movements.merged_into` already exists and is reserved for merge. No column changes.
 - **Tools, new:** `stage_program_import`, `create_movement`, `add_alias`, `merge_movements`, `record_bodyweight`, optionally `get_manual`.
 - **Tools, changed:** `import_program` gains an optional `import_id` that may be given instead of `markdown`. Candidate ranking (Jaccard over key tokens, as rev 2.1 specified) is a pure function added to `training/names.go`; `import_program`'s `invalid_input` for ambiguous names may list ranked candidates in its message.
+- **Evidence (2026-10-19, decision 0036):** a 30-week program with a demo-link column (about 21,000 tokens of arguments) is more than an agent can write into one tool call; without the links (about 10,000 tokens) it imports. Until staging exists, long programs import a block of weeks at a time with `resume_at`. The owner judges programs this long rare, so staging stays here rather than moving earlier.
 - **Check:** one new table; one optional input; new tools only. ✅
 
 ### Step 3 — Workouts beyond the program

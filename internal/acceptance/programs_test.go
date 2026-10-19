@@ -547,6 +547,32 @@ func TestA09_ABadPrescriptionIsInvalidWithItsLineAndStoresNothing(t *testing.T) 
 	}
 }
 
+func TestA09_ADocumentOverTheSizeLimitSaysHowToGetUnderIt(t *testing.T) {
+	t.Parallel()
+	// Given a user and a valid program padded past the 1,000,000-byte limit (a long coach's note)
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").Markdown() + "\n" + strings.Repeat("Coach's note. ", 80_000)
+	before := srv.RowCounts(t)
+
+	for _, call := range []func() hewntest.Result{
+		func() hewntest.Result { return aaron.Preview(t, "import_program", map[string]any{"markdown": md}) },
+		func() hewntest.Result { return aaron.Call(t, "import_program", map[string]any{"markdown": md}) },
+	} {
+		// When they preview or commit it
+		res := call()
+		// Then it is a tool error naming the size and the limit, with the two ways to get under it
+		if !res.IsError || !containsAll(res.Text, "invalid_input: markdown:", "bytes; the limit is 1000000",
+			"Next:", "link-only columns", "block of weeks", "resume_at") {
+			t.Errorf("result = %+v, want invalid_input on the size with a way out", res)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
 func TestA09_ANameOrLabelOver200CharactersIsInvalidAndStoresNothing(t *testing.T) {
 	t.Parallel()
 	// Given a user

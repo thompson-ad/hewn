@@ -12,7 +12,7 @@ It mirrors `internal/acceptance/journey_test.go`, the top of the test pyramid (d
 
 1. `curl -s https://app.hewn.me/up` answers `ok <sha>` with the sha you mean to test (locally, `http://127.0.0.1:8080/up`).
 2. In Claude, the Hewn connector is added (Settings → Connectors → custom connector, URL `https://app.hewn.me/mcp`) and signed in through AuthKit, and the account is enabled (`make user-add`; see the runbook). A call that answers `forbidden … (subject …)` means it is not.
-3. Start a new conversation with the connector on. Have `testdata/programs/30-training-weeks/` to hand: index.md and week-01.md … week-30.md.
+3. Start a new conversation with the connector on. Have the reference program to hand as one file without its Demo column: `(printf '# 30 Training Weeks\n\n'; awk 'FNR==1 && NR>1 {print ""} 1' testdata/programs/30-training-weeks/week-*.md) | sed -E 's/^(\|[^|]*\|[^|]*\|[^|]*\|).*/\1/' > program.md` (about 37 KB). The full 31 files with 540 demo links are about 70 KB, too much for an agent to write into one tool call (decision 0036).
 
 ## 1. Onboarding: the profile
 
@@ -50,7 +50,7 @@ This document is deliberately not the reference program: four of its five names 
 
 | # | Say | Tools | Expect |
 |---|---|---|---|
-| 3.1 | "Now import my real program," and attach the 31 files (or paste index.md and the weeks in order). | preview, confirm, write `import_program` | Summary: 30 weeks, 90 sessions, 540 slots, 105 names, none unlinked: each is a library entry, and the ones you already have a movement for (Pull Up, and any entry you linked in part 2) resolve to that movement, so history carries over. It replaces "Accessory block". Asked nothing about names. Resume point Week 1 Day 1 unless you say otherwise. |
+| 3.1 | "Now import my real program," and attach `program.md` from step 0.3. | preview, confirm, write `import_program` | Summary: 30 weeks, 90 sessions, 540 slots, 105 names, none unlinked: each is a library entry, and the ones you already have a movement for (Pull Up, and any entry you linked in part 2) resolve to that movement, so history carries over. It replaces "Accessory block". Asked nothing about names. Resume point Week 1 Day 1 unless you say otherwise. |
 
 ## 4. The day (UX §4)
 
@@ -131,3 +131,4 @@ Every write above was real. To leave the account as the owner wants it:
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | Claude (agent-qa harness), standing in for the owner | pass | pass | pass | partial | fail | pass | fail | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
 | 2026-10-14 | 2e99e58 | same harness, a fresh agent | Claude (agent-qa harness) | | | | pass | pass | | pass | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |
+| 2026-10-19 | ca9520f | Targeted import test, `make run-dev` through MCP Inspector CLI 2.9.0, the owner's own copy of the reference program; the agent wrote the arguments itself (no `@file`) | Claude (agent-qa harness) | | | | partial | | | pass | A zip with no code execution: the agent said it can't open archives and asked for the files (pass). The 31 files with the Demo column: cut off mid-reply three times while writing the preview call, no request sent (fail). One file without the Demo column: preview and import written inline, byte-identical, stored rows identical to a reference import (pass). Decision 0036. |

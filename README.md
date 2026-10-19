@@ -17,7 +17,7 @@ Step 1 (design §0.2) is one user, one active program at a time, fixed-list stre
 | Profile | `get_profile`, `update_profile` |
 | Writes | `preview_write` shows what any of the seven write tools would store, without writing |
 
-The agent manual (`internal/mcpserver/manual.md`) is the server's instructions and comes back with every session read: it holds the behavioural rules (confirm before every write, never volunteer loads, record unilateral work per side). What comes after step 1 is `docs/roadmap.md`.
+The agent manual (`internal/mcpserver/manual.md`) is the server's instructions and comes back with every session read: it holds the behavioural rules (confirm before every write, never volunteer loads, record unilateral work per side). Programs arrive as Hewn program markdown in one tool call (up to 1 MB). In practice the limit is how much the agent can write in one reply: about thirty weeks of three sessions once link-only columns are left out. Longer programs import a block of weeks at a time (decision 0036). What comes after step 1 is `docs/roadmap.md`.
 
 ## Where things are
 
