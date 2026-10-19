@@ -235,6 +235,60 @@ func TestA42_APanicIsAnInternalErrorAndTheServerKeepsServing(t *testing.T) {
 	}
 }
 
+func TestA46_ArgumentsTheSchemaRefusesAreInvalidInputWithAFieldAndAHint(t *testing.T) {
+	t.Parallel()
+	// Given an enabled user
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	for name, tc := range map[string]struct {
+		tool  string
+		args  any
+		field string   // the answer starts "invalid_input: <field>: "
+		says  []string // and says these, then a Next: hint
+	}{
+		"a wrong type": {"get_next_session", map[string]any{"history": "two"},
+			"history", []string{`must be an integer, not the string "two"`, "Next: give an integer: how many last performances to return per slot, 1–5"}},
+		"a wrong type in a nested object": {"get_next_session", map[string]any{"session": map[string]any{"week": "three", "day": 1}},
+			"session.week", []string{`must be an integer, not the string "three"`, "Next: give an integer: the session's week"}},
+		"null where null is not allowed": {"get_next_session", map[string]any{"history": nil},
+			"history", []string{"must be an integer, not null"}},
+		"a value outside the enum": {"update_profile", map[string]any{"mode": "overwrite"},
+			"mode", []string{`must be replace or append, not "overwrite"`, "Next: give replace or append: replace sets the body to body"}},
+		"a value outside the enum in an array": {"record_workout", hewntest.Week1Day1().Done(2, hewntest.Sets(3, 8, 60).With("side", "middle")).Build(),
+			"performances[1].sets[0].side", []string{`must be one of left, right or none, not "middle"`, "Next: give one of left, right or none"}},
+		"an unknown property": {"get_next_session", map[string]any{"colour": "red"},
+			"colour", []string{"is not a field of get_next_session", "Next: its fields are history and session"}},
+		"an unknown property in a nested object": {"get_next_session", map[string]any{"session": map[string]any{"month": 1}},
+			"session.month", []string{"is not a field of session", "Next: its fields are day, ordinal and week"}},
+		"a missing required field": {"get_workout", map[string]any{},
+			"workout_id", []string{"is required", "Next: give a string: the workout's id (wo_…)"}},
+		"a missing required field in an array": {"record_workout", hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "sets": []any{map[string]any{"value": 6}}}).Build(),
+			"performances[0].status", []string{"is required", "Next: give one of done, swapped, dropped or added"}},
+		"arguments that are not an object": {"get_profile", []any{1},
+			"arguments", []string{"must be an object, not an array", "Next: "}},
+	} {
+		// When they call the tool with arguments its input schema refuses
+		res := aaron.Call(t, tc.tool, tc.args)
+
+		// Then it is a tool error (never a protocol error) in Hewn's words: the field, what it takes, and a hint
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: "+tc.field+": ") || !containsAll(res.Text, tc.says...) {
+			t.Errorf("%s: %s(%v) = %+v\nwant invalid_input: %s: …%q", name, tc.tool, tc.args, res, tc.field, tc.says)
+		}
+		// And previewing a write tool with the same arguments says the same
+		if args, ok := tc.args.(map[string]any); ok && (tc.tool == "update_profile" || tc.tool == "record_workout") {
+			if pr := aaron.Preview(t, tc.tool, args); !pr.IsError || pr.Text != res.Text {
+				t.Errorf("%s: preview_write = %+v\nwant the direct call's %q", name, pr, res.Text)
+			}
+		}
+	}
+
+	// And a long value is not echoed whole
+	res := aaron.Call(t, "get_next_session", map[string]any{"history": strings.Repeat("x", 5000)})
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: history: must be an integer, not the string") || len(res.Text) > 400 {
+		t.Errorf("a 5000-character history = %d characters: %.400s", len(res.Text), res.Text)
+	}
+}
+
 // logLine finds the first JSON log line whose msg is msg.
 func logLine(t *testing.T, logs, msg string) map[string]any {
 	t.Helper()

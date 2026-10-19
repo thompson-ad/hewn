@@ -119,8 +119,9 @@ func nullEnums(s *jsonschema.Schema) {
 }
 
 // addTool registers a tool: it sets the annotations from the kind, the
-// schemas from In and Out, resolves the caller to an enabled user before the
-// handler runs, and renders errors as "<code>: <message> Next: <hint>".
+// schemas from In and Out, keeps the input schema for checkArguments,
+// resolves the caller to an enabled user before the handler runs, and
+// renders errors as "<code>: <message> Next: <hint>".
 func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call, in In) (Out, error)) {
 	in, err := schemaFor[In]()
 	if err != nil {
@@ -129,6 +130,11 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 	if t.patchInput != nil {
 		t.patchInput(in)
 	}
+	resolved, err := in.Resolve(nil)
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
+	}
+	s.inputs[t.name] = inputSchema{tool: t.name, resolved: resolved}
 	out, err := schemaFor[Out]()
 	if err != nil {
 		panic(fmt.Sprintf("mcpserver: %s output schema: %v", t.name, err))
@@ -181,21 +187,14 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 	t.description += " " + writeSentence
 	addTool(s, t, commit)
 
-	schema, err := schemaFor[In]()
-	if err != nil {
-		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
-	}
-	resolved, err := schema.Resolve(nil)
-	if err != nil {
-		panic(fmt.Sprintf("mcpserver: %s input schema: %v", t.name, err))
-	}
+	input := s.inputs[t.name]
 	s.previews[t.name] = func(ctx context.Context, c call, args map[string]any) (preview, error) {
 		if args == nil {
 			args = map[string]any{}
 		}
-		// Validate against the tool's own schema, as the SDK does before a commit.
-		if err := resolved.Validate(args); err != nil {
-			return preview{}, training.Invalid("arguments", err.Error())
+		// Check against the tool's own schema, as checkArguments does before a commit.
+		if e := input.check(args); e != nil {
+			return preview{}, e
 		}
 		b, err := json.Marshal(args)
 		if err != nil {

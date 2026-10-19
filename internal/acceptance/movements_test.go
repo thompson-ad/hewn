@@ -413,7 +413,7 @@ func TestA31_LinkRelinkAndUnlink(t *testing.T) {
 		{aaron, map[string]any{"movement_id": hold.ID, "library_id": "no-such-entry"}, "invalid_input: library_id: there is no library entry"},
 		{aaron, map[string]any{"movement_id": "wo_01k6abcdefghjkmnpqrstvwxyz", "library_id": nil}, "invalid_input: movement_id:"},
 		{bea, map[string]any{"movement_id": hold.ID, "library_id": "side-plank"}, "not_found: movement_id:"},
-		{aaron, map[string]any{"movement_id": hold.ID}, `validating "arguments"`}, // the SDK's own check: library_id is required, null or not
+		{aaron, map[string]any{"movement_id": hold.ID}, "invalid_input: library_id: is required"}, // the schema's check: library_id is required, null or not
 	} {
 		if r := tc.u.Call(t, "link_movement", tc.args); !r.IsError || !strings.HasPrefix(r.Text, tc.want) {
 			t.Errorf("link_movement(%v) as %s = %+v, want %s", tc.args, tc.u.Name, r, tc.want)

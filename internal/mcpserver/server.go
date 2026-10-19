@@ -47,7 +47,8 @@ type server struct {
 	mcp     *mcp.Server
 	unknown *subjectLog
 
-	previews map[string]previewer // write tool name → its preview (addWriteTool)
+	previews map[string]previewer   // write tool name → its preview (addWriteTool)
+	inputs   map[string]inputSchema // tool name → its input schema, to check arguments (addTool)
 }
 
 // New builds the whole HTTP handler: every route in routes.go, behind the
@@ -66,13 +67,14 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		unknown: &subjectLog{last: map[string]time.Time{}},
 
 		previews: map[string]previewer{},
+		inputs:   map[string]inputSchema{},
 	}
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "hewn", Title: "Hewn", Version: cfg.Version}, &mcp.ServerOptions{
 		Instructions: manualText,
 		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info
 		Capabilities: &mcp.ServerCapabilities{},                         // tools are inferred; no logging capability
 	})
-	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log)) // first is outermost
+	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.checkArguments) // first is outermost
 	s.addTools()
 	return s.routes(verifier)
 }

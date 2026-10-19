@@ -59,3 +59,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0034](0034-a-skip-names-the-next-session-only-when-it-changes.md) | A skip names the next session only when it changes |
 | [0035](0035-step-1-build-scaffolding-retired.md) | The step-1 build scaffolding is retired; the repo describes the product, not how it was built |
 | [0036](0036-long-programs-import-in-blocks.md) | A program's size limit is the agent's reply, so Hewn says so up front and in its error |
+| [0037](0037-hewn-words-the-schemas-refusals.md) | Hewn checks a call's arguments against the input schema before the SDK, and words the refusal as its own |

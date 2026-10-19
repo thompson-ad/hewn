@@ -430,3 +430,30 @@ func propertyNames(t *testing.T, schema []byte) json.RawMessage {
 	}
 	return b
 }
+
+func TestA46_EveryToolNamesAnUnknownFieldAndTheFieldsItHas(t *testing.T) {
+	t.Parallel()
+	// Given an enabled user
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	tools := servedTools(t, aaron)
+	writes := writeTools(t, tools)
+
+	for name, tool := range tools {
+		// When they call the tool with a field it does not have
+		args := map[string]any{"colour": "red"}
+		res := aaron.Call(t, name, args)
+
+		// Then it is invalid_input on that field, naming the tool and every field it does have
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: colour: is not a field of "+name+" Next: ") ||
+			!containsAll(res.Text, slices.Collect(maps.Keys(props))...) {
+			t.Errorf("%s: %+v, want invalid_input on colour listing %v", name, res, slices.Sorted(maps.Keys(props)))
+		}
+		// And previewing a write with the same arguments says the same
+		if slices.Contains(writes, name) {
+			if pr := aaron.Preview(t, name, args); !pr.IsError || pr.Text != res.Text {
+				t.Errorf("%s: preview_write = %+v\nwant the direct call's %q", name, pr, res.Text)
+			}
+		}
+	}
+}

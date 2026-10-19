@@ -111,7 +111,7 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
 
 - **Tools**
   - `tools/list` is served **sorted by tool name**.
-  - `mcp.AddTool[In,Out]` infers both schemas. The SDK validates input before the handler runs.
+  - `mcp.AddTool[In,Out]` infers both schemas. The SDK validates input before the handler runs, and a refusal is an `isError` result in the validator's words; Hewn's `checkArguments` middleware checks first against the same schema, so that never shows (decision 0037).
   - A struct field is **required unless tagged `omitempty` or `omitzero`**. The `jsonschema:"…"` tag sets only the description. Structs get `additionalProperties: false`.
   - Enums need `jsonschema.For[T](&jsonschema.ForOptions{TypeSchemas: …})`, set on `Tool.InputSchema` and `Tool.OutputSchema`.
 - **Results and errors**
@@ -170,6 +170,7 @@ hewn/
 │   │   ├── server.go                    Config; New(cfg, db, lib, verifier, now, log) http.Handler
 │   │   ├── routes.go                    every route (§10.2)
 │   │   ├── middleware.go                HTTP request log; MCP receiving middleware: recover, log
+│   │   ├── arguments.go                 checkArguments: the input-schema check in Hewn's words, before the SDK's (decision 0037)
 │   │   ├── tool.go                      addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering);
 │   │   │                                addWriteTool, the preview_write registry and dispatcher (§6)
 │   │   ├── manual.go, manual.md         embedded manual (§8), served as the server's instructions
@@ -535,7 +536,7 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
 
 - **`preview_write`** — Read.
   - In: `{tool: <one of the 7 write tool names>, arguments: object}`. `arguments` holds exactly what the write tool would receive.
-  - Steps: validate `arguments` against the target tool's inferred input schema (so errors read the same as the SDK's); decode into the tool's `In`; run the tool's pure normalisation on a read snapshot (`db.Read`).
+  - Steps: check `arguments` against the target tool's inferred input schema, as `checkArguments` does before a direct call, so a refusal reads the same either way; decode into the tool's `In`; run the tool's pure normalisation on a read snapshot (`db.Read`).
   - Out: `{mode: "preview", tool, record, effects, warnings}`.
   - **Never writes.** Planned movement creations are only described.
 - **Write tools** take the same arguments. Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
@@ -552,7 +553,7 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
 ```go
 srv := mcp.NewServer(&mcp.Implementation{Name: "hewn", Version: version},
 	&mcp.ServerOptions{Instructions: manualText, Logger: log})
-srv.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log)) // first = outermost
+srv.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.checkArguments) // first = outermost
 mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 	&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 2 << 20, PropagateRequestCancellation: true,
 		DisableLocalhostProtection: !cfg.LocalhostProtection}) // off in production behind Caddy (§2, decision 0018)
@@ -562,12 +563,13 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 
 - One shared server serves every request.
 - Recovery turns a panic into an `internal` tool error with a request id, logged with its stack. The server keeps serving.
+- `checkArguments` validates a `tools/call`'s arguments against the tool's resolved input schema before the SDK does, and answers a refusal with an `invalid_input` tool error naming the field (decision 0037).
 
 ### 7.2 Conventions
 
 - **Tool order**: `tools/list` is served sorted by name. A per-tool contract snapshot (name, title, annotations, description, input and output schemas) is checked against `internal/mcpserver/testdata/tools/<name>.json`. Regenerate with `HEWN_UPDATE_GOLDEN=1` (`make golden`).
 - **Results**: typed `Out` structs. The SDK fills `structuredContent` and the JSON text block; a test asserts `content[0].text` decodes to `structuredContent`.
-- **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `internal` (message includes a request id that is also logged). Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
+- **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. A call whose arguments the input schema refuses gets the same shape, naming the field and what it takes, e.g. `invalid_input: history: must be an integer, not the string "two" Next: give an integer: how many last performances…` (decision 0037). Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `internal` (message includes a request id that is also logged). Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
 - **JSON tags**: every optional input is tagged `omitzero` (otherwise the SDK marks it required). Optional outputs that may be absent use `omitzero`. Outputs always present but possibly null are pointers without omit, and their enum schemas include `null`.
 - **Annotations** come from the tool's Kind, and every tool has a `Title`:
 
@@ -986,7 +988,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | Rules (`training`) | Table-driven subtests with `t.Parallel()`, one table per rule, assert with `cmp.Diff`. No database, no mocks. Effort concentrates where defects do: recap normalisation (§5.5), the parser and position get the deepest tables; the hot-spot rule is that every row of the §5.5 table and every error message in §5.5 and §5.3 has an example. |
 | Parser (`programdoc`) | Golden test on the fixture (§5.2 facts) plus a golden output file, `T.ArtifactDir` for diffs, `FuzzParse` and `FuzzPrescription`. Failing inputs the fuzzer finds are committed as seeds. |
 | Storage (`sqlite`) | Each test copies the migrated template into `t.TempDir()` and opens it with the production `Open`. A golden `sqlite_schema` test, `foreign_key_check` after seeding, every query exercised. Raw seeders live here and nowhere else: every other layer reaches a state through the real tools. |
-| Edge (`mcpserver`) | `mcpservertest.Start` runs the production handler on httptest with the `authntest` issuer and the SDK client over Streamable HTTP. Per-tool contract snapshots, manual golden. The auth middleware is tested directly over HTTP, because it runs on every request (A38). Token expiry and JWKS refresh run in `synctest` bubbles. |
+| Edge (`mcpserver`) | `mcpservertest.Start` runs the production handler on httptest with the `authntest` issuer and the SDK client over Streamable HTTP. Per-tool contract snapshots, manual golden. `TestInputSchemasUseOnlyKeywordsHewnExplains` and `FuzzExplainAgreesWithTheValidator` keep the argument check's wording complete (decision 0037). The auth middleware is tested directly over HTTP, because it runs on every request (A38). Token expiry and JWKS refresh run in `synctest` bubbles. |
 | DSL (`hewntest`) | The layer that lets a scenario say *what* without *how*. `Start(t)` gives a server; `User(t, name)` an enabled user with a client. **Fixtures go through the real tools, never SQL, and are self-verifying**: `ImportFixtureProgram` imports the 30-week program and asserts the counts and that next is ordinal 1 before returning; `RecordWorkout` previews, commits, asserts the echo equals the stored record, and returns it. **Builders** compose inputs: `Program().Week(1).Day(1, …).Slot("Pull Up", "3 × 5–8")…Markdown()`, `Workout().Session(3, 2).Gym("Home").Done(1, Sets(3, 8, 80)).Dropped(5, "time")…Build()`. `RowCounts(t)` for A24. A fixture is added when a second scenario would otherwise repeat setup, not before. |
 | Acceptance (`acceptance`) | Named scenarios `TestA<NN>_<Behaviour>` with Given / When / Then comments, through `hewntest`, decoding into their own structs. One file per feature area. Readability over DRY: duplication in a test is fine; a helper more complex than the behaviour under test is not. A scenario is written **before** the code it proves and is committed with it. A later change may extend an earlier scenario when it adds what the scenario needs. |
 | Journey (`acceptance/journey_test.go`) | One multi-step user-journey test mirroring the QA script: import the fixture → session read → record Week 1 Day 1 with a swap and a drop → correct a set → progression for the swapped movement → skip Day 2 → next is Day 3 → re-import with `resume_at` → history still visible. The top of the pyramid, and the template for `docs/qa-script.md`. |
@@ -1044,6 +1046,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A43 | — | Outputs whose enum fields are null (a set with no load, a performance with no reason) pass the SDK's output-schema validation. |
 | A44 | §6, §9 | `SessionRef` accepts `{ordinal}` and `{week, day}` for the same session; outputs always carry ordinal, week and day; giving both forms, or neither, is `invalid_input`. |
 | A45 | §5.5, §7 | History (`last_performances`, `get_progression`) says what a swap replaced (`prescribed`) and why (`reason`); a performance done as prescribed has both null, an added one only a reason. |
+| A46 | §7 | Arguments the input schema refuses (a wrong type, a value outside an enum, an unknown field, a missing required one, arguments that are not an object) are an `isError` result reading `invalid_input: <field path>: …` with a `Next:` hint, never a protocol error, and no long value is echoed whole; every tool names an unknown field and the fields it has, and previewing a write says exactly what calling it says. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

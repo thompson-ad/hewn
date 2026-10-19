@@ -70,6 +70,52 @@ func TestToolSnapshots(t *testing.T) {
 	}
 }
 
+// TestInputSchemasUseOnlyKeywordsHewnExplains keeps every input schema to
+// the keywords the argument check explains (decision 0037), so a refusal
+// never falls back to the validator's own words. A schema that needs
+// another keyword teaches explain first.
+func TestInputSchemasUseOnlyKeywordsHewnExplains(t *testing.T) {
+	t.Parallel()
+	srv := mcpservertest.Start(t, mcpservertest.Options{})
+	srv.EnableUser(t, "user_a", "A")
+	session := srv.Connect(t, srv.Issuer.Token(t, "user_a"))
+	res, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explained := []string{"type", "description", "enum", "properties", "required", "additionalProperties", "items"}
+	for _, tool := range res.Tools {
+		b, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema any
+		if err := json.Unmarshal(b, &schema); err != nil {
+			t.Fatal(err)
+		}
+		var walk func(path string, s any)
+		walk = func(path string, s any) {
+			m, ok := s.(map[string]any) // true and false are schemas too, with no keywords
+			if !ok {
+				return
+			}
+			for k, v := range m {
+				switch {
+				case !slices.Contains(explained, k):
+					t.Errorf("%s: %s uses %q, which the argument check does not explain", tool.Name, path, k)
+				case k == "properties":
+					for name, p := range v.(map[string]any) {
+						walk(path+"/"+name, p)
+					}
+				case k == "items" || k == "additionalProperties":
+					walk(path+"/"+k, v)
+				}
+			}
+		}
+		walk("#", schema)
+	}
+}
+
 func snapshot(t *testing.T, tool *mcp.Tool) []byte {
 	t.Helper()
 	// Annotations are written out field by field so a pointer left nil
