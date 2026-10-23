@@ -413,7 +413,7 @@ CREATE TABLE rotation_skips (
 CREATE INDEX rotation_skips_by_session ON rotation_skips(program_id, ordinal);
 ```
 
-An older binary boots on both: it never reads `repeats` or `rotation_skips`, and treats a rotation as a fixed list.
+An older binary boots on both: it never reads `repeats` or `rotation_skips`, and treats a rotation as a fixed list. A skip it writes for a rotation goes to `session_skips`, which the rotation rule doesn't read, so after rolling forward that skip has no effect and must be made again.
 
 (`'…Z'` abbreviates the RFC3339 GLOB given in the conventions. Write it in full in the DDL.)
 
@@ -563,12 +563,12 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 5. **Sets**, each at position index + 1: `unit` defaults to the movement's `rep_unit` and must equal it. Reps are whole numbers 0–1000; seconds 0–7200. A unilateral movement must give `side` `left` or `right` (error: *record left and right sets separately*); other movements use `none` or omit it. `load` is optional; null means not recorded. If present, `load_unit` defaults to the profile's units. `load_unit` without `load` is invalid. Negative load means assisted.
 6. **Bodyweight**: optional `{value > 0, unit = profile units by default}`; becomes a `bodyweight_entries` row dated `performed_on` and linked to the workout.
 7. **Notes**: trimmed; empty becomes null.
-8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done this pass (this is a repeat); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
-9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2`; `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
+8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done in the pass the workout lands in (`Session 1 is already done in pass 2, so this one is a repeat`); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
+9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2` (in a rotation, `Completes Session 1 in pass 1` when a backdated workout lands in an earlier pass than the rotation is in); `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
 
 `update_workout` takes the same input plus `workout_id`. **It keeps the workout's kind**: on a one-off, a given `session` is `invalid_input` (a one-off can't be moved to a session); on a workout against a session, an absent `session` is `invalid_input` (give its session), and the session must be in the workout's own program (decision 0023). In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
 
-`delete_workout` cascades to performances, sets and the linked bodyweight entry. If nothing else completes that session, the effects include `Week 3 Day 2 becomes incomplete again`.
+`delete_workout` cascades to performances, sets and the linked bodyweight entry. If nothing else completes that session, the effects include `Week 3 Day 2 becomes incomplete again`; in a rotation only when the session was done in the current pass and the pass doesn't change, the same rule a correction that moves a workout follows.
 
 ### 5.6 Maintenance (UX §5.6)
 
@@ -577,7 +577,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
   - If the movement has **no performances**, linking adopts the entry's `rep_unit` and `laterality` (this is how an import-created unlinked movement gets corrected). If it has history, they are kept and a warning says they differ from the entry.
   - Linking to an entry already linked by another of the user's movements is allowed with a warning (*two movements now share this entry; names matching it will be ambiguous*).
 - **`skip_session(session, skipped=true, reason?)`**: active program only. With `skipped=true`, a session that has a workout is `conflict`; a `before_resume` or already-skipped session is `conflict`. With `skipped=false`, the skip is removed; none → `not_found`. The effects are `Skips <session>[ (<reason>)]` or `Unskips <session>`, then the next session only when it changes, as for the other writes (decision 0034).
-  - **In a rotation** the skip is a `rotation_skips` row dated today and counts for the current pass only (§5.4). A session done or skipped in the current pass is `conflict`. With `skipped=false`, the session's skip in the current pass is removed; none → `not_found`.
+  - **In a rotation** the skip is a `rotation_skips` row dated today and counts for the current pass only (§5.4). A session done or skipped in the current pass is `conflict`. With `skipped=false`, every skip of the session in the current pass is removed, or, while the current pass is still empty, the skip of it that finished the last pass, which returns the rotation to that pass (`Returns to pass N: …`); none → `not_found`, with a hint saying which skips can be removed. The skip's position is read back after the write.
 - **`update_profile(mode, body?, units?, timezone?)`**: `replace` sets body to the input (required, may be empty); `append` sets body to trimmed old + `\n\n` + trimmed input. `units` ∈ {kg, lb}; `timezone` must be accepted by `time.LoadLocation`.
 
 ### 5.7 Dates, units, bodyweight
@@ -815,8 +815,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 ## Off-plan workouts
 - A workout that answers no session (the user freestyled, or did a one-off you built) is a one-off:
   record_workout with no session. Every performance is added; a reason is optional.
-- If a program is active, first say that only one program can be active, and offer two choices: log it as
-  a one-off, or keep it as a session. Write nothing until they choose.
+- Offer two choices: log it as a one-off, or keep it as a session. If a program is active, first say that
+  only one program can be active. Write nothing until they choose.
 - To keep it: if the active program is a rotation, ask whether to add the session to it or start a new
   rotation; otherwise a new rotation replaces the active program, as the import preview's replaces shows.
   Then two writes, each previewed and confirmed: import_program with the rotation, then record_workout
@@ -826,7 +826,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Write each slot from what was done: sets × a range spanning the reps done (8, 8, 7 → 3 × 7–8), counting a
   per-side movement's sets once, and let the user edit it. Never put a load in a slot. Title the day with
   the user's word, or propose one.
-- A logged one-off can't be moved to a session later; keep it as a new session instead.
+- A logged one-off can't be moved to a session later. To keep it anyway, import a rotation built from it and
+  don't record it again: its history is already on the movements.
 
 ## Rotations
 - A program without weeks is a rotation: its sessions repeat in passes and it never completes. The
@@ -844,8 +845,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Respect the profile: each gym's equipment, injuries and standing rules. Read each entry's caution_tags.
 - Prescribe sets × a rep or seconds range; the entry's rep_range_fit is a guide. Never loads.
 - Build a rotation (no week headers) unless the user asks for a number of weeks.
-- A one-off: build it in chat with each movement's last performance (get_progression), and after training
-  log the recap as a one-off.
+- A one-off: build it in chat with each movement's last performance where there is one (get_progression),
+  and after training log the recap as a one-off.
 
 ## Formats
 - Programs: convert any document (PDF, spreadsheet, CSV, notes) into Hewn program markdown, then call

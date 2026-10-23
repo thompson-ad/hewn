@@ -447,7 +447,7 @@ func TestPlanWorkoutHeader(t *testing.T) {
 		wantErr string
 	}{
 		{"no active program", Recap{In: day1(), Movements: recapMovements(), Profile: DefaultProfile("")},
-			"no_active_program: there is no active program to record a workout against Next: import a program first"},
+			"no_active_program: there is no active program to record a workout against Next: omit session to record a one-off, or import a program first"},
 		{"no session", recap(change(func(in *WorkoutIn) { in.Session = &SessionRef{} })),
 			"invalid_input: session: give ordinal, or week and day"},
 		{"both session forms", recap(change(func(in *WorkoutIn) { in.Session.Ordinal = 1 })),
@@ -1116,6 +1116,10 @@ func TestPlanWorkoutRotation(t *testing.T) {
 	}
 	push := RotationEvent{Ordinal: 1, Date: recapToday, CreatedAt: "2026-10-12T10:00:00Z", ID: "wo_1"}
 	pull := RotationEvent{Ordinal: 2, Date: recapToday, CreatedAt: "2026-10-12T11:00:00Z", ID: "wo_2"}
+	backdated := func(r Recap, date string) Recap {
+		r.In.PerformedOn = date
+		return r
+	}
 	session := func(ordinal int, p *ProgramSnapshot) Recap {
 		r := recap(WorkoutIn{Session: &SessionRef{Ordinal: ordinal}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}})
 		r.Program = p
@@ -1136,12 +1140,15 @@ func TestPlanWorkoutRotation(t *testing.T) {
 		{"Push again is a repeat in this pass", session(1, rotation(push)), []string{
 			"Records Session 1 on 2026-10-12 at Home", "Repeats Session 1",
 		}, []string{
-			"Session 1 is already done this pass, so this one is a repeat",
+			"Session 1 is already done in pass 1, so this one is a repeat",
 			"there is already a workout for Session 1 on 2026-10-12 (wo_1); this may be a duplicate",
 		}, 2, 1},
 		{"Push in pass 2 is not a repeat", session(1, rotation(push, pull)), []string{
 			"Records Session 1 on 2026-10-12 at Home", "Completes Session 1", "Next session becomes Session 2",
 		}, []string{"there is already a workout for Session 1 on 2026-10-12 (wo_1); this may be a duplicate"}, 2, 2},
+		{"a forgotten Push dated before both lands in pass 1, and says so", backdated(session(1, rotation(push, pull)), "2026-10-09"), []string{
+			"Records Session 1 on 2026-10-09 at Home", "Completes Session 1 in pass 1",
+		}, nil, 1, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1158,6 +1165,26 @@ func TestPlanWorkoutRotation(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a correction that finishes the pass leaves nothing incomplete", func(t *testing.T) {
+		t.Parallel()
+		// Push, Pull, then a Push that was really Legs: moving it to Legs finishes pass 1.
+		p := rotation(push, pull, RotationEvent{Ordinal: 1, Date: recapToday, CreatedAt: "2026-10-12T12:00:00Z", ID: "wo_3"})
+		p.Sessions = append(p.Sessions, SessionState{SessionOut: Unlabelled(3, "Legs")})
+		p.Slots[3] = []Slot{{Position: 1, DocumentName: plank.Name, Movement: plank, Prescription: Prescription{Sets: 2, Min: 30, Max: 60, Unit: Seconds}}}
+		w := StoredWorkout{ID: "wo_3", ProgramID: "prg_rot", Session: new(Unlabelled(1, "Push")), PerformedOn: recapToday, Gym: "Home", CreatedAt: "2026-10-12T12:00:00Z"}
+		r := recap(WorkoutIn{Session: &SessionRef{Ordinal: 3}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: []SetIn{{Value: 45}}}}})
+		r.Program, r.Replacing = p, &w
+		want := []string{
+			"Updates workout wo_3: Session 3 on 2026-10-12 at Home",
+			"Moves it from Session 1 to Session 3",
+			"Completes Session 3",
+			"Starts pass 2: next session becomes Session 1",
+		}
+		if diff := cmp.Diff(want, planWorkout(t, r).Effects); diff != "" {
+			t.Errorf("effects (-want +got):\n%s", diff)
+		}
+	})
 
 	t.Run("deleting pass 1's Pull returns to pass 1", func(t *testing.T) {
 		t.Parallel()

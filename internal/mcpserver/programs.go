@@ -395,7 +395,11 @@ func weekDetail(tx *sqlite.Tx, userID string, p sqlite.Program, week int, weeks 
 		}
 	}
 	if w == nil {
-		return nil, training.NotFound("week", fmt.Sprintf("the program has no Week %d (it has %d weeks)", week, len(weeks)))
+		err := training.NotFound("week", fmt.Sprintf("the program has no Week %d (it has %d weeks)", week, len(weeks)))
+		if p.Repeats {
+			err = err.WithHint("a rotation has no weeks; get_next_session with a session's ordinal reads its slots")
+		}
+		return nil, err
 	}
 	slots, err := tx.WeekSlots(userID, p.ID, week)
 	if err != nil {
@@ -479,7 +483,11 @@ func (s *server) skipSession(ctx context.Context, c call, in skipSessionIn) (ski
 		case p.Repeats && p.Skip:
 			err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
 		case p.Repeats:
-			err = tx.RotationUnskip(c.userID, p.SkipID)
+			for _, id := range p.SkipIDs {
+				if err = tx.RotationUnskip(c.userID, id); err != nil {
+					break
+				}
+			}
 		case p.Skip:
 			err = tx.Skip(c.userID, p.ProgramID, p.Ordinal, p.Reason, training.Timestamp(c.now))
 		default:
@@ -488,7 +496,12 @@ func (s *server) skipSession(ctx context.Context, c call, in skipSessionIn) (ski
 		if err != nil {
 			return err
 		}
-		out = skipSessionOut{Committed: training.Commit(p.Record, p.Effects, nil), Position: p.Position}
+		// The position is read back as stored, as the workout writes' echo is.
+		pos, err := currentPosition(tx, c.userID)
+		if err != nil {
+			return err
+		}
+		out = skipSessionOut{Committed: training.Commit(p.Record, p.Effects, nil), Position: pos}
 		return nil
 	})
 	return out, err

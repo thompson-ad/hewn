@@ -209,7 +209,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 - **Done this pass**: a session with a workout or a skip in the current pass. Workouts and skips count in date order. When every session is done, the next pass begins with none done. Sessions before the resume point count as done in the first pass only.
 - **Next** is the first session in order not done this pass. It is a suggestion: the user may do any session, and doing Session 3 first leaves Session 2 next.
 - **Repeats**: a second workout against a session done this pass is a repeat.
-- **Skipping** counts for the current pass only. The session comes round again next pass.
+- **Skipping** counts for the current pass only. The session comes round again next pass. A skip that finished a pass can still be undone until something else is recorded, which takes the rotation back into that pass.
 
 ---
 
@@ -249,7 +249,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Kept a session, then another later that week | Added to the rotation by importing it again with the day appended. |
 | Rotation done out of order | Allowed. The session done counts for this pass; the earlier undone one stays next. |
 | Rotation session the user doesn't fancy | Skipped for this pass, after the agent asks. |
-| Logged a one-off, later wants to keep it | Keep it as a new session; the logged one-off stays a one-off. |
+| Logged a one-off, later wants to keep it | Import a rotation built from it, without recording it again: its history is already on the movements. The one-off stays a one-off, and the new session is not yet done. |
 | Wants to go back to a replaced program | Upload it again with a resume point. History is unaffected. |
 | Asks for a running or conditioning plan | Declined. Hewn tracks strength and hypertrophy. |
 | Asks for a program | The agent builds it from the library: library names only, no loads, previewed before import (§5.8). |

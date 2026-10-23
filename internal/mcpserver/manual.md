@@ -43,8 +43,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 ## Off-plan workouts
 - A workout that answers no session (the user freestyled, or did a one-off you built) is a one-off:
   record_workout with no session. Every performance is added; a reason is optional.
-- If a program is active, first say that only one program can be active, and offer two choices: log it as
-  a one-off, or keep it as a session. Write nothing until they choose.
+- Offer two choices: log it as a one-off, or keep it as a session. If a program is active, first say that
+  only one program can be active. Write nothing until they choose.
 - To keep it: if the active program is a rotation, ask whether to add the session to it or start a new
   rotation; otherwise a new rotation replaces the active program, as the import preview's replaces shows.
   Then two writes, each previewed and confirmed: import_program with the rotation, then record_workout
@@ -54,7 +54,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Write each slot from what was done: sets × a range spanning the reps done (8, 8, 7 → 3 × 7–8), counting a
   per-side movement's sets once, and let the user edit it. Never put a load in a slot. Title the day with
   the user's word, or propose one.
-- A logged one-off can't be moved to a session later; keep it as a new session instead.
+- A logged one-off can't be moved to a session later. To keep it anyway, import a rotation built from it and
+  don't record it again: its history is already on the movements.
 
 ## Rotations
 - A program without weeks is a rotation: its sessions repeat in passes and it never completes. The
@@ -72,8 +73,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Respect the profile: each gym's equipment, injuries and standing rules. Read each entry's caution_tags.
 - Prescribe sets × a rep or seconds range; the entry's rep_range_fit is a guide. Never loads.
 - Build a rotation (no week headers) unless the user asks for a number of weeks.
-- A one-off: build it in chat with each movement's last performance (get_progression), and after training
-  log the recap as a one-off.
+- A one-off: build it in chat with each movement's last performance where there is one (get_progression),
+  and after training log the recap as a one-off.
 
 ## Formats
 - Programs: convert any document (PDF, spreadsheet, CSV, notes) into Hewn program markdown, then call

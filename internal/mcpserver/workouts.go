@@ -25,7 +25,8 @@ func (s *server) addWorkoutTools() {
 		title: "Correct a workout",
 		description: "Corrects a recorded workout by id: replaces its session, date, gym, notes, bodyweight and every performance and set " +
 			"with the recap given, keeping its id and when it was first recorded. Takes record_workout's recap plus workout_id. " +
-			"Not for recording a new workout.",
+			"A correction keeps the workout's kind: a one-off stays a one-off, and a workout against a session keeps answering a session " +
+			"of its own program. Not for recording a new workout.",
 		kind: kindWriteDestructive,
 	}, s.previewUpdate, s.updateWorkout)
 
@@ -321,8 +322,8 @@ type recentWorkout struct {
 	ID           string                 `json:"id" jsonschema:"the workout's id"`
 	PerformedOn  string                 `json:"performed_on" jsonschema:"the local date it was done"`
 	Gym          string                 `json:"gym" jsonschema:"where it was done"`
-	ProgramID    *string                `json:"program_id" jsonschema:"the program the session belongs to"`
-	Session      *training.SessionOut   `json:"session" jsonschema:"the session it answers"`
+	ProgramID    *string                `json:"program_id" jsonschema:"the program the session belongs to; null for a one-off workout"`
+	Session      *training.SessionOut   `json:"session" jsonschema:"the session it answers; null for a one-off workout"`
 	Notes        *string                `json:"notes" jsonschema:"the workout's note; null when none"`
 	Performances []recentPerformanceOut `json:"performances" jsonschema:"each performance in order, summarised"`
 }

@@ -272,7 +272,7 @@
             "description": "the active program this one replaces; null when there is none",
             "properties": {
               "completed_sessions": {
-                "description": "sessions it had completed",
+                "description": "sessions it had completed; for a rotation, in its current pass",
                 "type": "integer"
               },
               "id": {

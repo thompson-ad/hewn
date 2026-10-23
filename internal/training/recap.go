@@ -160,7 +160,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	)
 	if !oneOff {
 		if r.Program == nil {
-			return WorkoutPlan{}, NoActiveProgram("to record a workout against")
+			return WorkoutPlan{}, NoActiveProgram("to record a workout against").WithHint("omit session to record a one-off, or import a program first")
 		}
 		var err *Error
 		if s, err = FindSession(r.Program.Sessions, *in.Session); err != nil {
@@ -252,8 +252,15 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		plan.Workout.ProgramID, plan.Workout.Session = r.Program.ID, new(s.SessionOut)
 	}
 
-	// 8. Warnings.
+	var after ActiveProgram // the program afterwards; a one-off leaves it as it was
+	if r.Program != nil {
+		after = r.Program.recorded(s.Ordinal, performedOn, Timestamp(now), r.Replacing)
+	}
+
+	// 8. Warnings. In a rotation the status before is for the pass the
+	// workout lands in, which a backdated one may make an earlier pass.
 	var statusBefore SessionStatus
+	landedIn := 0
 	if oneOff {
 		for _, w := range r.OneOffs {
 			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) {
@@ -268,13 +275,21 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 			}
 		}
 		statusBefore = r.Program.recorded(0, "", "", r.Replacing).Status(s.Ordinal)
+		if r.Program.Repeats {
+			id := plannedID
+			if r.Replacing != nil {
+				id = r.Replacing.ID
+			}
+			_, at := after.walk(id)
+			statusBefore, landedIn = at.status, at.pass
+		}
 		switch {
 		case statusBefore == StatusCompleted && r.Program.Repeats:
-			plan.Warnings = append(plan.Warnings, label+" is already done this pass, so this one is a repeat")
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s is already done in pass %d, so this one is a repeat", label, landedIn))
 		case statusBefore == StatusCompleted:
 			plan.Warnings = append(plan.Warnings, label+" already has a workout, so this one is a repeat")
 		case statusBefore == StatusSkipped && r.Program.Repeats:
-			plan.Warnings = append(plan.Warnings, label+" is skipped this pass; the workout is recorded against it all the same and the skip stays")
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s is skipped in pass %d; the workout is recorded against it all the same and the skip stays", label, landedIn))
 		case statusBefore == StatusSkipped:
 			plan.Warnings = append(plan.Warnings, label+" is marked skipped; the workout is recorded against it all the same and the skip stays")
 		case statusBefore == StatusBeforeResume:
@@ -298,10 +313,6 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if r.Replacing != nil {
 		effects = workoutChanges(*r.Replacing, plan.Workout)
 	}
-	var after ActiveProgram // the program afterwards; a one-off leaves it as it was
-	if r.Program != nil {
-		after = r.Program.recorded(s.Ordinal, performedOn, Timestamp(now), r.Replacing)
-	}
 	switch {
 	case oneOff && r.Replacing == nil:
 		effects = append(effects, p.effects...)
@@ -310,15 +321,20 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 			old, ferr := FindSession(after.Sessions, SessionRef{Ordinal: replaced})
 			if ferr == nil {
 				effects = append(effects, fmt.Sprintf("Moves it from %s to %s", SessionLabel(old.SessionOut), label))
-				if r.Program.Status(replaced) != StatusPending && after.Status(replaced) == StatusPending {
+				if becomesIncomplete(r.Program.ActiveProgram, after, replaced) {
 					effects = append(effects, SessionLabel(old.SessionOut)+" becomes incomplete again")
 				}
 			}
 		}
+		// A workout that lands in an earlier pass than the rotation is in says which.
+		done := label
+		if r.Program != nil && r.Program.Repeats && landedIn != r.Program.current().number {
+			done = fmt.Sprintf("%s in pass %d", label, landedIn)
+		}
 		if statusBefore == StatusCompleted {
-			effects = append(effects, "Repeats "+label)
+			effects = append(effects, "Repeats "+done)
 		} else {
-			effects = append(effects, "Completes "+label)
+			effects = append(effects, "Completes "+done)
 		}
 		effects = append(effects, p.effects...)
 	default:
@@ -551,7 +567,7 @@ func PlanDelete(w StoredWorkout, program *ProgramSnapshot) DeletePlan {
 		return p
 	}
 	after := program.recorded(0, "", "", &w)
-	if o := w.Session.Ordinal; program.Status(o) != StatusPending && after.Status(o) == StatusPending {
+	if o := w.Session.Ordinal; becomesIncomplete(program.ActiveProgram, after, o) {
 		p.Effects = append(p.Effects, SessionLabel(*w.Session)+" becomes incomplete again")
 	}
 	p.Position = after.Position()
@@ -578,7 +594,7 @@ func (a ActiveProgram) recorded(ordinal int, date, createdAt string, replacing *
 	if !a.Repeats {
 		return a
 	}
-	id := "~" // sorts after any stored id with the same created_at, as the new workout's will
+	id := plannedID
 	var events []RotationEvent
 	for _, e := range a.Events {
 		if replacing == nil || e.Skip || e.ID != replacing.ID {
@@ -593,6 +609,14 @@ func (a ActiveProgram) recorded(ordinal int, date, createdAt string, replacing *
 	}
 	a.Events = events
 	return a
+}
+
+// becomesIncomplete is true when session ordinal was done in before's
+// current pass and isn't in after's, the same pass: a rotation that moves to
+// another pass hasn't undone the session, it has changed passes.
+func becomesIncomplete(before, after ActiveProgram, ordinal int) bool {
+	return before.current().number == after.current().number &&
+		before.Status(ordinal) != StatusPending && after.Status(ordinal) == StatusPending
 }
 
 // nextEffect says how the next session changes, if it does, and in a

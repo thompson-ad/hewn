@@ -89,7 +89,7 @@ func TestA50_ARotationRepeatsInPasses(t *testing.T) {
 	record(1)
 	_, c = record(1)
 	// Then the second Push is a repeat in this pass (and, all being today, a possible duplicate), and Pull is next
-	if len(c.Warnings) == 0 || c.Warnings[0] != "Session 1 is already done this pass, so this one is a repeat" {
+	if len(c.Warnings) == 0 || c.Warnings[0] != "Session 1 is already done in pass 2, so this one is a repeat" {
 		t.Errorf("repeat warnings = %q", c.Warnings)
 	}
 	if !slices.Contains(c.Effects, "Repeats Session 1") || at(t, c.Position) != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
@@ -205,6 +205,11 @@ func TestA52_KeepingAFreestyledSessionStartsARotation(t *testing.T) {
 		t.Fatal("no source document")
 	}
 	pushPull := *view.SourceDocument + "\n## Day 2 — Pull\n\n| Exercise | Sets × Reps |\n|---|---|\n| Pull Up | 3 × 5–8 |\n"
+	// And the preview says how far the rotation it replaces had got
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": pushPull}), &pre)
+	if !slices.Contains(pre.Effects, `Replaces the active program "Freestyle" (a rotation in pass 2, 1 workout); its workouts stay in your history`) {
+		t.Errorf("re-import effects = %q", pre.Effects)
+	}
 	aaron.ImportProgram(t, map[string]any{"markdown": pushPull})
 	wednesday := aaron.RecordWorkout(t, hewntest.Workout().Ordinal(2).Done(1, hewntest.Sets(3, 6, 0)).Build())
 
@@ -300,5 +305,29 @@ func TestA51_ARotationSkipCountsForOnePass(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"completed", "pending", "pending"}, statuses(t, aaron)); diff != "" {
 		t.Errorf("pass 2 statuses (-want +got):\n%s", diff)
+	}
+}
+
+func TestA51_UnskippingTheSkipThatFinishedAPassReturnsToIt(t *testing.T) {
+	t.Parallel()
+	// Given a user on a one-day rotation, who skipped Push this week: that skip finished pass 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Day(1, "Push").Slot("Flat BB Bench Press", "3 × 7–8").Markdown()})
+	var skipped skipCommitted
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}}), &skipped)
+	if at(t, skipped.Position) != (rotationAt{Next: 1, Pass: 2, Completed: 0}) || skipped.Record.Status != "skipped" {
+		t.Fatalf("after the skip: %+v", skipped)
+	}
+
+	// When they change their mind and unskip it
+	var unskipped skipCommitted
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}, "skipped": false}), &unskipped)
+
+	// Then the skip is gone and the rotation is back in pass 1, with Push next and pending
+	if at(t, unskipped.Position) != (rotationAt{Next: 1, Pass: 1, Completed: 0}) || unskipped.Record.Status != "pending" {
+		t.Errorf("after the unskip: %+v", unskipped)
+	}
+	if diff := cmp.Diff([]string{"Unskips Session 1", "Returns to pass 1: next session becomes Session 1"}, unskipped.Effects); diff != "" {
+		t.Errorf("unskip effects (-want +got):\n%s", diff)
 	}
 }

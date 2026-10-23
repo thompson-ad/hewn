@@ -531,6 +531,8 @@ func TestPlanSkipRotation(t *testing.T) {
 	}
 	push, legs := ev(1, "wo_1", false, 10), ev(3, "wo_3", false, 12)
 	oldSkip, newSkip := ev(2, "rsk_old", true, 11), ev(2, "rsk_new", true, 13)
+	finishing := ev(2, "rsk_end", true, 13)
+	skipA, skipB := ev(2, "rsk_a", true, 11), ev(2, "rsk_b", true, 12)
 
 	tests := []struct {
 		name        string
@@ -543,7 +545,7 @@ func TestPlanSkipRotation(t *testing.T) {
 		wantNext    int
 		wantPass    int
 		wantOn      string // the skip's date
-		wantID      string // the skip an unskip removes
+		wantIDs     string // the skips an unskip removes, comma-separated
 	}{
 		{"Pull after Push, dated today in Auckland", rotation(1, push), true, "busy", "Pacific/Auckland",
 			[]string{"Skips Session 2 (busy)", "Next session becomes Session 3"}, StatusSkipped, 3, 1, "2026-10-13", ""},
@@ -551,6 +553,10 @@ func TestPlanSkipRotation(t *testing.T) {
 			[]string{"Skips Session 2", "Starts pass 2: next session becomes Session 1"}, StatusSkipped, 1, 2, "2026-10-12", ""},
 		{"unskipping removes this pass's skip, not pass 1's", rotation(1, push, oldSkip, legs, newSkip), false, "", "UTC",
 			[]string{"Unskips Session 2"}, StatusPending, 1, 2, "", "rsk_new"},
+		{"unskipping the skip that just finished a pass returns to it", rotation(1, push, legs, finishing), false, "", "UTC",
+			[]string{"Unskips Session 2", "Returns to pass 1: next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_end"},
+		{"unskipping removes every skip of the session in this pass", rotation(1, push, skipA, skipB), false, "", "UTC",
+			[]string{"Unskips Session 2", "Next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_a,rsk_b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,7 +568,7 @@ func TestPlanSkipRotation(t *testing.T) {
 			if diff := cmp.Diff(tt.wantEffects, p.Effects); diff != "" {
 				t.Errorf("effects (-want +got):\n%s", diff)
 			}
-			if !p.Repeats || p.Record.Status != tt.wantStatus || p.SkippedOn != tt.wantOn || p.SkipID != tt.wantID {
+			if !p.Repeats || p.Record.Status != tt.wantStatus || p.SkippedOn != tt.wantOn || strings.Join(p.SkipIDs, ",") != tt.wantIDs {
 				t.Errorf("plan = %+v", p)
 			}
 			if pos := p.Position; pos.Next == nil || pos.Next.Ordinal != tt.wantNext || pos.Pass == nil || *pos.Pass != tt.wantPass {
@@ -584,8 +590,8 @@ func TestPlanSkipRotation(t *testing.T) {
 			"conflict: session: Session 2 is already skipped this pass Next: pass skipped: false to unskip it"},
 		{"before the resume point in pass 1", rotation(3), 1, true,
 			"conflict: session: Session 1 is before the resume point (Session 3), so it already counts as complete"},
-		{"unskipping a skip from an earlier pass", rotation(1, push, oldSkip, legs), 2, false,
-			"not_found: session: Session 2 is not skipped this pass"},
+		{"unskipping a skip from an earlier pass once something happened since", rotation(1, push, oldSkip, legs, ev(1, "wo_4", false, 14)), 2, false,
+			"not_found: session: Session 2 is not skipped this pass Next: a skip counts for the pass it falls in: only this pass's, or one that just finished the last pass, can be removed"},
 	}
 	for _, tt := range errs {
 		t.Run(tt.name, func(t *testing.T) {

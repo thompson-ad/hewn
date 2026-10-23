@@ -104,7 +104,7 @@ type ResolvedCounts struct {
 type ReplacedProgram struct {
 	ID                string `json:"id" jsonschema:"the program's id"`
 	Title             string `json:"title" jsonschema:"the program's title"`
-	CompletedSessions int    `json:"completed_sessions" jsonschema:"sessions it had completed"`
+	CompletedSessions int    `json:"completed_sessions" jsonschema:"sessions it had completed; for a rotation, in its current pass"`
 }
 
 // MovementTarget is the movement a slot or alias will point at: an
@@ -155,6 +155,7 @@ type ProgramImport struct {
 	Create         []Movement // planned movements, without ids, created in this order
 	Aliases        []PlannedAlias
 	Replaces       string // the active program's id; "" when there is none
+	replaced       string // how far the replaced program had got, in words
 }
 
 // docName is one distinct exercise name in a document.
@@ -360,8 +361,18 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	}
 	if active != nil {
 		imp.Replaces = active.ID
-		imp.Plan.Replaces = &ReplacedProgram{ID: active.ID, Title: active.Title,
-			CompletedSessions: active.Position().CompletedSessions}
+		pos := active.Position()
+		imp.Plan.Replaces = &ReplacedProgram{ID: active.ID, Title: active.Title, CompletedSessions: pos.CompletedSessions}
+		imp.replaced = plural(pos.CompletedSessions, "session", "sessions") + " completed"
+		if active.Repeats {
+			workouts := 0
+			for _, e := range active.Events {
+				if !e.Skip {
+					workouts++
+				}
+			}
+			imp.replaced = fmt.Sprintf("a rotation in pass %d, %s", *pos.Pass, plural(workouts, "workout", "workouts"))
+		}
 	}
 
 	imp.Effects = importEffects(imp, ms)
@@ -477,8 +488,7 @@ func importEffects(imp ProgramImport, ms Movements) []string {
 		effects = append(effects, "Adds "+plural(len(imp.Aliases), "alias", "aliases")+": "+strings.Join(parts, ", "))
 	}
 	if r := imp.Plan.Replaces; r != nil {
-		effects = append(effects, fmt.Sprintf("Replaces the active program %q (%s completed); its workouts stay in your history",
-			r.Title, plural(r.CompletedSessions, "session", "sessions")))
+		effects = append(effects, fmt.Sprintf("Replaces the active program %q (%s); its workouts stay in your history", r.Title, imp.replaced))
 	}
 	if n := imp.Plan.SessionsMarkedComplete; n > 0 {
 		effects = append(effects, fmt.Sprintf("Starts at %s: marks the %s before it complete", SessionLabel(imp.Plan.ResumeAt), plural(n, "session", "sessions")))
@@ -552,11 +562,11 @@ type SkipRecord struct {
 type SkipPlan struct {
 	ProgramID string
 	Ordinal   int
-	Skip      bool   // true adds the skip; false removes it
-	Reason    string // "" when none; only with Skip
-	Repeats   bool   // a rotation's skip, which counts for one pass
-	SkippedOn string // a rotation's skip: today, the date its pass is walked by
-	SkipID    string // a rotation's unskip: the current pass's skip it removes
+	Skip      bool     // true adds the skip; false removes it
+	Reason    string   // "" when none; only with Skip
+	Repeats   bool     // a rotation's skip, which counts for one pass
+	SkippedOn string   // a rotation's skip: today, the date its pass is walked by
+	SkipIDs   []string // a rotation's unskip: the skips it removes
 	Record    SkipRecord
 	Effects   []string
 	Position  Position // afterwards
@@ -611,17 +621,25 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 		}
 		if active.Repeats {
 			p.SkippedOn = Today(now, timezone)
-			// "~" sorts after any stored id with the same created_at, as the new skip's will.
-			after.Events = append(after.Events, RotationEvent{Ordinal: s.Ordinal, Date: p.SkippedOn, CreatedAt: Timestamp(now), ID: "~", Skip: true})
+			after.Events = append(after.Events, RotationEvent{Ordinal: s.Ordinal, Date: p.SkippedOn, CreatedAt: Timestamp(now), ID: plannedID, Skip: true})
 		}
 	} else {
 		if active.Repeats {
-			e, ok := active.current().skips[s.Ordinal]
-			if !ok {
-				return SkipPlan{}, NotFound("session", label+" is not skipped this pass")
+			// This pass's skips of the session, or the skip that just finished
+			// the last pass, which unskipping takes the rotation back into.
+			c := active.current()
+			skips := c.skips[s.Ordinal]
+			if len(skips) == 0 && c.rolledBy != nil && c.rolledBy.Skip && c.rolledBy.Ordinal == s.Ordinal {
+				skips = []RotationEvent{*c.rolledBy}
 			}
-			p.SkipID = e.ID
-			after.Events = slices.DeleteFunc(after.Events, func(x RotationEvent) bool { return x.Skip && x.ID == e.ID })
+			if len(skips) == 0 {
+				return SkipPlan{}, NotFound("session", label+" is not skipped this pass").
+					WithHint("a skip counts for the pass it falls in: only this pass's, or one that just finished the last pass, can be removed")
+			}
+			for _, e := range skips {
+				p.SkipIDs = append(p.SkipIDs, e.ID)
+			}
+			after.Events = slices.DeleteFunc(after.Events, func(x RotationEvent) bool { return x.Skip && slices.Contains(p.SkipIDs, x.ID) })
 		} else if !s.Skipped {
 			return SkipPlan{}, NotFound("session", label+" is not skipped")
 		}
