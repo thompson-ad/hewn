@@ -44,10 +44,14 @@ func (tx *Tx) ProgramWorkouts(userID, programID string) ([]training.WorkoutRef, 
 }
 
 // RotationEvents lists what a rotation's passes are walked from (design
-// §5.4): the user's workouts against the program.
+// §5.4): the user's workouts against the program and its skips.
 func (tx *Tx) RotationEvents(userID, programID string) ([]training.RotationEvent, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT ordinal, performed_on, created_at, id FROM workouts
-		WHERE user_id = ? AND program_id = ? ORDER BY performed_on, created_at, id`, userID, programID)
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT ordinal, performed_on, created_at, id, 0 FROM workouts
+		WHERE user_id = ?1 AND program_id = ?2
+		UNION ALL
+		SELECT k.ordinal, k.skipped_on, k.created_at, k.id, 1 FROM rotation_skips k JOIN programs p ON p.id = k.program_id
+		WHERE p.user_id = ?1 AND k.program_id = ?2
+		ORDER BY 2, 3, 4`, userID, programID)
 	if err != nil {
 		return nil, fmt.Errorf("rotation events: %w", err)
 	}
@@ -55,7 +59,7 @@ func (tx *Tx) RotationEvents(userID, programID string) ([]training.RotationEvent
 	var out []training.RotationEvent
 	for rows.Next() {
 		var e training.RotationEvent
-		if err := rows.Scan(&e.Ordinal, &e.Date, &e.CreatedAt, &e.ID); err != nil {
+		if err := rows.Scan(&e.Ordinal, &e.Date, &e.CreatedAt, &e.ID, &e.Skip); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

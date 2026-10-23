@@ -78,6 +78,17 @@ CREATE TABLE programs (
   created_at      TEXT NOT NULL CHECK (created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')
 , repeats INTEGER NOT NULL DEFAULT 0 CHECK (repeats IN (0,1))) STRICT
 
+-- table rotation_skips on rotation_skips
+CREATE TABLE rotation_skips (
+  id         TEXT PRIMARY KEY,                 -- rsk_
+  program_id TEXT NOT NULL,
+  ordinal    INTEGER NOT NULL,
+  reason     TEXT,
+  skipped_on TEXT NOT NULL CHECK (skipped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),   -- today in the profile's timezone
+  created_at TEXT NOT NULL CHECK (created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+  FOREIGN KEY (program_id, ordinal) REFERENCES sessions(program_id, ordinal)
+) STRICT
+
 -- table session_skips on session_skips
 CREATE TABLE session_skips (
   id         TEXT PRIMARY KEY,                 -- skp_
@@ -179,6 +190,9 @@ CREATE INDEX performances_by_movement   ON performances(movement_id)
 -- index performances_by_prescribed on performances
 CREATE INDEX performances_by_prescribed ON performances(prescribed_movement_id)
 
+-- index rotation_skips_by_session on rotation_skips
+CREATE INDEX rotation_skips_by_session ON rotation_skips(program_id, ordinal)
+
 -- index slots_by_movement on slots
 CREATE INDEX slots_by_movement ON slots(movement_id)
 
@@ -198,6 +212,9 @@ CREATE INDEX slots_by_movement ON slots(movement_id)
 
 
 -- index sqlite_autoindex_programs_1 on programs
+
+
+-- index sqlite_autoindex_rotation_skips_1 on rotation_skips
 
 
 -- index sqlite_autoindex_session_skips_1 on session_skips

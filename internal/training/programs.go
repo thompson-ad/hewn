@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -544,7 +545,7 @@ func NoActiveProgram(what string) *Error {
 // status afterwards.
 type SkipRecord struct {
 	Session SessionOut    `json:"session" jsonschema:"the session"`
-	Status  SessionStatus `json:"status" jsonschema:"its status afterwards: skipped, or pending (or before_resume) once unskipped"`
+	Status  SessionStatus `json:"status" jsonschema:"its status afterwards: skipped, or pending (or before_resume) once unskipped; in a rotation, for the current pass"`
 }
 
 // SkipPlan is a planned skip or unskip.
@@ -553,23 +554,24 @@ type SkipPlan struct {
 	Ordinal   int
 	Skip      bool   // true adds the skip; false removes it
 	Reason    string // "" when none; only with Skip
+	Repeats   bool   // a rotation's skip, which counts for one pass
+	SkippedOn string // a rotation's skip: today, the date its pass is walked by
+	SkipID    string // a rotation's unskip: the current pass's skip it removes
 	Record    SkipRecord
 	Effects   []string
 	Position  Position // afterwards
 }
 
-// PlanSkip decides a skip_session (design §5.6): only in the active
-// program; a session with a workout, one before the resume point, or one
-// already skipped cannot be skipped; only a skipped session can be unskipped.
+// PlanSkip decides a skip_session (design §5.6) at now, in the profile's
+// timezone: only in the active program; a session with a workout, one
+// before the resume point, or one already skipped cannot be skipped; only a
+// skipped session can be unskipped. In a rotation all of that is for the
+// current pass, and a skip is dated today, so it counts for that pass only.
 // The effects name the next session only when it changes (decision 0034).
 // Error fields are the tool's input names.
-func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string) (SkipPlan, *Error) {
+func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string, now time.Time, timezone string) (SkipPlan, *Error) {
 	if active == nil {
 		return SkipPlan{}, NoActiveProgram("to skip a session in")
-	}
-	if active.Repeats {
-		return SkipPlan{}, Conflict("session", "skipping a session in a rotation is not supported yet").
-			WithHint("do another session instead (get_next_session reads any session by ordinal); this one stays next")
 	}
 	reason = strings.TrimSpace(reason)
 	if n := utf8.RuneCountInString(reason); n > MaxReason {
@@ -580,44 +582,64 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 		return SkipPlan{}, err.Under("session")
 	}
 	label := SessionLabel(s.SessionOut)
-	status := StatusOf(s, active.ResumeOrdinal)
-	p := SkipPlan{ProgramID: active.ID, Ordinal: s.Ordinal, Skip: skipped}
+	status := active.Status(s.Ordinal)
+	p := SkipPlan{ProgramID: active.ID, Ordinal: s.Ordinal, Skip: skipped, Repeats: active.Repeats}
+	after := *active
+	after.Sessions, after.Events = slices.Clone(active.Sessions), slices.Clone(active.Events)
 	if skipped {
-		switch status {
-		case StatusCompleted:
-			return SkipPlan{}, Conflict("session", label+" has a workout, so it is already complete").
-				WithHint("if that workout was recorded against the wrong session, correct or delete it")
-		case StatusBeforeResume:
+		const wrongSession = "if that workout was recorded against the wrong session, correct or delete it"
+		switch {
+		case status == StatusCompleted && active.Repeats:
+			return SkipPlan{}, Conflict("session", label+" is already done this pass").WithHint(wrongSession)
+		case status == StatusCompleted:
+			return SkipPlan{}, Conflict("session", label+" has a workout, so it is already complete").WithHint(wrongSession)
+		case status == StatusBeforeResume:
 			resume := SessionOut{Ordinal: active.ResumeOrdinal}
 			if r, err := FindSession(active.Sessions, SessionRef{Ordinal: active.ResumeOrdinal}); err == nil {
 				resume = r.SessionOut
 			}
 			return SkipPlan{}, Conflict("session", fmt.Sprintf("%s is before the resume point (%s), so it already counts as complete", label, SessionLabel(resume)))
-		case StatusSkipped:
+		case status == StatusSkipped && active.Repeats:
+			return SkipPlan{}, Conflict("session", label+" is already skipped this pass").WithHint("pass skipped: false to unskip it")
+		case status == StatusSkipped:
 			return SkipPlan{}, Conflict("session", label+" is already skipped").WithHint("pass skipped: false to unskip it")
-		case StatusPending:
 		}
 		p.Reason = reason
 		p.Effects = []string{"Skips " + label}
 		if reason != "" {
 			p.Effects[0] += " (" + reason + ")"
 		}
+		if active.Repeats {
+			p.SkippedOn = Today(now, timezone)
+			// "~" sorts after any stored id with the same created_at, as the new skip's will.
+			after.Events = append(after.Events, RotationEvent{Ordinal: s.Ordinal, Date: p.SkippedOn, CreatedAt: Timestamp(now), ID: "~", Skip: true})
+		}
 	} else {
-		if !s.Skipped {
+		if active.Repeats {
+			e, ok := active.current().skips[s.Ordinal]
+			if !ok {
+				return SkipPlan{}, NotFound("session", label+" is not skipped this pass")
+			}
+			p.SkipID = e.ID
+			after.Events = slices.DeleteFunc(after.Events, func(x RotationEvent) bool { return x.Skip && x.ID == e.ID })
+		} else if !s.Skipped {
 			return SkipPlan{}, NotFound("session", label+" is not skipped")
 		}
 		p.Effects = []string{"Unskips " + label}
 	}
-
-	after := make([]SessionState, len(active.Sessions))
-	copy(after, active.Sessions)
-	for i := range after {
-		if after[i].Ordinal == s.Ordinal {
-			after[i].Skipped = skipped
-			p.Record = SkipRecord{Session: s.SessionOut, Status: StatusOf(after[i], active.ResumeOrdinal)}
+	for i := range after.Sessions {
+		if !active.Repeats && after.Sessions[i].Ordinal == s.Ordinal {
+			after.Sessions[i].Skipped = skipped
 		}
 	}
-	p.Position = ComputePosition(after, active.ResumeOrdinal)
-	p.Effects = append(p.Effects, nextEffect(ComputePosition(active.Sessions, active.ResumeOrdinal), p.Position)...)
+
+	// A skip's record says skipped even when it finishes a rotation's pass,
+	// which leaves the session pending in the next one.
+	p.Record = SkipRecord{Session: s.SessionOut, Status: StatusSkipped}
+	if !skipped {
+		p.Record.Status = after.Status(s.Ordinal)
+	}
+	p.Position = after.Position()
+	p.Effects = append(p.Effects, nextEffect(active.Position(), p.Position)...)
 	return p, nil
 }

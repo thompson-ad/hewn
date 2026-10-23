@@ -12,25 +12,27 @@ type Kind string
 
 // The id kinds (design §7.2).
 const (
-	KindUser        Kind = "usr"
-	KindMovement    Kind = "mov"
-	KindProgram     Kind = "prg"
-	KindWorkout     Kind = "wo"
-	KindPerformance Kind = "prf"
-	KindSet         Kind = "set"
-	KindBodyweight  Kind = "bw"
-	KindSkip        Kind = "skp"
+	KindUser         Kind = "usr"
+	KindMovement     Kind = "mov"
+	KindProgram      Kind = "prg"
+	KindWorkout      Kind = "wo"
+	KindPerformance  Kind = "prf"
+	KindSet          Kind = "set"
+	KindBodyweight   Kind = "bw"
+	KindSkip         Kind = "skp"
+	KindRotationSkip Kind = "rsk"
 )
 
 var kindNouns = map[Kind]string{
-	KindUser:        "user",
-	KindMovement:    "movement",
-	KindProgram:     "program",
-	KindWorkout:     "workout",
-	KindPerformance: "performance",
-	KindSet:         "set",
-	KindBodyweight:  "bodyweight entry",
-	KindSkip:        "skip",
+	KindUser:         "user",
+	KindMovement:     "movement",
+	KindProgram:      "program",
+	KindWorkout:      "workout",
+	KindPerformance:  "performance",
+	KindSet:          "set",
+	KindBodyweight:   "bodyweight entry",
+	KindSkip:         "skip",
+	KindRotationSkip: "rotation skip",
 }
 
 // idEncoding is lowercase Crockford base32. Its alphabet is in ASCII order,

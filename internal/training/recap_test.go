@@ -1172,12 +1172,4 @@ func TestPlanWorkoutRotation(t *testing.T) {
 		}
 	})
 
-	t.Run("skipping waits for per-pass skips", func(t *testing.T) {
-		t.Parallel()
-		_, err := PlanSkip(&rotation(push).ActiveProgram, SessionRef{Ordinal: 2}, true, "")
-		want := "conflict: session: skipping a session in a rotation is not supported yet Next: do another session instead (get_next_session reads any session by ordinal); this one stays next"
-		if err == nil || err.Error() != want {
-			t.Errorf("PlanSkip = %v, want %s", err, want)
-		}
-	})
 }

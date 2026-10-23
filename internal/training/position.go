@@ -165,15 +165,23 @@ type RotationEvent struct {
 	Skip      bool
 }
 
-// current is the program as position sees it: a weekly program's sessions
-// and resume ordinal as they are, and pass 0; a rotation's sessions as they
-// stand in its current pass, the resume ordinal that applies in that pass
-// (1 after the first), and the pass. A rotation's events are walked in
-// order of date, created_at and id; each marks its session done in the
-// pass, and when every session is done the next pass starts empty.
-func (a ActiveProgram) current() (sessions []SessionState, resume, pass int) {
+// pass is a program as position sees it: a weekly program's sessions and
+// resume ordinal as they are; a rotation's sessions as they stand in its
+// current pass, the resume ordinal that applies in it (1 after the first),
+// the pass, and the skip that marks each skipped session in it.
+type pass struct {
+	sessions []SessionState
+	resume   int
+	number   int                   // from 1; 0 for a weekly program
+	skips    map[int]RotationEvent // by ordinal
+}
+
+// current is the program's pass. A rotation's events are walked in order of
+// date, created_at and id; each marks its session done in the pass, and
+// when every session is done the next pass starts empty.
+func (a ActiveProgram) current() pass {
 	if !a.Repeats {
-		return a.Sessions, a.ResumeOrdinal, 0
+		return pass{sessions: a.Sessions, resume: a.ResumeOrdinal}
 	}
 	events := slices.Clone(a.Events)
 	slices.SortFunc(events, func(x, y RotationEvent) int {
@@ -186,41 +194,42 @@ func (a ActiveProgram) current() (sessions []SessionState, resume, pass int) {
 		}
 		return out
 	}
-	sessions, resume, pass = empty(), a.ResumeOrdinal, 1
+	p := pass{sessions: empty(), resume: a.ResumeOrdinal, number: 1, skips: map[int]RotationEvent{}}
 	for _, e := range events {
-		i := slices.IndexFunc(sessions, func(s SessionState) bool { return s.Ordinal == e.Ordinal })
+		i := slices.IndexFunc(p.sessions, func(s SessionState) bool { return s.Ordinal == e.Ordinal })
 		if i < 0 {
 			continue
 		}
 		if e.Skip {
-			sessions[i].Skipped = true
+			p.sessions[i].Skipped = true
+			p.skips[e.Ordinal] = e
 		} else {
-			sessions[i].Workouts++
+			p.sessions[i].Workouts++
 		}
-		if !slices.ContainsFunc(sessions, func(s SessionState) bool { return StatusOf(s, resume) == StatusPending }) {
-			sessions, resume, pass = empty(), 1, pass+1
+		if !slices.ContainsFunc(p.sessions, func(s SessionState) bool { return StatusOf(s, p.resume) == StatusPending }) {
+			p = pass{sessions: empty(), resume: 1, number: p.number + 1, skips: map[int]RotationEvent{}}
 		}
 	}
-	return sessions, resume, pass
+	return p
 }
 
 // Position is where the user is in the program: the fixed-list rule, in a
 // rotation applied to its current pass (design §5.4).
 func (a ActiveProgram) Position() Position {
-	sessions, resume, pass := a.current()
-	p := ComputePosition(sessions, resume)
+	c := a.current()
+	p := ComputePosition(c.sessions, c.resume)
 	if a.Repeats {
-		p.Pass = new(pass)
+		p.Pass = new(c.number)
 	}
 	return p
 }
 
 // Status is a session's status; in a rotation, in its current pass.
 func (a ActiveProgram) Status(ordinal int) SessionStatus {
-	sessions, resume, _ := a.current()
-	for _, s := range sessions {
+	c := a.current()
+	for _, s := range c.sessions {
 		if s.Ordinal == ordinal {
-			return StatusOf(s, resume)
+			return StatusOf(s, c.resume)
 		}
 	}
 	return StatusPending

@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -146,8 +147,9 @@ func TestSaveImportOfARotation(t *testing.T) {
 	}
 }
 
-// A rotation's events are the user's workouts against it, in walk order:
-// date, then created_at, then id.
+// A rotation's events are the user's workouts against it and its skips, in
+// walk order: date, then created_at, then id. A rotation skip is the user's
+// own and only for a rotation.
 func TestRotationEvents(t *testing.T) {
 	t.Parallel()
 	db := sqlitetest.Open(t)
@@ -175,23 +177,60 @@ func TestRotationEvents(t *testing.T) {
 		if late, err = workout("2026-10-02"); err != nil {
 			return err
 		}
-		on, err = workout("2026-10-01")
-		return err
+		if on, err = workout("2026-10-01"); err != nil {
+			return err
+		}
+		return tx.RotationSkip(a.ID, saved.ProgramID, 1, "busy", "2026-10-01", "2026-10-01T09:00:00Z")
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
 		events, err := tx.RotationEvents(a.ID, saved.ProgramID)
+		if err != nil || len(events) != 3 || !events[1].Skip || !strings.HasPrefix(events[1].ID, "rsk_") {
+			t.Fatalf("events = %+v, %v", events, err)
+		}
 		want := []training.RotationEvent{
 			{Ordinal: 1, Date: "2026-10-01", CreatedAt: sqlitetest.SeedTime, ID: on},
+			{Ordinal: 1, Date: "2026-10-01", CreatedAt: "2026-10-01T09:00:00Z", ID: events[1].ID, Skip: true},
 			{Ordinal: 1, Date: "2026-10-02", CreatedAt: sqlitetest.SeedTime, ID: late},
 		}
-		if diff := cmp.Diff(want, events); diff != "" || err != nil {
-			t.Errorf("events (-want +got):\n%s %v", diff, err)
+		if diff := cmp.Diff(want, events); diff != "" {
+			t.Errorf("events (-want +got):\n%s", diff)
 		}
 		if events, _ := tx.RotationEvents(b.ID, saved.ProgramID); len(events) != 0 {
 			t.Errorf("B sees A's events: %+v", events)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Write(t.Context(), func(tx *sqlite.Tx) error {
+		events, err := tx.RotationEvents(a.ID, saved.ProgramID)
+		if err != nil {
+			return err
+		}
+		skip := events[1].ID
+		if err := tx.RotationUnskip(b.ID, skip); err == nil {
+			t.Error("B removed A's skip")
+		}
+		if err := tx.RotationSkip(b.ID, saved.ProgramID, 1, "", "2026-10-03", sqlitetest.SeedTime); err == nil {
+			t.Error("B skipped a session of A's rotation")
+		}
+		weekly, err := tx.SaveImport(b.ID, oneSlotImport("Weekly"), sqlitetest.SeedTime)
+		if err != nil {
+			return err
+		}
+		if err := tx.RotationSkip(b.ID, weekly.ProgramID, 1, "", "2026-10-03", sqlitetest.SeedTime); err == nil {
+			t.Error("a rotation skip went into a weekly program")
+		}
+		if err := tx.RotationUnskip(a.ID, skip); err != nil {
+			t.Errorf("A's unskip = %v", err)
+		}
+		if events, _ := tx.RotationEvents(a.ID, saved.ProgramID); len(events) != 2 {
+			t.Errorf("events after the unskip = %+v", events)
 		}
 		return nil
 	})
@@ -208,8 +247,8 @@ func TestRowCountsSkipsInternalTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts["users"] != 1 || counts["profiles"] != 1 || len(counts) != 13 {
-		t.Errorf("counts = %v, want 13 tables with one user and one profile", counts)
+	if counts["users"] != 1 || counts["profiles"] != 1 || len(counts) != 14 {
+		t.Errorf("counts = %v, want 14 tables with one user and one profile", counts)
 	}
 }
 

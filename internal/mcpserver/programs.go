@@ -32,6 +32,7 @@ func (s *server) addProgramTools() {
 		title: "Skip a session",
 		description: "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. " +
 			"A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped " +
+			"cannot be skipped. In a rotation a skip counts for the current pass only, and a session done or skipped in that pass " +
 			"cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots.",
 		kind: kindWrite,
 	}, s.previewSkip, s.skipSession)
@@ -439,12 +440,16 @@ type skipSessionOut struct {
 	Position training.Position `json:"position" jsonschema:"where the user is afterwards"`
 }
 
-func (s *server) planSkip(tx *sqlite.Tx, userID string, in skipSessionIn) (training.SkipPlan, error) {
-	active, err := loadActive(tx, userID)
+func (s *server) planSkip(tx *sqlite.Tx, c call, in skipSessionIn) (training.SkipPlan, error) {
+	active, err := loadActive(tx, c.userID)
 	if err != nil {
 		return training.SkipPlan{}, err
 	}
-	p, perr := training.PlanSkip(active, in.Session, in.Skipped == nil || *in.Skipped, in.Reason)
+	profile, err := tx.Profile(c.userID)
+	if err != nil {
+		return training.SkipPlan{}, err
+	}
+	p, perr := training.PlanSkip(active, in.Session, in.Skipped == nil || *in.Skipped, in.Reason, c.now, profile.Timezone)
 	if perr != nil {
 		return training.SkipPlan{}, perr
 	}
@@ -454,7 +459,7 @@ func (s *server) planSkip(tx *sqlite.Tx, userID string, in skipSessionIn) (train
 func (s *server) previewSkip(ctx context.Context, c call, in skipSessionIn) (preview, error) {
 	var p training.SkipPlan
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
-		p, err = s.planSkip(tx, c.userID, in)
+		p, err = s.planSkip(tx, c, in)
 		return err
 	})
 	if err != nil {
@@ -466,13 +471,18 @@ func (s *server) previewSkip(ctx context.Context, c call, in skipSessionIn) (pre
 func (s *server) skipSession(ctx context.Context, c call, in skipSessionIn) (skipSessionOut, error) {
 	var out skipSessionOut
 	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
-		p, err := s.planSkip(tx, c.userID, in)
+		p, err := s.planSkip(tx, c, in)
 		if err != nil {
 			return err
 		}
-		if p.Skip {
+		switch {
+		case p.Repeats && p.Skip:
+			err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
+		case p.Repeats:
+			err = tx.RotationUnskip(c.userID, p.SkipID)
+		case p.Skip:
 			err = tx.Skip(c.userID, p.ProgramID, p.Ordinal, p.Reason, training.Timestamp(c.now))
-		} else {
+		default:
 			err = tx.Unskip(c.userID, p.ProgramID, p.Ordinal)
 		}
 		if err != nil {

@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
   },
-  "description": "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "description": "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped cannot be skipped. In a rotation a skip counts for the current pass only, and a session done or skipped in that pass cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -180,7 +180,7 @@
             "type": "object"
           },
           "status": {
-            "description": "its status afterwards: skipped, or pending (or before_resume) once unskipped",
+            "description": "its status afterwards: skipped, or pending (or before_resume) once unskipped; in a rotation, for the current pass",
             "enum": [
               "completed",
               "skipped",

@@ -3,6 +3,7 @@ package acceptance
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,5 +222,83 @@ func TestA52_KeepingAFreestyledSessionStartsARotation(t *testing.T) {
 	}
 	if last := read.Session.Slots[0].LastPerformances; len(last) != 1 || last[0].WorkoutID != monday.ID || last[0].Session == nil || last[0].Session.Ordinal != 1 {
 		t.Errorf("bench last performances = %+v", last)
+	}
+}
+
+func TestA51_ARotationSkipCountsForOnePass(t *testing.T) {
+	t.Parallel()
+	// Given a user on Push, Pull, Legs who did Push
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+	record := func(ordinal int) workoutCommitted {
+		clk.advance(time.Minute)
+		return committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Ordinal(ordinal).Done(1, hewntest.Sets(3, 8, 60)).Build()))
+	}
+	skip := func(ordinal int, skipped bool, reason string) hewntest.Result {
+		clk.advance(time.Minute)
+		args := map[string]any{"session": map[string]any{"ordinal": ordinal}, "skipped": skipped}
+		if reason != "" {
+			args["reason"] = reason
+		}
+		return aaron.Call(t, "skip_session", args)
+	}
+	record(1)
+
+	// When they skip Pull this week
+	args := map[string]any{"session": map[string]any{"ordinal": 2}, "reason": "not feeling it"}
+	var preview, skipped skipCommitted
+	decode(t, aaron.Preview(t, "skip_session", args), &preview)
+	decode(t, skip(2, true, "not feeling it"), &skipped)
+
+	// Then Pull is skipped for this pass, and Legs is next, still in pass 1
+	if skipped.Record.Status != "skipped" || at(t, skipped.Position) != (rotationAt{Next: 3, Pass: 1, Completed: 2}) {
+		t.Errorf("after the skip: %+v", skipped)
+	}
+	want := []string{"Skips Session 2 (not feeling it)", "Next session becomes Session 3"}
+	if diff := cmp.Diff(want, skipped.Effects); diff != "" || !slices.Equal(preview.Effects, skipped.Effects) {
+		t.Errorf("effects (-want +got):\n%s\npreview %q", diff, preview.Effects)
+	}
+
+	// When they skip it again this pass, or skip Push, which they did this pass
+	for ordinal, want := range map[int]string{
+		2: "conflict: session: Session 2 is already skipped this pass",
+		1: "conflict: session: Session 1 is already done this pass",
+	} {
+		// Then it is a conflict
+		if res := skip(ordinal, true, ""); !res.IsError || !strings.HasPrefix(res.Text, want) {
+			t.Errorf("skip %d = %+v, want %s", ordinal, res, want)
+		}
+	}
+
+	// When they change their mind and unskip Pull
+	var unskipped skipCommitted
+	decode(t, skip(2, false, ""), &unskipped)
+	// Then it is pending, and next again
+	if diff := cmp.Diff([]string{"Unskips Session 2", "Next session becomes Session 2"}, unskipped.Effects); diff != "" || unskipped.Record.Status != "pending" {
+		t.Errorf("unskip effects (-want +got):\n%s\nstatus %s", diff, unskipped.Record.Status)
+	}
+	// And unskipping it again finds no skip in this pass
+	if res := skip(2, false, ""); !res.IsError || !strings.HasPrefix(res.Text, "not_found: session: Session 2 is not skipped this pass") {
+		t.Errorf("second unskip = %+v", res)
+	}
+
+	// When they skip Pull after all, and do Legs
+	decode(t, skip(2, true, ""), &skipped)
+	c := record(3)
+	// Then Push, the skip and Legs finish pass 1, and pass 2 starts at Push
+	if got := at(t, c.Position); got != (rotationAt{Next: 1, Pass: 2, Completed: 0}) {
+		t.Errorf("after Legs: %+v", got)
+	}
+	if !slices.Contains(c.Effects, "Starts pass 2: next session becomes Session 1") {
+		t.Errorf("Legs effects = %q", c.Effects)
+	}
+
+	// And Pull comes round again: after Push in pass 2, Pull is next and pending
+	if got := at(t, record(1).Position); got != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
+		t.Errorf("after Push in pass 2: %+v", got)
+	}
+	if diff := cmp.Diff([]string{"completed", "pending", "pending"}, statuses(t, aaron)); diff != "" {
+		t.Errorf("pass 2 statuses (-want +got):\n%s", diff)
 	}
 }

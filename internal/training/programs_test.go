@@ -441,7 +441,7 @@ func TestPlanSkip(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := PlanSkip(skipProgram(), tt.ref, tt.skipped, tt.reason)
+			got, err := PlanSkip(skipProgram(), tt.ref, tt.skipped, tt.reason, recapTime, "UTC")
 			if err != nil {
 				t.Fatalf("PlanSkip = %v", err)
 			}
@@ -458,7 +458,7 @@ func TestPlanSkipUnskipBeforeTheNextSession(t *testing.T) {
 	a := &ActiveProgram{ID: "prg_y", ResumeOrdinal: 1, Sessions: program()}
 	a.Sessions[0].Workouts = 1
 	a.Sessions[1].Skipped = true
-	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, false, "")
+	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, false, "", recapTime, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestPlanSkipUnskipBeforeTheNextSession(t *testing.T) {
 func TestPlanSkipCompletesTheProgram(t *testing.T) {
 	t.Parallel()
 	a := &ActiveProgram{ID: "prg_y", ResumeOrdinal: 2, Sessions: program()[:2]}
-	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, true, "")
+	got, err := PlanSkip(a, SessionRef{Ordinal: 2}, true, "", recapTime, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,9 +509,90 @@ func TestPlanSkipErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := PlanSkip(tt.active, tt.ref, tt.skipped, tt.reason)
+			_, err := PlanSkip(tt.active, tt.ref, tt.skipped, tt.reason, recapTime, "UTC")
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("error\n got %v\nwant %s", err, tt.want)
+			}
+		})
+	}
+}
+
+// In a rotation a skip counts for the current pass (design §5.6): it is
+// dated today in the profile's timezone, refused for a session done or
+// skipped this pass, and an unskip removes the current pass's skip only.
+func TestPlanSkipRotation(t *testing.T) {
+	t.Parallel()
+	ev := func(ordinal int, id string, skip bool, hour int) RotationEvent {
+		return RotationEvent{Ordinal: ordinal, Date: "2026-10-11", CreatedAt: fmt.Sprintf("2026-10-11T%02d:00:00Z", hour), ID: id, Skip: skip}
+	}
+	rotation := func(resume int, events ...RotationEvent) *ActiveProgram {
+		return &ActiveProgram{ID: "prg_rot", ResumeOrdinal: resume, Repeats: true, Events: events,
+			Sessions: []SessionState{{SessionOut: Unlabelled(1, "Push")}, {SessionOut: Unlabelled(2, "Pull")}, {SessionOut: Unlabelled(3, "Legs")}}}
+	}
+	push, legs := ev(1, "wo_1", false, 10), ev(3, "wo_3", false, 12)
+	oldSkip, newSkip := ev(2, "rsk_old", true, 11), ev(2, "rsk_new", true, 13)
+
+	tests := []struct {
+		name        string
+		active      *ActiveProgram
+		skipped     bool
+		reason      string
+		timezone    string
+		wantEffects []string
+		wantStatus  SessionStatus
+		wantNext    int
+		wantPass    int
+		wantOn      string // the skip's date
+		wantID      string // the skip an unskip removes
+	}{
+		{"Pull after Push, dated today in Auckland", rotation(1, push), true, "busy", "Pacific/Auckland",
+			[]string{"Skips Session 2 (busy)", "Next session becomes Session 3"}, StatusSkipped, 3, 1, "2026-10-13", ""},
+		{"Pull after Push and Legs finishes the pass, and still says skipped", rotation(1, push, legs), true, "", "UTC",
+			[]string{"Skips Session 2", "Starts pass 2: next session becomes Session 1"}, StatusSkipped, 1, 2, "2026-10-12", ""},
+		{"unskipping removes this pass's skip, not pass 1's", rotation(1, push, oldSkip, legs, newSkip), false, "", "UTC",
+			[]string{"Unskips Session 2"}, StatusPending, 1, 2, "", "rsk_new"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p, err := PlanSkip(tt.active, SessionRef{Ordinal: 2}, tt.skipped, tt.reason, recapTime, tt.timezone)
+			if err != nil {
+				t.Fatalf("PlanSkip = %v", err)
+			}
+			if diff := cmp.Diff(tt.wantEffects, p.Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+			if !p.Repeats || p.Record.Status != tt.wantStatus || p.SkippedOn != tt.wantOn || p.SkipID != tt.wantID {
+				t.Errorf("plan = %+v", p)
+			}
+			if pos := p.Position; pos.Next == nil || pos.Next.Ordinal != tt.wantNext || pos.Pass == nil || *pos.Pass != tt.wantPass {
+				t.Errorf("position = %+v, want next %d in pass %d", pos, tt.wantNext, tt.wantPass)
+			}
+		})
+	}
+
+	errs := []struct {
+		name    string
+		active  *ActiveProgram
+		ordinal int
+		skipped bool
+		want    string
+	}{
+		{"a session done this pass", rotation(1, push), 1, true,
+			"conflict: session: Session 1 is already done this pass Next: if that workout was recorded against the wrong session, correct or delete it"},
+		{"a session skipped this pass", rotation(1, push, oldSkip), 2, true,
+			"conflict: session: Session 2 is already skipped this pass Next: pass skipped: false to unskip it"},
+		{"before the resume point in pass 1", rotation(3), 1, true,
+			"conflict: session: Session 1 is before the resume point (Session 3), so it already counts as complete"},
+		{"unskipping a skip from an earlier pass", rotation(1, push, oldSkip, legs), 2, false,
+			"not_found: session: Session 2 is not skipped this pass"},
+	}
+	for _, tt := range errs {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := PlanSkip(tt.active, SessionRef{Ordinal: tt.ordinal}, tt.skipped, "", recapTime, "UTC")
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("PlanSkip = %v, want %s", err, tt.want)
 			}
 		})
 	}
