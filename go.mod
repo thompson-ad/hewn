@@ -2,7 +2,7 @@ module github.com/thompson-ad/hewn
 
 go 1.27.1
 
-toolchain go1.27.2
+toolchain go1.27.3
 
 require (
 	github.com/MicahParks/keyfunc/v3 v3.8.2

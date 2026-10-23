@@ -93,7 +93,7 @@ Deploys: laptop cross-compiles → uploads /opt/hewn/releases/<sha> → switches
 
 | Concern | Choice |
 |---|---|
-| Go | `go 1.27.1` in `go.mod`, with `toolchain go1.27.2` for standard-library security fixes govulncheck reported (decision 0019). Every build, local or CI (`go-version-file: go.mod`), uses that toolchain; `GOTOOLCHAIN=auto` downloads it. |
+| Go | `go 1.27.1` in `go.mod`, with `toolchain go1.27.3` for standard-library security fixes govulncheck reported (decision 0019; go1.27.2 until 2026-10-23, bumped for GO-2026-6809 in `crypto/x509`). Every build, local or CI (`go-version-file: go.mod`), uses that toolchain; `GOTOOLCHAIN=auto` downloads it. |
 | MCP | `github.com/modelcontextprotocol/go-sdk` v1.8.0: packages `mcp`, `auth` and `oauthex`, plus `github.com/google/jsonschema-go` v0.4.3 (already an SDK dependency) for enum schemas. |
 | SQLite | `modernc.org/sqlite` v1.60.1 (pure Go, driver name `sqlite`). Requires go ≥ 1.26. |
 | JWT | `github.com/golang-jwt/jwt/v5` v5.3.1 (already an SDK dependency) and `github.com/MicahParks/keyfunc/v3` v3.8.2. |
