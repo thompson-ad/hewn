@@ -1,0 +1,21 @@
+# 0041 — Rotations as reviewed: a finishing skip can be undone, a workout reports the pass it lands in, and same-second events go by when they were made
+
+- **Status:** accepted
+- **Date:** 2026-10-23
+- **Context:**
+  - An independent read-only review of step 3 (S1–S5) found no high issues and five medium ones. Three were in the rotation rule:
+    - A skip that finished a pass could never be undone, because unskip looked only in the new, empty pass. This bites every skip on a one-day rotation, the manual's default kept shape.
+    - The repeat warning and the Completes/Repeats effects compared current-pass statuses. A backdated workout that landed in an earlier pass, or a correction that rolled the pass, was misreported.
+    - Replacing a rotation said "0 sessions completed" right after a session had been done.
+  - Agent QA then confirmed the first and third in the keep-a-session flow. The journey test, extended to undo a skip, caught a fourth: a skip and a workout made in the same second walked in id order, and `rsk_` sorts before `wo_` whichever came first.
+- **Decision:**
+  - **Undoing skips.** `skipped: false` in a rotation removes every skip of the session in the current pass. While the current pass is still empty, it also removes the skip that finished the last pass, which returns the rotation to that pass ("Returns to pass N: …"). Its `not_found` says which skips can be removed. A skip's position is read back after the write.
+  - **Where a workout lands.** A rotation recap's status before is the status its session had in the pass the workout lands in, found by walking the events with the planned one included. The warning names that pass ("already done in pass 2"). The effect says "Completes Session 1 in pass 1" when a backdated workout lands in an earlier pass than the rotation is in. "… becomes incomplete again" is said only when the pass hasn't changed.
+  - **Replacing a rotation** reads "(a rotation in pass 2, 1 workout)". `completed_sessions` stays, and its description says it is per current pass for a rotation.
+  - **Same-second ties.** Events tied on date and `created_at` go by the id's time-ordered part (its UUIDv7, after the kind prefix), across workouts and skips. The planned `~` still sorts last.
+  - **Manual.** Keeping a freestyled session is offered with or without a program. A logged one-off is kept by importing a rotation built from it, never by recording it again.
+- **Consequences:**
+  - Every case the review and QA found has a test: TestPlanSkipRotation (including the same-second row, which fails on the old order), TestPlanWorkoutRotation, A51's unskip scenario, A52's replace wording, and the journey's 7.5a and 7.8a steps.
+  - A skip from an earlier pass, once something else has happened since, stays: it is history, as a workout is.
+  - Two skips of one session can share a pass only after a delete moves the walk back. Unskip removes both, so its record doesn't say skipped afterwards.
+- **Links:** design §5.4–§5.6, §8; UX §6, §7; decisions 0039, 0040; `docs/qa-script.md` part 7; `docs/build-plan.md` §7 (S6).

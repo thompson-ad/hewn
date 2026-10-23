@@ -524,7 +524,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 
 **Rotations** (`programs.repeats = 1`) never complete. A pure function takes the sessions, the resume ordinal and the rotation's events (its workouts and `rotation_skips`, each with ordinal, date, `created_at` and id), and returns the position and each session's status:
 
-- **Walk** the events in order of (date, `created_at`, id), where a workout's date is `performed_on` and a skip's is `skipped_on`. Each event marks its session done in the current pass. When every session is done, the pass number goes up and the next pass starts empty. Pass 1 starts with the sessions before the resume ordinal done.
+- **Walk** the events in order of (date, `created_at`, id), where a workout's date is `performed_on` and a skip's is `skipped_on`, and the id compared is its time-ordered part after the kind prefix, so a workout and a skip made in the same second go by which came first (decision 0041). Each event marks its session done in the current pass. When every session is done, the pass number goes up and the next pass starts empty. Pass 1 starts with the sessions before the resume ordinal done.
 - **Next**: the first session in order not done in the current pass. Never null, so `program_complete` is always false.
 - **`completed_sessions`**: the sessions done in the current pass. **`pass`**: the current pass, from 1.
 - **Status**, per current pass: `completed` (a workout this pass), `skipped` (a skip this pass), `before_resume` (pass 1 only), `pending`. `get_next_session`'s `completed` is the same.

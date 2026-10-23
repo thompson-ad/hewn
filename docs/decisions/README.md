@@ -63,3 +63,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0038](0038-the-agent-builds-programs-from-the-library.md) | The agent may build a program or a one-off from the library when asked; Hewn never generates one or prescribes a load |
 | [0039](0039-one-offs-and-rotations.md) | A one-off workout answers no session; a program without weeks is a rotation counted in passes; a session joins a rotation by re-import |
 | [0040](0040-the-manuals-head-stands-alone.md) | The manual's first 2,048 bytes stand alone, and point to the full text |
+| [0041](0041-rotations-as-reviewed.md) | Rotations as reviewed: a finishing skip can be undone, a workout reports the pass it lands in, and same-second events go by when they were made |
