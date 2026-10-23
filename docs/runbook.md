@@ -197,7 +197,7 @@ Builds the binary for this machine and checks it end to end on a free loopback p
 
 ## Agent QA in production
 
-Run `docs/qa-script.md` in Claude against `https://app.hewn.me/mcp`, with someone running `make deploy` once mid-conversation (part 4) to prove a redeploy is a pause, not an error. Every write in it is real; its part 7 says how to clean up. Record the run in the table at its end.
+Run `docs/qa-script.md` in Claude against `https://app.hewn.me/mcp`, with someone running `make deploy` once mid-conversation (part 4) to prove a redeploy is a pause, not an error. Every write in it is real; its part 8 says how to clean up. Record the run in the table at its end.
 
 ## Freezing the tool contracts (at a tag)
 

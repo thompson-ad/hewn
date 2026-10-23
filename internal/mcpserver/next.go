@@ -9,7 +9,7 @@ import (
 )
 
 // manualVersion is the manual's version, as its title gives it (design §8).
-const manualVersion = "v1"
+const manualVersion = "v2"
 
 func (s *server) addNextTools() {
 	addTool(s, tool{

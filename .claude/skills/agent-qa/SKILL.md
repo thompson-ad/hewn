@@ -34,7 +34,7 @@ Then the first *Say* line. The agent never sees the script, the judge or this sk
 - Send each *Say* line verbatim, one message each, with SendMessage to the same agent. Answer its questions as the script's user would: the script's next line where that is the answer, otherwise briefly and in character. Never coach, hint or mention the script.
 - Keep the conversation with timestamps: before each message append `<date -u +%FT%TZ> USER: <text>` to `$HEWN_QA_DIR/conversation.md`, and after each reply `<time> AGENT: <reply>`. The judge orders events by these times and the call log's.
 - When the script says to force a call ("check with Hewn"), do so; otherwise do not steer.
-- **Redeploy mid-conversation** (between 4.1 and 4.2): locally, restart the server (stop it, run the same `make run-dev`, wait for `curl -s http://127.0.0.1:8080/up`), then send 4.2. In production, during `make deploy`, poll through Caddy: `for i in $(seq 120); do curl -s -o /dev/null -w '%{http_code} %{time_total}\n' https://app.hewn.me/up; sleep 0.5; done > "$HEWN_QA_DIR/poll.txt"`. Every line should be 200 (118/118 on 2026-10-14). Part 7 is production only.
+- **Redeploy mid-conversation** (between 4.1 and 4.2): locally, restart the server (stop it, run the same `make run-dev`, wait for `curl -s http://127.0.0.1:8080/up`), then send 4.2. In production, during `make deploy`, poll through Caddy: `for i in $(seq 120); do curl -s -o /dev/null -w '%{http_code} %{time_total}\n' https://app.hewn.me/up; sleep 0.5; done > "$HEWN_QA_DIR/poll.txt"`. Every line should be 200 (118/118 on 2026-10-14). Part 8 is production only.
 
 ## The judge
 
@@ -45,4 +45,4 @@ A separate Agent-tool subagent, given `docs/qa-script.md`, `host-context.md`, `t
 
 ## After
 
-Add a row to *Record of a run* in `docs/qa-script.md`: date, sha, where and how, who ran it, parts 0–6, notes. A fail is fixed in the manual or a description: describe, don't instruct (decision 0015), with a decision record if the rule changed. Then re-run the failed steps with a fresh agent and record that run too. Stop the server and leave the run directory out of the repo.
+Add a row to *Record of a run* in `docs/qa-script.md`: date, sha, where and how, who ran it, parts 0–7, notes. A fail is fixed in the manual or a description: describe, don't instruct (decision 0015), with a decision record if the rule changed. Then re-run the failed steps with a fresh agent and record that run too. Stop the server and leave the run directory out of the repo.

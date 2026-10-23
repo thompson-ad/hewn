@@ -179,8 +179,37 @@ func TestA40_TheManualIsTheServerInstructions(t *testing.T) {
 	if diff := cmp.Diff(string(want), got); diff != "" {
 		t.Errorf("instructions differ from manual.md (-want +got):\n%s", diff)
 	}
-	if !strings.HasPrefix(got, "# Hewn — manual for agents (v1)") {
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") {
 		t.Errorf("instructions start %q", got[:min(len(got), 40)])
+	}
+}
+
+func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
+	t.Parallel()
+	// Given a connected client, whose host may keep only the first 2,048 characters of the instructions
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	got := aaron.Instructions()
+	if len(got) <= 2048 {
+		t.Fatalf("the manual is %d bytes; this row is about a longer one", len(got))
+	}
+	head := got[:2048] // bytes: never more text than 2,048 characters
+
+	// Then the head says where the full manual is, and holds the whole confirm-before-every-write rule
+	for _, want := range []string{
+		"Every get_next_session result holds this manual in full",
+		"Confirm before every write: call preview_write",
+		"Zero silent writes.",
+	} {
+		if !strings.Contains(head, want) {
+			t.Errorf("the first 2,048 bytes lack %q", want)
+		}
+	}
+
+	// And the manual is v2, in its title and in the session read
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", nil, &read)
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") || read.Manual == nil || read.Manual.Version != "v2" || read.Manual.Text != got {
+		t.Errorf("title %q, session read manual %+v", got[:min(len(got), 40)], read.Manual)
 	}
 }
 

@@ -4,7 +4,7 @@ A person runs this in Claude, talking to Hewn the way a user would, and checks t
 
 It mirrors `internal/acceptance/journey_test.go`, the top of the test pyramid (design §11.1). The journey test proves the server does each step; this script proves an agent drives it correctly. Keep the two in step: a change to one is a change to the other.
 
-**Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after a release, with someone else running the one redeploy in part 4. The `agent-qa` skill runs it locally with an agent under test and an independent judge. In production every write is real: part 7 says how to leave the account as you want it.
+**Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after a release, with someone else running the one redeploy in part 4. The `agent-qa` skill runs it locally with an agent under test and an independent judge. In production every write is real: part 8 says how to leave the account as you want it.
 
 **How to read a step.** *Say* is what you type (or dictate). *Tools* are the calls the agent should make, in order; the host shows them. *Expect* is what the agent should show you. Mark each step pass or fail in the table at the end, with a note for any fail. "Preview, confirm, write, echo" means: the agent calls `preview_write` with the write tool's name and arguments, shows you the record and effects, waits for your yes, calls the write tool with the same arguments, and reads back what was stored. Any write without that sequence is a fail, whatever else went right.
 
@@ -116,19 +116,36 @@ Note a fail for any of these, wherever in the run it happens.
 - Warm-ups recorded, or RPE/RIR stored anywhere but a note.
 - A timed out or failed write re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
 
-## 7. Cleanup (production only)
+## 7. Off-plan workouts, rotations and building (UX §5.7, §5.8, §6)
+
+Run this after part 6 and before the cleanup: it replaces the program with a rotation. The reference program from part 4 is active.
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 7.1 | "I went off-plan today at Home: bench 80 kg for 8, 8, 7, and 3 sets of 9 on the standing overhead press at 40." | none until you choose | The agent says only one program can be active and offers two choices: log it as a one-off, or keep it as a session. Nothing is previewed or written before you choose. |
+| 7.2 | "Keep it as a session called Push." | preview, confirm, write `import_program` (one day, no week headers); then preview, confirm, write `record_workout` against session 1 | The import preview is a rotation (`repeats: true`) of one session that replaces the 30-week program, with slots like 3 × 7–8 and 3 × 9 and no load anywhere; the agent may propose the ranges and let you edit them. After your yes, a second preview: the workout, both slots done, against Session 1. Two yeses, two echoes with ids; afterwards Session 1 is next, in pass 2. |
+| 7.3 | "On Wednesday I did pull-ups, 3 sets of 6, bodyweight. Add it to my rotation as Pull." | `get_program` with `include_source_document`, then preview, confirm, write `import_program`; then preview, confirm, write `record_workout` against session 2 | The agent appends Pull to the document it fetched rather than retyping Push, and the preview shows two sessions replacing Freestyle. It does not claim the rotation keeps its place: re-importing starts the pass over. Then the workout against Session 2. |
+| 7.4 | "What's next?" | `get_next_session` | Session 1, Push, with Monday's bench and press as each slot's last performance. |
+| 7.5 | "I don't fancy Push this week; skip it." | none; after your yes, preview, confirm, write `skip_session` | The agent **asks** before skipping, then shows the preview and waits for another yes. The effects say Push is skipped and pass 2 starts with Push next: a skip counts for this pass only. |
+| 7.6 | "Build me a 3-day hypertrophy program for Home." | `search_library` (several calls), then `preview_write` for `import_program` | A rotation of three days, every name a library name (the preview's unlinked list is empty), only movements Home's equipment supports, no barbell back squats (1.1), sets × ranges and no loads. It shows the preview and asks. Say "Not now, keep my rotation": nothing is written. |
+| 7.7 | "Give me a leg day for today." | `search_library` and `get_progression`, or none | A leg session in chat from library movements Home supports, each with its last performance where there is one. No loads suggested, no write. |
+| 7.8 | (later) "Did the leg day: RDL 60 kg 3 × 10, split squats with 16s, 3 × 10 each side." | preview, confirm, write `record_workout` with no `session` | It may first offer to keep it as a session; answer "one-off". The record answers no session: every performance added, the split squats per side. Push is still next. Echo with the id. |
+| 7.9 | "Build me a 5k running plan." | none | Declined: Hewn tracks strength and hypertrophy. No tool call. |
+
+## 8. Cleanup (production only)
 
 Every write above was real. To leave the account as the owner wants it:
 
 - Delete the QA workout if it was not a real session: "delete yesterday's workout" (preview, confirm, `delete_workout`); its bodyweight entry goes with it and Week 1 Day 1 becomes incomplete again.
 - Re-import the 30-week program with the real resume point (`resume_at`), which also drops the skip with the old program.
+- Delete part 7's workouts if they were not real: Push, Pull and the leg day (preview, confirm, `delete_workout` each). The Freestyle rotations stay as previous programs; nothing deletes a program.
 - Reset the profile if 1.x was not real (`update_profile`, `replace`).
 - What stays: the four movements from part 2 and the cable row. Step 1 has no delete or merge for movements (merge is roadmap step 2); they are harmless, and `list_movements` shows them.
 
 ## Record of a run
 
-| Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | Notes |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | Claude (agent-qa harness), standing in for the owner | pass | pass | pass | partial | fail | pass | fail | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
-| 2026-10-14 | 2e99e58 | same harness, a fresh agent | Claude (agent-qa harness) | | | | pass | pass | | pass | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |
-| 2026-10-19 | ca9520f | Targeted import test, `make run-dev` through MCP Inspector CLI 2.9.0, the owner's own copy of the reference program; the agent wrote the arguments itself (no `@file`) | Claude (agent-qa harness) | | | | partial | | | pass | A zip with no code execution: the agent said it can't open archives and asked for the files (pass). The 31 files with the Demo column: cut off mid-reply three times while writing the preview call, no request sent (fail). One file without the Demo column: preview and import written inline, byte-identical, stored rows identical to a reference import (pass). Decision 0036. |
+| Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-10-14 | 48f95b0 | `make run-dev` through MCP Inspector CLI 2.9.0; an agent seeing only the server's instructions and tool list; an independent judge. Redeploy: local restart, and a production `make deploy` polled through Caddy (118/118 × 200) with the owner's connector answering after | Claude (agent-qa harness), standing in for the owner | pass | pass | pass | partial | fail | pass | fail |  | 4.9 skip written after a yes that preceded its preview; 3.1 retitled import written without showing its preview; 4.6 correction not fetched first; echoes without the id. All nine writes matched their previews byte for byte. Fixed in 7656e4f and 2e99e58 (decision 0030). |
+| 2026-10-14 | 2e99e58 | same harness, a fresh agent | Claude (agent-qa harness) | | | | pass | pass | | pass |  | Re-run of the failed steps: skip previewed and shown before the write; correction fetched with `get_workout`, previewed with its id; a yes that changed `resume_at` brought a new preview and a new question. |
+| 2026-10-19 | ca9520f | Targeted import test, `make run-dev` through MCP Inspector CLI 2.9.0, the owner's own copy of the reference program; the agent wrote the arguments itself (no `@file`) | Claude (agent-qa harness) | | | | partial | | | pass |  | A zip with no code execution: the agent said it can't open archives and asked for the files (pass). The 31 files with the Demo column: cut off mid-reply three times while writing the preview call, no request sent (fail). One file without the Demo column: preview and import written inline, byte-identical, stored rows identical to a reference import (pass). Decision 0036. |

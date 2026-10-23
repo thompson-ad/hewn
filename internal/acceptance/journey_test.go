@@ -184,4 +184,40 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 	if recent.Total != 1 {
 		t.Errorf("recent workouts = %d, want 1", recent.Total)
 	}
+
+	// Off-plan (QA part 7). The user keeps a freestyled session as Push: a one-day rotation that replaces
+	// the program, then the workout against it, its first run. Push is next again, in pass 2.
+	push := "# Freestyle\n\n## Day 1 — Push\n| Exercise | Sets × Reps |\n|---|---|\n" +
+		"| Flat BB Bench Press | 3 × 7–8 |\n| Standing BB Shoulder Press | 3 × 9 |\n"
+	aaron.ImportProgram(t, map[string]any{"markdown": push})
+	monday := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Ordinal(1).
+		Done(1, hewntest.Reps(80, 8, 8, 7)).Done(2, hewntest.Sets(3, 9, 40)).Build()))
+	if p := monday.Position; p.Next == nil || p.Next.Ordinal != 1 || p.Pass == nil || *p.Pass != 2 {
+		t.Errorf("after keeping Push: %+v", p)
+	}
+
+	// Pull joins the rotation: the document fetched, a day appended, imported again, and the workout against it.
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"include_source_document": true}, &view)
+	aaron.ImportProgram(t, map[string]any{"markdown": *view.SourceDocument +
+		"\n## Day 2 — Pull\n| Exercise | Sets × Reps |\n|---|---|\n| Pull Up | 3 × 5–8 |\n"})
+	aaron.RecordWorkout(t, hewntest.Workout().Ordinal(2).Done(1, hewntest.Sets(3, 6, 0)).Build())
+
+	// What's next is Push. The user skips it this week, which finishes the pass: Push again, in pass 2.
+	aaron.Decode(t, "get_next_session", nil, &read)
+	if read.Session == nil || read.Session.Ordinal != 1 || deref(read.Session.Title) != "Push" {
+		t.Fatalf("next in the rotation = %+v", read.Session)
+	}
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}}), &skip)
+	if !slices.Contains(skip.Effects, "Starts pass 2: next session becomes Session 1") {
+		t.Errorf("skip effects = %q", skip.Effects)
+	}
+
+	// The leg day built in chat is logged as a one-off: no session, and the rotation stays where it was.
+	legs := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Barbell RDL"), hewntest.Sets(3, 10, 60)).
+		Did(hewntest.Movement().Name("RFE DB Split Squat"), hewntest.Sets(3, 10, 16).PerSide()).Build()))
+	if p := legs.Position; legs.Record.Session != nil || p.Next == nil || p.Next.Ordinal != 1 || p.Pass == nil || *p.Pass != 2 {
+		t.Errorf("one-off leg day: session %+v, position %+v", legs.Record.Session, p)
+	}
 }

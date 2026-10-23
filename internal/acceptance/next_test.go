@@ -150,7 +150,7 @@ func TestA10_TheSessionReadReturnsTheNextSessionWhole(t *testing.T) {
 	if read.Profile == nil || read.Profile.Units != "kg" || read.Profile.Timezone != "UTC" {
 		t.Errorf("profile = %+v", read.Profile)
 	}
-	if read.Manual == nil || read.Manual.Version != "v1" || read.Manual.Text != manualFile(t) {
+	if read.Manual == nil || read.Manual.Version != "v2" || read.Manual.Text != manualFile(t) {
 		t.Errorf("manual = %+v", read.Manual)
 	}
 	if read.Bodyweight != nil {
