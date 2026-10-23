@@ -55,7 +55,7 @@ func recapProgram() *ProgramSnapshot {
 // day1 is a complete, valid recap of Week 1 Day 1: every slot done.
 func day1() WorkoutIn {
 	return WorkoutIn{
-		Session: SessionRef{Week: 1, Day: 1},
+		Session: &SessionRef{Week: 1, Day: 1},
 		Gym:     "Home",
 		Performances: []PerformanceIn{
 			{Slot: 1, Status: Done, Sets: []SetIn{{Value: 8, Load: new(float64(10))}, {Value: 8, Load: new(float64(10))}, {Value: 7, Load: new(float64(10))}}},
@@ -448,13 +448,13 @@ func TestPlanWorkoutHeader(t *testing.T) {
 	}{
 		{"no active program", Recap{In: day1(), Movements: recapMovements(), Profile: DefaultProfile("")},
 			"no_active_program: there is no active program to record a workout against Next: import a program first"},
-		{"no session", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{} })),
+		{"no session", recap(change(func(in *WorkoutIn) { in.Session = &SessionRef{} })),
 			"invalid_input: session: give ordinal, or week and day"},
 		{"both session forms", recap(change(func(in *WorkoutIn) { in.Session.Ordinal = 1 })),
 			"invalid_input: session: give ordinal, or week and day, not both"},
-		{"a session the program lacks", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{Week: 4, Day: 1} })),
+		{"a session the program lacks", recap(change(func(in *WorkoutIn) { in.Session = &SessionRef{Week: 4, Day: 1} })),
 			"not_found: session: there is no Week 4 Day 1 in this program Next: get_program lists the sessions"},
-		{"an ordinal the program lacks", recap(change(func(in *WorkoutIn) { in.Session = SessionRef{Ordinal: 9} })),
+		{"an ordinal the program lacks", recap(change(func(in *WorkoutIn) { in.Session = &SessionRef{Ordinal: 9} })),
 			"not_found: session: there is no session 9 in this program (it has 3) Next: get_program lists the sessions"},
 		{"a future date", recap(change(func(in *WorkoutIn) { in.PerformedOn = "2026-10-13" })),
 			"invalid_input: performed_on: 2026-10-13 is in the future: today is 2026-10-12 in UTC Next: use the date the workout was done, today or earlier"},
@@ -633,7 +633,7 @@ func TestPlanWorkoutEffects(t *testing.T) {
 	repeat.Program.Workouts = []WorkoutRef{{ID: "wo_earlier", Ordinal: 1, PerformedOn: "2026-10-01"}}
 
 	outOfOrder := recap(day1())
-	outOfOrder.In.Session = SessionRef{Ordinal: 3}
+	outOfOrder.In.Session = &SessionRef{Ordinal: 3}
 	outOfOrder.In.Performances = []PerformanceIn{{Slot: 1, Status: Done, Sets: []SetIn{{Value: 60}}}}
 
 	last := recap(day1())
@@ -723,7 +723,7 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 	t.Parallel()
 	today := stored(t, "wo_stored", recapToday, day1(), nil)
 	same := replacing(day1(), today)
-	moved := replacing(WorkoutIn{Session: SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}}, today)
+	moved := replacing(WorkoutIn{Session: &SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}}, today)
 
 	// A correction the day after, with no date, keeps the stored date; one
 	// with a date says it changes it; one without the bodyweight says it goes.
@@ -990,4 +990,108 @@ func TestPlanDelete(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A one-off answers no session (design §5.5 step 1): every performance is
+// added, a reason is optional, and the position doesn't move. A correction
+// keeps the workout's kind.
+func TestPlanWorkoutOneOff(t *testing.T) {
+	t.Parallel()
+	press := func(reason Reason) PerformanceIn {
+		return PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Paused Bench"}, Reason: reason, Sets: tenReps}
+	}
+	oneOff := func(perfs ...PerformanceIn) WorkoutIn { return WorkoutIn{Gym: "Home", Performances: perfs} }
+	noProgram := func(in WorkoutIn) Recap {
+		r := recap(in)
+		r.Program = nil
+		return r
+	}
+	storedOneOff := stored(t, "wo_oneoff", recapToday, oneOff(press("")), nil)
+	if storedOneOff.Session != nil || storedOneOff.ProgramID != "" {
+		t.Fatalf("stored one-off = %+v", storedOneOff)
+	}
+	secondThatDay := noProgram(oneOff(press("")))
+	secondThatDay.OneOffs = []WorkoutRef{{ID: "wo_earlier", PerformedOn: recapToday}, {ID: "wo_older", PerformedOn: "2026-10-01"}}
+	corrected := noProgram(oneOff(press(""), PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}}))
+	corrected.Replacing = &storedOneOff
+	corrected.OneOffs = []WorkoutRef{{ID: "wo_oneoff", PerformedOn: recapToday}}
+
+	t.Run("valid", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name         string
+			r            Recap
+			wantEffects  []string
+			wantWarnings []string
+			wantNext     int // 0: no program, so no next session
+		}{
+			{"no program, and no reason", noProgram(oneOff(press(""))),
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"}, nil, 0},
+			{"a program, which stays where it was; a reason is kept", recap(oneOff(press(Preference))),
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench (preference)"}, nil, 1},
+			{"a second one-off that day", secondThatDay,
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"},
+				[]string{"there is already a one-off workout on 2026-10-12 (wo_earlier); this may be a duplicate"}, 0},
+			{"a correction says what it changes, and is no duplicate of itself", corrected,
+				[]string{"Updates workout wo_oneoff: a one-off workout on 2026-10-12 at Home", "Adds Plank"}, nil, 0},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				p := planWorkout(t, tt.r)
+				if p.Workout.Session != nil || p.Workout.ProgramID != "" {
+					t.Errorf("workout session %+v, program %q", p.Workout.Session, p.Workout.ProgramID)
+				}
+				for i, perf := range p.Workout.Performances {
+					if perf.Status != Added || perf.Slot != 0 || perf.Prescribed != nil {
+						t.Errorf("performance %d = %+v", i, perf)
+					}
+				}
+				if diff := cmp.Diff(tt.wantEffects, p.Effects); diff != "" {
+					t.Errorf("effects (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff(tt.wantWarnings, p.Warnings); diff != "" {
+					t.Errorf("warnings (-want +got):\n%s", diff)
+				}
+				switch next := p.Position.Next; {
+				case tt.wantNext == 0 && (next != nil || p.Position.TotalSessions != 0):
+					t.Errorf("position = %+v, want none", p.Position)
+				case tt.wantNext != 0 && (next == nil || next.Ordinal != tt.wantNext || p.Position.CompletedSessions != 0):
+					t.Errorf("position = %+v, want next %d with nothing completed", p.Position, tt.wantNext)
+				}
+			})
+		}
+	})
+
+	t.Run("invalid", func(t *testing.T) {
+		t.Parallel()
+		const noSlots = "a one-off workout has no slots, so every performance is added Next: give a session to record against its slots, or record the work as added"
+		today := stored(t, "wo_stored", recapToday, day1(), nil)
+		movedIn := recap(day1())
+		movedIn.Replacing = &storedOneOff
+		tests := []struct {
+			name    string
+			r       Recap
+			wantErr string
+		}{
+			{"done in a one-off", noProgram(oneOff(press(""), PerformanceIn{Slot: 1, Status: Done, Sets: tenReps})),
+				"invalid_input: performances[1].status: " + noSlots},
+			{"dropped in a one-off", recap(oneOff(PerformanceIn{Slot: 1, Status: Dropped, Reason: Time})),
+				"invalid_input: performances[0].status: " + noSlots},
+			{"an unknown reason", noProgram(oneOff(press("tired"))),
+				`invalid_input: performances[0].reason: "tired" is not a reason: use ` + reasonList() + " Next: use other, with the details in notes"},
+			{"a one-off corrected into a session", movedIn,
+				"invalid_input: session: workout wo_oneoff is a one-off, so it can't answer a session Next: correct it as a one-off (no session), or record a new workout against the session"},
+			{"a session's workout corrected with no session", replacing(oneOff(press("")), today),
+				"invalid_input: session: workout wo_stored answers Week 1 Day 1: give its session Next: get_workout shows the workout with its session"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got := planWorkoutErr(t, tt.r); got != tt.wantErr {
+					t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+				}
+			})
+		}
+	})
 }

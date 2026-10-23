@@ -43,6 +43,26 @@ func (tx *Tx) ProgramWorkouts(userID, programID string) ([]training.WorkoutRef, 
 	return out, rows.Err()
 }
 
+// OneOffWorkouts lists the user's one-off workouts, which answer no session,
+// with their dates, oldest first.
+func (tx *Tx) OneOffWorkouts(userID string) ([]training.WorkoutRef, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, performed_on FROM workouts
+		WHERE user_id = ? AND program_id IS NULL ORDER BY performed_on, created_at, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("one-off workouts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []training.WorkoutRef
+	for rows.Next() {
+		var w training.WorkoutRef
+		if err := rows.Scan(&w.ID, &w.PerformedOn); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
 // SaveWorkout stores a planned workout (design §5.5): it creates the planned
 // movements, each with its own-name alias, then inserts the workout, its
 // performances and sets, and its bodyweight entry. It returns the new id.

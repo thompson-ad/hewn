@@ -126,6 +126,60 @@ func TestSaveWorkoutAndReadItBack(t *testing.T) {
 	}
 }
 
+func TestOneOffWorkouts(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+
+	var oneOff string
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		saved, err := tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime)
+		if err != nil {
+			return err
+		}
+		pullUp := training.Movement{ID: saved.Created[0], Name: "Pull Up", LibraryID: "pull-up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		sets := []training.SetOut{{Position: 1, Side: training.None, Value: 8, Unit: training.Reps}}
+		if _, err = tx.SaveWorkout(a.ID, training.WorkoutPlan{
+			Workout: training.StoredWorkout{ProgramID: saved.ProgramID, Session: &training.SessionOut{Ordinal: 1}, PerformedOn: "2026-10-01", Gym: "Home",
+				Performances: []training.StoredPerformance{{Slot: 1, Status: training.Done, Movement: &pullUp, Prescribed: &pullUp, Sets: sets}}},
+			Targets: []training.MovementTarget{{ID: pullUp.ID, New: -1}},
+		}, sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		oneOff, err = tx.SaveWorkout(a.ID, training.WorkoutPlan{
+			Workout: training.StoredWorkout{PerformedOn: "2026-10-02", Gym: "Home",
+				Performances: []training.StoredPerformance{{Status: training.Added, Movement: &pullUp, Sets: sets}}},
+			Targets: []training.MovementTarget{{ID: pullUp.ID, New: -1}},
+		}, sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		// A one-off reads back with no program or session, its work added with no reason.
+		w, err := tx.Workout(a.ID, oneOff)
+		if err != nil || w.ProgramID != "" || w.Session != nil || len(w.Performances) != 1 ||
+			w.Performances[0].Status != training.Added || w.Performances[0].Reason != "" {
+			t.Errorf("one-off = %+v, %v", w, err)
+		}
+		// Only one-offs are listed, and only the user's own.
+		refs, err := tx.OneOffWorkouts(a.ID)
+		if diff := cmp.Diff([]training.WorkoutRef{{ID: oneOff, PerformedOn: "2026-10-02"}}, refs); diff != "" || err != nil {
+			t.Errorf("one-offs (-want +got):\n%s %v", diff, err)
+		}
+		if refs, _ := tx.OneOffWorkouts(b.ID); len(refs) != 0 {
+			t.Errorf("B sees A's one-offs: %+v", refs)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReplaceAndDeleteWorkout(t *testing.T) {
 	t.Parallel()
 	db := sqlitetest.Open(t)

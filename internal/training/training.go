@@ -193,7 +193,7 @@ type PerformanceIn struct {
 	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session; required unless added, absent when added"`
 	Status   PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped for another movement, dropped, or added with no slot"`
 	Movement *MovementRef      `json:"movement,omitzero" jsonschema:"the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped"`
-	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped, dropped or added; absent when done"`
+	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done"`
 	Notes    string            `json:"notes,omitzero" jsonschema:"anything about this performance"`
 	Sets     []SetIn           `json:"sets,omitzero" jsonschema:"the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped"`
 }
@@ -225,7 +225,7 @@ type Bodyweight struct {
 
 // WorkoutIn is a recap: what the user did against one session (design §7.3).
 type WorkoutIn struct {
-	Session      SessionRef      `json:"session" jsonschema:"the session of the active program this workout answers, by ordinal or by week and day"`
+	Session      *SessionRef     `json:"session,omitzero" jsonschema:"the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session"`
 	PerformedOn  string          `json:"performed_on,omitzero" jsonschema:"the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future"`
 	Gym          string          `json:"gym" jsonschema:"where it was done, as the user names the gym"`
 	Notes        string          `json:"notes,omitzero" jsonschema:"anything about the workout as a whole"`
@@ -236,8 +236,8 @@ type WorkoutIn struct {
 // WorkoutOut is a workout as stored and echoed (design §7.3).
 type WorkoutOut struct {
 	ID           string           `json:"id,omitzero" jsonschema:"the workout's id; absent in a preview"`
-	ProgramID    *string          `json:"program_id" jsonschema:"the program the session belongs to"`
-	Session      *SessionOut      `json:"session" jsonschema:"the session this workout answers"`
+	ProgramID    *string          `json:"program_id" jsonschema:"the program the session belongs to; null for a one-off workout"`
+	Session      *SessionOut      `json:"session" jsonschema:"the session this workout answers; null for a one-off workout"`
 	PerformedOn  string           `json:"performed_on" jsonschema:"the local date it was done"`
 	Gym          string           `json:"gym" jsonschema:"where it was done"`
 	Notes        *string          `json:"notes" jsonschema:"the workout's note; null when none"`
@@ -261,8 +261,8 @@ type PastPerformance struct {
 	WorkoutID   string            `json:"workout_id" jsonschema:"the workout it belongs to"`
 	PerformedOn string            `json:"performed_on" jsonschema:"the local date it was done"`
 	Gym         string            `json:"gym" jsonschema:"where it was done; machine loads differ between gyms"`
-	ProgramID   *string           `json:"program_id" jsonschema:"the program of the session the workout answered"`
-	Session     *SessionOut       `json:"session" jsonschema:"the session the workout answered"`
+	ProgramID   *string           `json:"program_id" jsonschema:"the program of the session the workout answered; null for a one-off workout"`
+	Session     *SessionOut       `json:"session" jsonschema:"the session the workout answered; null for a one-off workout"`
 	Status      PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped in for another slot's movement, or added"`
 	Movement    MovementName      `json:"movement" jsonschema:"the movement performed"`
 	Prescribed  *MovementName     `json:"prescribed" jsonschema:"the slot's movement it was done in place of, when swapped; null otherwise"`

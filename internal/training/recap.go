@@ -57,13 +57,14 @@ type Recap struct {
 	Movements Movements
 	Profile   Profile
 	Replacing *StoredWorkout // update_workout: the stored workout this recap replaces, with its session; nil for a new one
+	OneOffs   []WorkoutRef   // the user's one-off workouts, for a one-off's duplicate warning
 }
 
 // StoredWorkout is a workout as stored: what a plan will store (no ids yet)
 // or what was loaded. Out shapes it for outputs.
 type StoredWorkout struct {
 	ID           string // "" until stored
-	ProgramID    string // "" for a workout that answers no session (roadmap step 3)
+	ProgramID    string // "" for a one-off, which answers no session
 	Session      *SessionOut
 	PerformedOn  string
 	Gym          string
@@ -139,16 +140,35 @@ func Today(now time.Time, timezone string) string {
 // paths, such as "performances[2].sets[0].side".
 func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	in := r.In
-	// 1. Session.
-	if r.Program == nil {
-		return WorkoutPlan{}, NoActiveProgram("to record a workout against")
+	// 1. Session. A recap with none is a one-off; a correction keeps the
+	// workout's kind.
+	oneOff := in.Session == nil
+	if w := r.Replacing; w != nil {
+		switch {
+		case w.Session == nil && !oneOff:
+			return WorkoutPlan{}, Invalid("session", fmt.Sprintf("workout %s is a one-off, so it can't answer a session", w.ID)).
+				WithHint("correct it as a one-off (no session), or record a new workout against the session")
+		case w.Session != nil && oneOff:
+			return WorkoutPlan{}, Invalid("session", fmt.Sprintf("workout %s answers %s: give its session", w.ID, SessionLabel(*w.Session))).
+				WithHint("get_workout shows the workout with its session")
+		}
 	}
-	s, err := FindSession(r.Program.Sessions, in.Session)
-	if err != nil {
-		return WorkoutPlan{}, err.Under("session")
+	var (
+		s     SessionState // the zero session for a one-off
+		label = "a one-off workout"
+		slots []Slot
+	)
+	if !oneOff {
+		if r.Program == nil {
+			return WorkoutPlan{}, NoActiveProgram("to record a workout against")
+		}
+		var err *Error
+		if s, err = FindSession(r.Program.Sessions, *in.Session); err != nil {
+			return WorkoutPlan{}, err.Under("session")
+		}
+		label = SessionLabel(s.SessionOut)
+		slots = r.Program.Slots[s.Ordinal]
 	}
-	label := SessionLabel(s.SessionOut)
-	slots := r.Program.Slots[s.Ordinal]
 	replaced := 0 // the replaced workout's session
 	if r.Replacing != nil && r.Replacing.Session != nil {
 		replaced = r.Replacing.Session.Ordinal
@@ -188,7 +208,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 
 	// 4 and 5. Performances and their sets.
-	p := recapPlanner{ms: r.Movements, lib: lib, units: r.Profile.Units, slots: slots, seen: map[int]int{}}
+	p := recapPlanner{ms: r.Movements, lib: lib, units: r.Profile.Units, slots: slots, oneOff: oneOff, seen: map[int]int{}}
 	plan := WorkoutPlan{}
 	for i, pin := range in.Performances {
 		sp, target, err := p.performance(i, pin)
@@ -227,36 +247,47 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		bw = &Bodyweight{Value: b.Value, Unit: unit}
 	}
 
-	plan.Workout = StoredWorkout{ProgramID: r.Program.ID, Session: new(s.SessionOut), PerformedOn: performedOn, Gym: gym,
-		Notes: notes, Bodyweight: bw, Performances: plan.Workout.Performances}
+	plan.Workout = StoredWorkout{PerformedOn: performedOn, Gym: gym, Notes: notes, Bodyweight: bw, Performances: plan.Workout.Performances}
+	if !oneOff {
+		plan.Workout.ProgramID, plan.Workout.Session = r.Program.ID, new(s.SessionOut)
+	}
 
 	// 8. Warnings.
-	var others []WorkoutRef
-	for _, w := range r.Program.Workouts {
-		if w.Ordinal == s.Ordinal && (r.Replacing == nil || w.ID != r.Replacing.ID) {
-			others = append(others, w)
+	var statusBefore SessionStatus
+	if oneOff {
+		for _, w := range r.OneOffs {
+			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) {
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a one-off workout on %s (%s); this may be a duplicate", performedOn, w.ID))
+			}
 		}
-	}
-	before := s
-	before.Workouts = len(others)
-	statusBefore := StatusOf(before, r.Program.ResumeOrdinal)
-	switch statusBefore {
-	case StatusCompleted:
-		plan.Warnings = append(plan.Warnings, label+" already has a workout, so this one is a repeat")
-	case StatusSkipped:
-		plan.Warnings = append(plan.Warnings, label+" is marked skipped; the workout is recorded against it all the same and the skip stays")
-	case StatusBeforeResume:
-		plan.Warnings = append(plan.Warnings, label+" is before the resume point, so it already counted as complete; this workout is a repeat")
-	case StatusPending:
-	}
-	for _, w := range others {
-		if w.PerformedOn == performedOn {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a workout for %s on %s (%s); this may be a duplicate", label, performedOn, w.ID))
+	} else {
+		var others []WorkoutRef
+		for _, w := range r.Program.Workouts {
+			if w.Ordinal == s.Ordinal && (r.Replacing == nil || w.ID != r.Replacing.ID) {
+				others = append(others, w)
+			}
+		}
+		before := s
+		before.Workouts = len(others)
+		statusBefore = StatusOf(before, r.Program.ResumeOrdinal)
+		switch statusBefore {
+		case StatusCompleted:
+			plan.Warnings = append(plan.Warnings, label+" already has a workout, so this one is a repeat")
+		case StatusSkipped:
+			plan.Warnings = append(plan.Warnings, label+" is marked skipped; the workout is recorded against it all the same and the skip stays")
+		case StatusBeforeResume:
+			plan.Warnings = append(plan.Warnings, label+" is before the resume point, so it already counted as complete; this workout is a repeat")
+		case StatusPending:
+		}
+		for _, w := range others {
+			if w.PerformedOn == performedOn {
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a workout for %s on %s (%s); this may be a duplicate", label, performedOn, w.ID))
+			}
 		}
 	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
 
-	// 9. Effects. An update in the same session says only what it changes (decision 0032).
+	// 9. Effects. An update in the same session, or of a one-off, says only what it changes (decision 0032).
 	record := fmt.Sprintf("Records %s on %s at %s", label, performedOn, gym)
 	if r.Replacing != nil {
 		record = fmt.Sprintf("Updates workout %s: %s on %s at %s", r.Replacing.ID, label, performedOn, gym)
@@ -266,16 +297,22 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if r.Replacing != nil {
 		effects = workoutChanges(*r.Replacing, plan.Workout)
 	}
-	after := slices.Clone(r.Program.Sessions)
+	var after []SessionState // the program's sessions afterwards; a one-off leaves them as they were
+	if r.Program != nil {
+		after = slices.Clone(r.Program.Sessions)
+	}
 	for i := range after {
-		if after[i].Ordinal == s.Ordinal {
+		if !oneOff && after[i].Ordinal == s.Ordinal {
 			after[i].Workouts++
 		}
 		if r.Replacing != nil && after[i].Ordinal == replaced {
 			after[i].Workouts--
 		}
 	}
-	if r.Replacing == nil || replaced != s.Ordinal {
+	switch {
+	case oneOff && r.Replacing == nil:
+		effects = append(effects, p.effects...)
+	case r.Replacing == nil || replaced != s.Ordinal:
 		if r.Replacing != nil {
 			old, ferr := FindSession(after, SessionRef{Ordinal: replaced})
 			if ferr == nil {
@@ -291,7 +328,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 			effects = append(effects, "Completes "+label)
 		}
 		effects = append(effects, p.effects...)
-	} else {
+	default:
 		effects = append(effects, performanceChanges(r.Replacing.Performances, plan.Workout.Performances, slots)...)
 	}
 	for _, m := range plan.Create {
@@ -323,8 +360,11 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		effects = append(effects, kept)
 	}
 	plan.Effects = append(plan.Effects, effects...)
+	if r.Program == nil {
+		return plan, nil
+	}
 	plan.Position = ComputePosition(after, r.Program.ResumeOrdinal)
-	if r.Program.Active {
+	if !oneOff && r.Program.Active {
 		plan.Effects = append(plan.Effects, nextEffect(ComputePosition(r.Program.Sessions, r.Program.ResumeOrdinal), plan.Position)...)
 	}
 	return plan, nil
@@ -375,7 +415,7 @@ func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
 		}
 		i := slices.IndexFunc(added, func(o StoredPerformance) bool { return sameMovement(o, p) })
 		if i < 0 {
-			out = append(out, fmt.Sprintf("Adds %s (%s)", p.Movement.Name, p.Reason))
+			out = append(out, reasoned("Adds "+p.Movement.Name, p.Reason))
 			continue
 		}
 		if c := performanceChange(added[i], p); len(c) > 0 {
@@ -384,7 +424,7 @@ func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
 		added = slices.Delete(added, i, i+1)
 	}
 	for _, o := range added {
-		out = append(out, fmt.Sprintf("Removes added %s (%s)", o.Movement.Name, o.Reason))
+		out = append(out, reasoned("Removes added "+o.Movement.Name, o.Reason))
 	}
 	return out
 }
@@ -424,7 +464,7 @@ func performanceState(p StoredPerformance) string {
 	case Dropped:
 		return fmt.Sprintf("dropped (%s)", p.Reason)
 	case Added:
-		return fmt.Sprintf("added (%s)", p.Reason)
+		return reasoned("added", p.Reason)
 	}
 	return "nothing recorded"
 }
@@ -552,6 +592,7 @@ type recapPlanner struct {
 	lib      *Library
 	units    LoadUnit
 	slots    []Slot
+	oneOff   bool           // the recap answers no session
 	seen     map[int]int    // slot position → performance index
 	create   []Movement     // planned movements
 	planned  map[string]int // Key(planned name) → index into create
@@ -562,6 +603,10 @@ type recapPlanner struct {
 // performance normalises one performance. Error fields are relative to it.
 func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, MovementTarget, *Error) {
 	none := MovementTarget{New: -1}
+	if p.oneOff && (in.Status == Done || in.Status == Swapped || in.Status == Dropped) {
+		return StoredPerformance{}, none, Invalid("status", "a one-off workout has no slots, so every performance is added").
+			WithHint("give a session to record against its slots, or record the work as added")
+	}
 	var slot *Slot
 	switch in.Status {
 	case Done, Swapped, Dropped:
@@ -593,10 +638,11 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 				WithHint("omit reason, or use swapped if a different movement was done")
 		}
 	} else {
-		if in.Reason == "" {
+		switch {
+		case in.Reason == "" && p.oneOff: // a one-off's added work has nothing to deviate from
+		case in.Reason == "":
 			return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%s performance needs a reason: %s", article(in.Status), reasonList()))
-		}
-		if !slices.Contains(Reasons, in.Reason) {
+		case !slices.Contains(Reasons, in.Reason):
 			return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%q is not a reason: use %s", in.Reason, reasonList())).
 				WithHint("use other, with the details in notes")
 		}
@@ -688,7 +734,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 	case Dropped:
 		p.effects = append(p.effects, fmt.Sprintf("Drops slot %d %s (%s)", slot.Position, slot.DocumentName, in.Reason))
 	case Added:
-		p.effects = append(p.effects, fmt.Sprintf("Adds %s (%s)", out.Movement.Name, in.Reason))
+		p.effects = append(p.effects, reasoned("Adds "+out.Movement.Name, in.Reason))
 	case Done:
 	}
 	return out, target, nil
@@ -801,6 +847,15 @@ func note(s string) (string, *Error) {
 }
 
 // article is "a done", "a swapped", "a dropped" or "an added".
+// reasoned is s with its reason in brackets, or s alone when it has none,
+// as a one-off's added work may not.
+func reasoned(s string, r Reason) string {
+	if r == "" {
+		return s
+	}
+	return fmt.Sprintf("%s (%s)", s, r)
+}
+
 func article(s PerformanceStatus) string {
 	if s == Added {
 		return "an " + string(s)

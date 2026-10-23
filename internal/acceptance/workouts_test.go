@@ -1034,3 +1034,166 @@ func TestA24_PreviewingAnUpdateOrADeleteWritesNothing(t *testing.T) {
 		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
 	}
 }
+
+func TestA47_AOneOffRecordsWithNoProgram(t *testing.T) {
+	t.Parallel()
+	// Given a new user with no program
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+
+	// When they record what they freestyled, with no session: bench "8, 8, 7 at 80", and planks with a reason
+	rec := aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Flat BB Bench Press"), hewntest.Reps(80, 8, 8, 7)).
+		Added(hewntest.Movement().Name("Plank"), "preference", hewntest.Holds(2, 60)).
+		Build())
+	c := committedWorkout(t, rec)
+
+	// Then it answers no session, and every performance is added work with no slot; a reason is optional
+	if c.Record.Session != nil || c.Record.ProgramID != nil {
+		t.Errorf("session %+v, program %v", c.Record.Session, c.Record.ProgramID)
+	}
+	type row struct {
+		Slot     *int
+		Status   string
+		Movement string
+		Reason   string
+		Sets     int
+	}
+	var got []row
+	for _, p := range c.Record.Performances {
+		r := row{Slot: p.Slot, Status: p.Status, Movement: p.Movement.Name, Sets: len(p.Sets)}
+		if p.Reason != nil {
+			r.Reason = *p.Reason
+		}
+		got = append(got, r)
+	}
+	want := []row{{nil, "added", "Flat BB Bench Press", "", 3}, {nil, "added", "Plank", "preference", 2}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("performances (-want +got):\n%s", diff)
+	}
+	// And the effects say it is a one-off, and there is no program to move
+	wantEffects := []string{
+		"Records a one-off workout on 2026-10-12 at Home",
+		"Adds Flat BB Bench Press",
+		"Adds Plank (preference)",
+		"Creates movement Flat BB Bench Press (linked to library flat-bb-bench-press)",
+		"Creates movement Plank (linked to library plank)",
+	}
+	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" || len(c.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, c.Warnings)
+	}
+	if p := c.Position; p.Next != nil || p.CompletedSessions != 0 || p.TotalSessions != 0 || p.ProgramComplete {
+		t.Errorf("position = %+v", p)
+	}
+
+	// And its history is the movement's: progression shows it, with no session
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Flat BB Bench Press"}, &prog)
+	if len(prog.Performances) != 1 || prog.Performances[0].WorkoutID != rec.ID || prog.Performances[0].Session != nil || prog.Performances[0].ProgramID != nil {
+		t.Errorf("progression = %+v", prog.Performances)
+	}
+}
+
+func TestA47_AOneOffLeavesTheProgramWhereItWas(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they go off-plan at City Gym and record a one-off with the bench press, Week 1 Day 1's slot 3
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Gym("City Gym").
+		Did(hewntest.Movement().Name("Flat BB Bench Press"), hewntest.Reps(80, 8, 8, 7)).Build())
+	c := committedWorkout(t, rec)
+
+	// Then the program has not moved: Week 1 Day 1 is still next, and no effect says otherwise
+	if p := c.Position; p.Next == nil || p.Next.Ordinal != 1 || p.CompletedSessions != 0 || p.TotalSessions != 90 {
+		t.Errorf("position = %+v", p)
+	}
+	wantEffects := []string{"Records a one-off workout on 2026-10-12 at City Gym", "Adds Flat BB Bench Press"}
+	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// And the session read shows it as the bench slot's last performance, with its gym and no session
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", nil, &read)
+	if read.Session == nil || read.Session.Ordinal != 1 {
+		t.Fatalf("session read = %+v", read.Session)
+	}
+	last := read.Session.Slots[2].LastPerformances
+	if len(last) != 1 || last[0].WorkoutID != rec.ID || last[0].Session != nil || last[0].Gym != "City Gym" {
+		t.Errorf("bench last performances = %+v", last)
+	}
+
+	// When they record another one-off the same day
+	second := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(2, 60)).Build()))
+
+	// Then it warns that it may be a duplicate
+	wantWarnings := []string{"there is already a one-off workout on 2026-10-12 (" + rec.ID + "); this may be a duplicate"}
+	if diff := cmp.Diff(wantWarnings, second.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+
+	// And a one-off with a performance for a slot is refused: a one-off has no slots
+	res := aaron.Call(t, "record_workout", hewntest.Workout().Done(1, hewntest.Sets(3, 8, 60)).Build())
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performances[0].status: a one-off workout has no slots, so every performance is added") {
+		t.Errorf("one-off with a slot = %+v", res)
+	}
+}
+
+func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
+	t.Parallel()
+	// Given a user on the reference program with a one-off and a Week 1 Day 1 workout
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	bench := hewntest.Movement().Name("Flat BB Bench Press")
+	oneOff := aaron.RecordWorkout(t, hewntest.Workout().Did(bench, hewntest.Reps(80, 8, 8, 7)).Build())
+	day1 := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+
+	// When they try to correct the one-off into Week 1 Day 1
+	args := hewntest.Week1Day1().Build()
+	args["workout_id"] = oneOff.ID
+	for _, res := range []hewntest.Result{aaron.Preview(t, "update_workout", args), aaron.Call(t, "update_workout", args)} {
+		// Then it is refused: a one-off stays a one-off
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: session: workout "+oneOff.ID+" is a one-off, so it can't answer a session") {
+			t.Errorf("one-off moved to a session = %+v", res)
+		}
+	}
+
+	// When they correct the Week 1 Day 1 workout with no session
+	args = hewntest.Workout().Did(bench, hewntest.Reps(80, 8, 8, 8)).Build()
+	args["workout_id"] = day1.ID
+	for _, res := range []hewntest.Result{aaron.Preview(t, "update_workout", args), aaron.Call(t, "update_workout", args)} {
+		// Then it is refused: it answers a session and keeps answering one
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: session: workout "+day1.ID+" answers Week 1 Day 1: give its session") {
+			t.Errorf("session workout made a one-off = %+v", res)
+		}
+	}
+
+	// When they correct the one-off's last bench set to 8 and add the planks they forgot
+	updated := committedWorkout(t, aaron.UpdateWorkout(t, oneOff.ID, hewntest.Workout().
+		Did(bench, hewntest.Reps(80, 8, 8, 8)).
+		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(2, 60)).Build()))
+
+	// Then its performances are replaced and it is still a one-off
+	w := getWorkout(t, aaron, oneOff.ID)
+	if w.Session != nil || len(w.Performances) != 2 {
+		t.Fatalf("workout = %+v", w)
+	}
+	if diff := cmp.Diff([]float64{8, 8, 8}, values(w.Performances[0].Sets)); diff != "" {
+		t.Errorf("bench (-want +got):\n%s", diff)
+	}
+	// And the effects say what changed
+	want := []string{
+		"Updates workout " + oneOff.ID + ": a one-off workout on 2026-10-12 at Home",
+		"Changes added Flat BB Bench Press: set 3 7 → 8",
+		"Adds Plank",
+		"Creates movement Plank (linked to library plank)",
+	}
+	if diff := cmp.Diff(want, updated.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+}

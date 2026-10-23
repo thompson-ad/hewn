@@ -105,7 +105,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped, dropped or added; absent when done",
+              "description": "why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -204,7 +204,7 @@
       },
       "session": {
         "additionalProperties": false,
-        "description": "the session of the active program this workout answers, by ordinal or by week and day",
+        "description": "the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session",
         "properties": {
           "day": {
             "description": "the session's day within its week; give with week",
@@ -219,7 +219,10 @@
             "type": "integer"
           }
         },
-        "type": "object"
+        "type": [
+          "null",
+          "object"
+        ]
       },
       "workout_id": {
         "description": "the workout to correct (wo_…)",
@@ -228,7 +231,6 @@
     },
     "required": [
       "workout_id",
-      "session",
       "gym",
       "performances"
     ],
@@ -757,7 +759,7 @@
             "type": "string"
           },
           "program_id": {
-            "description": "the program the session belongs to",
+            "description": "the program the session belongs to; null for a one-off workout",
             "type": [
               "null",
               "string"
@@ -765,7 +767,7 @@
           },
           "session": {
             "additionalProperties": false,
-            "description": "the session this workout answers",
+            "description": "the session this workout answers; null for a one-off workout",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",

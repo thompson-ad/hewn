@@ -12,8 +12,9 @@ func (s *server) addWorkoutTools() {
 	addWriteTool(s, tool{
 		name:  "record_workout",
 		title: "Record a workout",
-		description: "Post-workout recap. Records what the user did against one session of the active program: one performance per slot " +
-			"(done, swapped or dropped, with a reason) plus any added work, each with sets of actual reps or seconds and external load, " +
+		description: "Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout " +
+			"that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. " +
+			"A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds and external load, " +
 			"left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. " +
 			"Not for choosing loads or writing programs.",
 		kind: kindWrite,
@@ -60,9 +61,10 @@ type recordWorkoutOut struct {
 }
 
 // recap loads what a recap is normalised against and plans it. A new
-// workout answers a session of the active program; an update (replacing
-// not nil) answers one of the program its workout already belongs to,
-// active or not, so correcting an old workout never moves it to a new program.
+// workout answers a session of the active program, or none (a one-off); an
+// update (replacing not nil) answers one of the program its workout already
+// belongs to, active or not, so correcting an old workout never moves it to a
+// new program, and a one-off's update loads no program.
 func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now time.Time, replacing *training.StoredWorkout) (training.WorkoutPlan, error) {
 	profile, err := tx.Profile(userID)
 	if err != nil {
@@ -72,7 +74,7 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 	if err != nil {
 		return training.WorkoutPlan{}, err
 	}
-	r := training.Recap{In: in, Movements: ms, Profile: profile}
+	r := training.Recap{In: in, Movements: ms, Profile: profile, Replacing: replacing}
 	var (
 		program sqlite.Program
 		ok      bool
@@ -80,13 +82,17 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 	switch {
 	case replacing == nil:
 		program, ok, err = tx.ActiveProgram(userID)
-	case replacing.ProgramID != "" && replacing.Session != nil:
-		r.Replacing = replacing
+	case replacing.ProgramID != "":
 		program, err = tx.Program(userID, replacing.ProgramID)
 		ok = err == nil
 	}
 	if err != nil {
 		return training.WorkoutPlan{}, err
+	}
+	if in.Session == nil {
+		if r.OneOffs, err = tx.OneOffWorkouts(userID); err != nil {
+			return training.WorkoutPlan{}, err
+		}
 	}
 	if ok {
 		if r.Program, err = loadSnapshot(tx, userID, program); err != nil {

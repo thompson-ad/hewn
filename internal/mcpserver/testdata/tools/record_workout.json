@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
   },
-  "description": "Post-workout recap. Records what the user did against one session of the active program: one performance per slot (done, swapped or dropped, with a reason) plus any added work, each with sets of actual reps or seconds and external load, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "description": "Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds and external load, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -105,7 +105,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped, dropped or added; absent when done",
+              "description": "why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -204,7 +204,7 @@
       },
       "session": {
         "additionalProperties": false,
-        "description": "the session of the active program this workout answers, by ordinal or by week and day",
+        "description": "the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session",
         "properties": {
           "day": {
             "description": "the session's day within its week; give with week",
@@ -219,11 +219,13 @@
             "type": "integer"
           }
         },
-        "type": "object"
+        "type": [
+          "null",
+          "object"
+        ]
       }
     },
     "required": [
-      "session",
       "gym",
       "performances"
     ],
@@ -752,7 +754,7 @@
             "type": "string"
           },
           "program_id": {
-            "description": "the program the session belongs to",
+            "description": "the program the session belongs to; null for a one-off workout",
             "type": [
               "null",
               "string"
@@ -760,7 +762,7 @@
           },
           "session": {
             "additionalProperties": false,
-            "description": "the session this workout answers",
+            "description": "the session this workout answers; null for a one-off workout",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",
