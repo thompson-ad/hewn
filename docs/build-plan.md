@@ -209,7 +209,7 @@ Use the `add-tool` skill for any contract change. Each slice:
 |---|---|---|---|
 | S0 | done | 569e8b7 | `make check` · govulncheck reported GO-2026-6809 (`crypto/x509`, fixed in go1.27.3) on `main`, unrelated to S0 · bumped the toolchain in its own commit 423ee80 (decision 0019's mechanism; design §2). Added a reading-order line to `CLAUDE.md` pointing here; S6 removes it. |
 | S1 | done, deployed | 7fa5b68 | A47, A48 green; `/up` answers 7fa5b68. Input schema: the SDK infers `*SessionRef` as `null \| object`, so an explicit `session: null` is a one-off too (a wider type, allowed by the guard). The deploy replaced 205b93d, so 75a513f (input-schema wording, decision 0037) went live with it. CI for S0 green. |
-| S2 | | | |
+| S2 | done, pushed (deploys with S3) | 438c5f2 | A49 green; 20 s `FuzzParse` clean; `make smoke` passes with migration 0002 applied at boot. A rotation's planned sessions carry week and day 0, stored as NULL. Until S3, `get_program` statuses and the position treat a rotation as a fixed list. CI for S1 green. |
 | S3 | | | |
 | S4 | | | |
 | S5 | | | |
