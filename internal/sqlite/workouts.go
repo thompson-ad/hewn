@@ -43,6 +43,26 @@ func (tx *Tx) ProgramWorkouts(userID, programID string) ([]training.WorkoutRef, 
 	return out, rows.Err()
 }
 
+// RotationEvents lists what a rotation's passes are walked from (design
+// §5.4): the user's workouts against the program.
+func (tx *Tx) RotationEvents(userID, programID string) ([]training.RotationEvent, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT ordinal, performed_on, created_at, id FROM workouts
+		WHERE user_id = ? AND program_id = ? ORDER BY performed_on, created_at, id`, userID, programID)
+	if err != nil {
+		return nil, fmt.Errorf("rotation events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []training.RotationEvent
+	for rows.Next() {
+		var e training.RotationEvent
+		if err := rows.Scan(&e.Ordinal, &e.Date, &e.CreatedAt, &e.ID); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // OneOffWorkouts lists the user's one-off workouts, which answer no session,
 // with their dates, oldest first.
 func (tx *Tx) OneOffWorkouts(userID string) ([]training.WorkoutRef, error) {

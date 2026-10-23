@@ -259,12 +259,12 @@
         "description": "where the user is in the active program afterwards",
         "properties": {
           "completed_sessions": {
-            "description": "sessions with a workout, a skip, or before the resume point",
+            "description": "sessions with a workout, a skip, or before the resume point; in a rotation, in the current pass",
             "type": "integer"
           },
           "next": {
             "additionalProperties": false,
-            "description": "the first session in program order that is not completed; null when the program is complete",
+            "description": "the first session in program order that is not completed (in a rotation, in the current pass); null when the program is complete, which a rotation never is",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",
@@ -303,8 +303,15 @@
               "object"
             ]
           },
+          "pass": {
+            "description": "the current pass through a rotation, from 1; null for a program that doesn't repeat",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "program_complete": {
-            "description": "every session is completed",
+            "description": "every session is completed; never true for a rotation",
             "type": "boolean"
           },
           "total_sessions": {
@@ -316,7 +323,8 @@
           "next",
           "completed_sessions",
           "total_sessions",
-          "program_complete"
+          "program_complete",
+          "pass"
         ],
         "type": "object"
       },

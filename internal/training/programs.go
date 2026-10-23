@@ -69,7 +69,9 @@ type ActiveProgram struct {
 	ID            string
 	Title         string
 	ResumeOrdinal int
-	Sessions      []SessionState // in program order
+	Sessions      []SessionState  // in program order
+	Repeats       bool            // a rotation (design §5.4)
+	Events        []RotationEvent // a rotation's workouts and skips, in any order; nil for a weekly program
 }
 
 // ImportPlan is the structural summary an import previews and commits
@@ -358,7 +360,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	if active != nil {
 		imp.Replaces = active.ID
 		imp.Plan.Replaces = &ReplacedProgram{ID: active.ID, Title: active.Title,
-			CompletedSessions: ComputePosition(active.Sessions, active.ResumeOrdinal).CompletedSessions}
+			CompletedSessions: active.Position().CompletedSessions}
 	}
 
 	imp.Effects = importEffects(imp, ms)
@@ -502,11 +504,11 @@ func joinUnits(us []MeasureUnit) string {
 // Position is where the user stands once the import commits: nothing done
 // in the new program yet, every session before the resume point complete.
 func (imp ProgramImport) Position() Position {
-	states := make([]SessionState, len(imp.Sessions))
-	for i, s := range imp.Sessions {
-		states[i] = SessionState{SessionOut: sessionOut(s.Ordinal, s.Week, s.Day, s.Title)}
+	a := ActiveProgram{ResumeOrdinal: imp.ResumeOrdinal, Repeats: imp.Repeats}
+	for _, s := range imp.Sessions {
+		a.Sessions = append(a.Sessions, SessionState{SessionOut: sessionOut(s.Ordinal, s.Week, s.Day, s.Title)})
 	}
-	return ComputePosition(states, imp.ResumeOrdinal)
+	return a.Position()
 }
 
 // sessionOut is a session as outputs return it: labelled with its week and
@@ -564,6 +566,10 @@ type SkipPlan struct {
 func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string) (SkipPlan, *Error) {
 	if active == nil {
 		return SkipPlan{}, NoActiveProgram("to skip a session in")
+	}
+	if active.Repeats {
+		return SkipPlan{}, Conflict("session", "skipping a session in a rotation is not supported yet").
+			WithHint("do another session instead (get_next_session reads any session by ordinal); this one stays next")
 	}
 	reason = strings.TrimSpace(reason)
 	if n := utf8.RuneCountInString(reason); n > MaxReason {

@@ -1,6 +1,7 @@
 package training
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -167,5 +168,91 @@ func TestComputePosition(t *testing.T) {
 				t.Errorf("ComputePosition (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// A rotation's position walks its workouts and skips in order of date,
+// created_at and id (design §5.4): each marks its session done in the
+// current pass, a pass ends when every session is done, and sessions before
+// the resume point count in the first pass only.
+func TestRotationPosition(t *testing.T) {
+	t.Parallel()
+	rotation := []SessionState{{SessionOut: Unlabelled(1, "Push")}, {SessionOut: Unlabelled(2, "Pull")}, {SessionOut: Unlabelled(3, "Legs")}}
+	n := 0
+	workout := func(ordinal int, date string) RotationEvent {
+		n++
+		return RotationEvent{Ordinal: ordinal, Date: date, CreatedAt: "2026-10-12T18:00:00Z", ID: fmt.Sprintf("wo_%02d", n)}
+	}
+	skip := func(ordinal int, date string) RotationEvent {
+		e := workout(ordinal, date)
+		e.Skip = true
+		return e
+	}
+	const day = "2026-10-12"
+	tests := []struct {
+		name      string
+		resume    int
+		events    []RotationEvent
+		next      int
+		pass      int
+		completed int
+		statuses  []SessionStatus
+	}{
+		{"no events", 1, nil, 1, 1, 0, []SessionStatus{StatusPending, StatusPending, StatusPending}},
+		{"Push", 1, []RotationEvent{workout(1, day)}, 2, 1, 1, []SessionStatus{StatusCompleted, StatusPending, StatusPending}},
+		{"Push, then Legs out of order", 1, []RotationEvent{workout(1, day), workout(3, day)},
+			2, 1, 2, []SessionStatus{StatusCompleted, StatusPending, StatusCompleted}},
+		{"a skip finishes the pass", 1, []RotationEvent{workout(1, day), workout(3, day), skip(2, day)},
+			1, 2, 0, []SessionStatus{StatusPending, StatusPending, StatusPending}},
+		{"Pull in pass 2", 1, []RotationEvent{workout(1, day), workout(3, day), skip(2, day), workout(2, day)},
+			1, 2, 1, []SessionStatus{StatusPending, StatusCompleted, StatusPending}},
+		{"a skip this pass", 1, []RotationEvent{skip(2, day)}, 1, 1, 1, []SessionStatus{StatusPending, StatusSkipped, StatusPending}},
+		{"a repeat in a pass counts once", 1, []RotationEvent{workout(1, day), workout(1, day)},
+			2, 1, 1, []SessionStatus{StatusCompleted, StatusPending, StatusPending}},
+		{"events walk in date order, given in any", 1, []RotationEvent{workout(1, "2026-10-12"), workout(1, "2026-10-11"), workout(3, "2026-10-10"), workout(2, "2026-10-09")},
+			2, 2, 1, []SessionStatus{StatusCompleted, StatusPending, StatusPending}},
+		// By id these would walk 1, 3, 2, 1 and leave pass 2 with Push done.
+		{"on one date, created_at orders them", 1, []RotationEvent{
+			{Ordinal: 1, Date: day, CreatedAt: "2026-10-12T17:00:00Z", ID: "wo_z"},
+			{Ordinal: 1, Date: day, CreatedAt: "2026-10-12T18:00:00Z", ID: "wo_a"},
+			{Ordinal: 2, Date: day, CreatedAt: "2026-10-12T19:00:00Z", ID: "wo_m"},
+			{Ordinal: 3, Date: day, CreatedAt: "2026-10-12T20:00:00Z", ID: "wo_b"}},
+			1, 2, 0, []SessionStatus{StatusPending, StatusPending, StatusPending}},
+		// As given these would walk 1, 1, 2, 3 and leave pass 2 empty.
+		{"on one created_at, id orders them", 1, []RotationEvent{
+			{Ordinal: 1, Date: day, CreatedAt: "2026-10-12T18:00:00Z", ID: "wo_d"},
+			{Ordinal: 1, Date: day, CreatedAt: "2026-10-12T18:00:00Z", ID: "wo_a"},
+			{Ordinal: 2, Date: day, CreatedAt: "2026-10-12T18:00:00Z", ID: "wo_b"},
+			{Ordinal: 3, Date: day, CreatedAt: "2026-10-12T18:00:00Z", ID: "wo_c"}},
+			2, 2, 1, []SessionStatus{StatusCompleted, StatusPending, StatusPending}},
+		{"before the resume point in pass 1", 3, nil, 3, 1, 2, []SessionStatus{StatusBeforeResume, StatusBeforeResume, StatusPending}},
+		{"not in pass 2", 3, []RotationEvent{workout(3, day)}, 1, 2, 0, []SessionStatus{StatusPending, StatusPending, StatusPending}},
+		{"an event for no session is ignored", 1, []RotationEvent{workout(9, day)}, 1, 1, 0, []SessionStatus{StatusPending, StatusPending, StatusPending}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := ActiveProgram{Sessions: rotation, ResumeOrdinal: tt.resume, Repeats: true, Events: tt.events}
+			want := Position{Next: new(rotation[tt.next-1].SessionOut), CompletedSessions: tt.completed, TotalSessions: 3, Pass: new(tt.pass)}
+			if diff := cmp.Diff(want, a.Position()); diff != "" {
+				t.Errorf("Position (-want +got):\n%s", diff)
+			}
+			var got []SessionStatus
+			for _, s := range rotation {
+				got = append(got, a.Status(s.Ordinal))
+			}
+			if diff := cmp.Diff(tt.statuses, got); diff != "" {
+				t.Errorf("statuses (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	// A weekly program's position is the fixed-list rule, with no pass.
+	weekly := ActiveProgram{Sessions: []SessionState{{SessionOut: Labelled(1, 1, 1, ""), Workouts: 1}, {SessionOut: Labelled(2, 1, 2, "")}}, ResumeOrdinal: 1}
+	if diff := cmp.Diff(ComputePosition(weekly.Sessions, 1), weekly.Position()); diff != "" || weekly.Position().Pass != nil {
+		t.Errorf("weekly Position (-ComputePosition +got):\n%s", diff)
+	}
+	if weekly.Status(1) != StatusCompleted || weekly.Status(2) != StatusPending {
+		t.Errorf("weekly statuses %s, %s", weekly.Status(1), weekly.Status(2))
 	}
 }

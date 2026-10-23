@@ -1,7 +1,9 @@
 package training
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -111,10 +113,11 @@ func StatusOf(s SessionState, resumeOrdinal int) SessionStatus {
 
 // Position is where the user is in the active program (UX §6).
 type Position struct {
-	Next              *SessionOut `json:"next" jsonschema:"the first session in program order that is not completed; null when the program is complete"`
-	CompletedSessions int         `json:"completed_sessions" jsonschema:"sessions with a workout, a skip, or before the resume point"`
+	Next              *SessionOut `json:"next" jsonschema:"the first session in program order that is not completed (in a rotation, in the current pass); null when the program is complete, which a rotation never is"`
+	CompletedSessions int         `json:"completed_sessions" jsonschema:"sessions with a workout, a skip, or before the resume point; in a rotation, in the current pass"`
 	TotalSessions     int         `json:"total_sessions" jsonschema:"sessions in the program"`
-	ProgramComplete   bool        `json:"program_complete" jsonschema:"every session is completed"`
+	ProgramComplete   bool        `json:"program_complete" jsonschema:"every session is completed; never true for a rotation"`
+	Pass              *int        `json:"pass" jsonschema:"the current pass through a rotation, from 1; null for a program that doesn't repeat"`
 }
 
 // ComputePosition finds the next session: the uncompleted one with the
@@ -150,4 +153,75 @@ func FindSession(sessions []SessionState, ref SessionRef) (SessionState, *Error)
 		return SessionState{}, NotFound("", fmt.Sprintf("there is no session %d in this program (it has %d)", ref.Ordinal, len(sessions))).WithHint(hint)
 	}
 	return SessionState{}, NotFound("", fmt.Sprintf("there is no Week %d Day %d in this program", ref.Week, ref.Day)).WithHint(hint)
+}
+
+// RotationEvent is a workout or a skip against one of a rotation's
+// sessions: what its passes are walked from (design §5.4).
+type RotationEvent struct {
+	Ordinal   int
+	Date      string // a workout's performed_on, or a skip's skipped_on
+	CreatedAt string
+	ID        string
+	Skip      bool
+}
+
+// current is the program as position sees it: a weekly program's sessions
+// and resume ordinal as they are, and pass 0; a rotation's sessions as they
+// stand in its current pass, the resume ordinal that applies in that pass
+// (1 after the first), and the pass. A rotation's events are walked in
+// order of date, created_at and id; each marks its session done in the
+// pass, and when every session is done the next pass starts empty.
+func (a ActiveProgram) current() (sessions []SessionState, resume, pass int) {
+	if !a.Repeats {
+		return a.Sessions, a.ResumeOrdinal, 0
+	}
+	events := slices.Clone(a.Events)
+	slices.SortFunc(events, func(x, y RotationEvent) int {
+		return cmp.Or(cmp.Compare(x.Date, y.Date), cmp.Compare(x.CreatedAt, y.CreatedAt), cmp.Compare(x.ID, y.ID))
+	})
+	empty := func() []SessionState {
+		out := make([]SessionState, len(a.Sessions))
+		for i, s := range a.Sessions {
+			out[i] = SessionState{SessionOut: s.SessionOut}
+		}
+		return out
+	}
+	sessions, resume, pass = empty(), a.ResumeOrdinal, 1
+	for _, e := range events {
+		i := slices.IndexFunc(sessions, func(s SessionState) bool { return s.Ordinal == e.Ordinal })
+		if i < 0 {
+			continue
+		}
+		if e.Skip {
+			sessions[i].Skipped = true
+		} else {
+			sessions[i].Workouts++
+		}
+		if !slices.ContainsFunc(sessions, func(s SessionState) bool { return StatusOf(s, resume) == StatusPending }) {
+			sessions, resume, pass = empty(), 1, pass+1
+		}
+	}
+	return sessions, resume, pass
+}
+
+// Position is where the user is in the program: the fixed-list rule, in a
+// rotation applied to its current pass (design §5.4).
+func (a ActiveProgram) Position() Position {
+	sessions, resume, pass := a.current()
+	p := ComputePosition(sessions, resume)
+	if a.Repeats {
+		p.Pass = new(pass)
+	}
+	return p
+}
+
+// Status is a session's status; in a rotation, in its current pass.
+func (a ActiveProgram) Status(ordinal int) SessionStatus {
+	sessions, resume, _ := a.current()
+	for _, s := range sessions {
+		if s.Ordinal == ordinal {
+			return StatusOf(s, resume)
+		}
+	}
+	return StatusPending
 }

@@ -1095,3 +1095,89 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 		}
 	})
 }
+
+// In a rotation (design §5.4) a recap's repeat warning, effects and
+// position are for the current pass, and a workout that finishes a pass
+// starts the next; a delete can return to an earlier pass.
+func TestPlanWorkoutRotation(t *testing.T) {
+	t.Parallel()
+	rotation := func(events ...RotationEvent) *ProgramSnapshot {
+		slot := func(m Movement) Slot {
+			return Slot{Position: 1, DocumentName: m.Name, Movement: m, Prescription: Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}}
+		}
+		p := &ProgramSnapshot{ID: "prg_rot", Title: "Freestyle", ResumeOrdinal: 1, Repeats: true, Events: events,
+			Sessions: []SessionState{{SessionOut: Unlabelled(1, "Push")}, {SessionOut: Unlabelled(2, "Pull")}},
+			Active:   true, Slots: map[int][]Slot{1: {slot(pullUp)}, 2: {slot(chinUp)}}}
+		for _, e := range events {
+			p.Sessions[e.Ordinal-1].Workouts++
+			p.Workouts = append(p.Workouts, WorkoutRef{ID: e.ID, Ordinal: e.Ordinal, PerformedOn: e.Date})
+		}
+		return p
+	}
+	push := RotationEvent{Ordinal: 1, Date: recapToday, CreatedAt: "2026-10-12T10:00:00Z", ID: "wo_1"}
+	pull := RotationEvent{Ordinal: 2, Date: recapToday, CreatedAt: "2026-10-12T11:00:00Z", ID: "wo_2"}
+	session := func(ordinal int, p *ProgramSnapshot) Recap {
+		r := recap(WorkoutIn{Session: &SessionRef{Ordinal: ordinal}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}})
+		r.Program = p
+		return r
+	}
+
+	tests := []struct {
+		name         string
+		r            Recap
+		wantEffects  []string
+		wantWarnings []string
+		wantNext     int
+		wantPass     int
+	}{
+		{"Pull after Push finishes pass 1", session(2, rotation(push)), []string{
+			"Records Session 2 on 2026-10-12 at Home", "Completes Session 2", "Starts pass 2: next session becomes Session 1",
+		}, nil, 1, 2},
+		{"Push again is a repeat in this pass", session(1, rotation(push)), []string{
+			"Records Session 1 on 2026-10-12 at Home", "Repeats Session 1",
+		}, []string{
+			"Session 1 is already done this pass, so this one is a repeat",
+			"there is already a workout for Session 1 on 2026-10-12 (wo_1); this may be a duplicate",
+		}, 2, 1},
+		{"Push in pass 2 is not a repeat", session(1, rotation(push, pull)), []string{
+			"Records Session 1 on 2026-10-12 at Home", "Completes Session 1", "Next session becomes Session 2",
+		}, []string{"there is already a workout for Session 1 on 2026-10-12 (wo_1); this may be a duplicate"}, 2, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := planWorkout(t, tt.r)
+			if diff := cmp.Diff(tt.wantEffects, p.Effects); diff != "" {
+				t.Errorf("effects (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantWarnings, p.Warnings); diff != "" {
+				t.Errorf("warnings (-want +got):\n%s", diff)
+			}
+			if p.Position.Next == nil || p.Position.Next.Ordinal != tt.wantNext || p.Position.Pass == nil || *p.Position.Pass != tt.wantPass || p.Position.ProgramComplete {
+				t.Errorf("position = %+v, want next %d in pass %d", p.Position, tt.wantNext, tt.wantPass)
+			}
+		})
+	}
+
+	t.Run("deleting pass 1's Pull returns to pass 1", func(t *testing.T) {
+		t.Parallel()
+		w := StoredWorkout{ID: "wo_2", ProgramID: "prg_rot", Session: new(Unlabelled(2, "Pull")), PerformedOn: recapToday, Gym: "Home", CreatedAt: pull.CreatedAt}
+		got := PlanDelete(w, rotation(push, pull))
+		want := []string{"Deletes workout wo_2: Session 2 on 2026-10-12 at Home", "Returns to pass 1: next session becomes Session 2"}
+		if diff := cmp.Diff(want, got.Effects); diff != "" {
+			t.Errorf("effects (-want +got):\n%s", diff)
+		}
+		if got.Position.Pass == nil || *got.Position.Pass != 1 || got.Position.Next.Ordinal != 2 {
+			t.Errorf("position = %+v", got.Position)
+		}
+	})
+
+	t.Run("skipping waits for per-pass skips", func(t *testing.T) {
+		t.Parallel()
+		_, err := PlanSkip(&rotation(push).ActiveProgram, SessionRef{Ordinal: 2}, true, "")
+		want := "conflict: session: skipping a session in a rotation is not supported yet Next: do another session instead (get_next_session reads any session by ordinal); this one stays next"
+		if err == nil || err.Error() != want {
+			t.Errorf("PlanSkip = %v, want %s", err, want)
+		}
+	})
+}

@@ -3,6 +3,8 @@ package sqlite_test
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/thompson-ad/hewn/internal/sqlite"
 	"github.com/thompson-ad/hewn/internal/sqlite/sqlitetest"
 	"github.com/thompson-ad/hewn/internal/training"
@@ -136,6 +138,60 @@ func TestSaveImportOfARotation(t *testing.T) {
 		}
 		if weeks, err := tx.ProgramWeeks(a.ID, saved.ProgramID); err != nil || len(weeks) != 0 {
 			t.Errorf("weeks = %+v, %v", weeks, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A rotation's events are the user's workouts against it, in walk order:
+// date, then created_at, then id.
+func TestRotationEvents(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+	var (
+		saved    sqlite.SavedImport
+		late, on string
+	)
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		imp := oneSlotImport("Freestyle")
+		imp.Repeats, imp.Weeks, imp.Sessions[0].Week, imp.Sessions[0].Day = true, nil, 0, 0
+		if saved, err = tx.SaveImport(a.ID, imp, sqlitetest.SeedTime); err != nil {
+			return err
+		}
+		pullUp := training.Movement{ID: saved.Created[0], Name: "Pull Up", LibraryID: "pull-up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		workout := func(date string) (string, error) {
+			return tx.SaveWorkout(a.ID, training.WorkoutPlan{
+				Workout: training.StoredWorkout{ProgramID: saved.ProgramID, Session: &training.SessionOut{Ordinal: 1}, PerformedOn: date, Gym: "Home",
+					Performances: []training.StoredPerformance{{Slot: 1, Status: training.Done, Movement: &pullUp, Prescribed: &pullUp,
+						Sets: []training.SetOut{{Position: 1, Side: training.None, Value: 8, Unit: training.Reps}}}}},
+				Targets: []training.MovementTarget{{ID: pullUp.ID, New: -1}},
+			}, sqlitetest.SeedTime)
+		}
+		if late, err = workout("2026-10-02"); err != nil {
+			return err
+		}
+		on, err = workout("2026-10-01")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		events, err := tx.RotationEvents(a.ID, saved.ProgramID)
+		want := []training.RotationEvent{
+			{Ordinal: 1, Date: "2026-10-01", CreatedAt: sqlitetest.SeedTime, ID: on},
+			{Ordinal: 1, Date: "2026-10-02", CreatedAt: sqlitetest.SeedTime, ID: late},
+		}
+		if diff := cmp.Diff(want, events); diff != "" || err != nil {
+			t.Errorf("events (-want +got):\n%s %v", diff, err)
+		}
+		if events, _ := tx.RotationEvents(b.ID, saved.ProgramID); len(events) != 0 {
+			t.Errorf("B sees A's events: %+v", events)
 		}
 		return nil
 	})

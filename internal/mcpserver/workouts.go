@@ -112,10 +112,11 @@ func loadSnapshot(tx *sqlite.Tx, userID string, p sqlite.Program) (*training.Pro
 	if err != nil {
 		return nil, err
 	}
-	snap := &training.ProgramSnapshot{ID: p.ID, Title: p.Title, ResumeOrdinal: p.ResumeOrdinal, Active: p.Active}
-	for _, ps := range sessions {
-		snap.Sessions = append(snap.Sessions, ps.SessionState)
+	a, err := positioned(tx, userID, p, sessions)
+	if err != nil {
+		return nil, err
 	}
+	snap := &training.ProgramSnapshot{ActiveProgram: *a, Active: p.Active}
 	if snap.Slots, err = tx.ProgramSlots(userID, p.ID); err != nil {
 		return nil, err
 	}
@@ -174,7 +175,7 @@ func currentPosition(tx *sqlite.Tx, userID string) (training.Position, error) {
 	if err != nil || active == nil {
 		return training.Position{}, err
 	}
-	return training.ComputePosition(active.Sessions, active.ResumeOrdinal), nil
+	return active.Position(), nil
 }
 
 // updateWorkoutIn is update_workout's input: a recap and the workout it replaces.

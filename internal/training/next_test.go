@@ -121,6 +121,7 @@ func TestReadSession(t *testing.T) {
 		name   string
 		state  SessionState
 		resume int
+		status SessionStatus // "" means StatusOf(state, resume)
 		week   *DraftWeek
 		want   SessionDetail
 	}{
@@ -153,6 +154,12 @@ func TestReadSession(t *testing.T) {
 			want: SessionDetail{SessionOut: Labelled(2, 1, 2, ""), WeekTitle: new("Week 1"), WeekNotes: new("Rest well."), Completed: true},
 		},
 		{
+			name:   "a rotation's session done in an earlier pass, not this one",
+			state:  SessionState{SessionOut: Unlabelled(2, "Pull"), Workouts: 1},
+			status: StatusPending,
+			want:   SessionDetail{SessionOut: Unlabelled(2, "Pull"), TimesCompleted: 1},
+		},
+		{
 			name:   "a session without a week",
 			state:  SessionState{SessionOut: SessionOut{Ordinal: 2}},
 			resume: 1,
@@ -162,7 +169,11 @@ func TestReadSession(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := ReadSession(tt.state, tt.resume, tt.week, slots, history, lib)
+			status := tt.status
+			if status == "" {
+				status = StatusOf(tt.state, tt.resume)
+			}
+			got := ReadSession(tt.state, status, tt.week, slots, history, lib)
 			if tt.want.Slots == nil {
 				got.Slots = nil // the slot table is the first case's business
 			}

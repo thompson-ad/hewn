@@ -267,17 +267,18 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 				others = append(others, w)
 			}
 		}
-		before := s
-		before.Workouts = len(others)
-		statusBefore = StatusOf(before, r.Program.ResumeOrdinal)
-		switch statusBefore {
-		case StatusCompleted:
+		statusBefore = r.Program.recorded(0, "", "", r.Replacing).Status(s.Ordinal)
+		switch {
+		case statusBefore == StatusCompleted && r.Program.Repeats:
+			plan.Warnings = append(plan.Warnings, label+" is already done this pass, so this one is a repeat")
+		case statusBefore == StatusCompleted:
 			plan.Warnings = append(plan.Warnings, label+" already has a workout, so this one is a repeat")
-		case StatusSkipped:
+		case statusBefore == StatusSkipped && r.Program.Repeats:
+			plan.Warnings = append(plan.Warnings, label+" is skipped this pass; the workout is recorded against it all the same and the skip stays")
+		case statusBefore == StatusSkipped:
 			plan.Warnings = append(plan.Warnings, label+" is marked skipped; the workout is recorded against it all the same and the skip stays")
-		case StatusBeforeResume:
+		case statusBefore == StatusBeforeResume:
 			plan.Warnings = append(plan.Warnings, label+" is before the resume point, so it already counted as complete; this workout is a repeat")
-		case StatusPending:
 		}
 		for _, w := range others {
 			if w.PerformedOn == performedOn {
@@ -297,27 +298,19 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if r.Replacing != nil {
 		effects = workoutChanges(*r.Replacing, plan.Workout)
 	}
-	var after []SessionState // the program's sessions afterwards; a one-off leaves them as they were
+	var after ActiveProgram // the program afterwards; a one-off leaves it as it was
 	if r.Program != nil {
-		after = slices.Clone(r.Program.Sessions)
-	}
-	for i := range after {
-		if !oneOff && after[i].Ordinal == s.Ordinal {
-			after[i].Workouts++
-		}
-		if r.Replacing != nil && after[i].Ordinal == replaced {
-			after[i].Workouts--
-		}
+		after = r.Program.recorded(s.Ordinal, performedOn, Timestamp(now), r.Replacing)
 	}
 	switch {
 	case oneOff && r.Replacing == nil:
 		effects = append(effects, p.effects...)
 	case r.Replacing == nil || replaced != s.Ordinal:
 		if r.Replacing != nil {
-			old, ferr := FindSession(after, SessionRef{Ordinal: replaced})
+			old, ferr := FindSession(after.Sessions, SessionRef{Ordinal: replaced})
 			if ferr == nil {
 				effects = append(effects, fmt.Sprintf("Moves it from %s to %s", SessionLabel(old.SessionOut), label))
-				if StatusOf(old, r.Program.ResumeOrdinal) == StatusPending {
+				if r.Program.Status(replaced) != StatusPending && after.Status(replaced) == StatusPending {
 					effects = append(effects, SessionLabel(old.SessionOut)+" becomes incomplete again")
 				}
 			}
@@ -363,9 +356,9 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if r.Program == nil {
 		return plan, nil
 	}
-	plan.Position = ComputePosition(after, r.Program.ResumeOrdinal)
+	plan.Position = after.Position()
 	if !oneOff && r.Program.Active {
-		plan.Effects = append(plan.Effects, nextEffect(ComputePosition(r.Program.Sessions, r.Program.ResumeOrdinal), plan.Position)...)
+		plan.Effects = append(plan.Effects, nextEffect(r.Program.Position(), plan.Position)...)
 	}
 	return plan, nil
 }
@@ -557,25 +550,59 @@ func PlanDelete(w StoredWorkout, program *ProgramSnapshot) DeletePlan {
 	if program == nil || w.Session == nil {
 		return p
 	}
-	after := slices.Clone(program.Sessions)
-	for i := range after {
-		if after[i].Ordinal == w.Session.Ordinal {
-			after[i].Workouts--
-			if StatusOf(after[i], program.ResumeOrdinal) == StatusPending {
-				p.Effects = append(p.Effects, SessionLabel(after[i].SessionOut)+" becomes incomplete again")
-			}
-		}
+	after := program.recorded(0, "", "", &w)
+	if o := w.Session.Ordinal; program.Status(o) != StatusPending && after.Status(o) == StatusPending {
+		p.Effects = append(p.Effects, SessionLabel(*w.Session)+" becomes incomplete again")
 	}
-	p.Position = ComputePosition(after, program.ResumeOrdinal)
+	p.Position = after.Position()
 	if program.Active {
-		p.Effects = append(p.Effects, nextEffect(ComputePosition(program.Sessions, program.ResumeOrdinal), p.Position)...)
+		p.Effects = append(p.Effects, nextEffect(program.Position(), p.Position)...)
 	}
 	return p
 }
 
-// nextEffect says how the next session changes, if it does.
+// recorded is the program after a workout against ordinal, done on date and
+// first recorded at createdAt, replaces the stored workout replacing (nil
+// for a new workout). Ordinal 0 records nothing: the program without
+// replacing.
+func (a ActiveProgram) recorded(ordinal int, date, createdAt string, replacing *StoredWorkout) ActiveProgram {
+	a.Sessions = slices.Clone(a.Sessions)
+	for i := range a.Sessions {
+		if a.Sessions[i].Ordinal == ordinal {
+			a.Sessions[i].Workouts++
+		}
+		if replacing != nil && replacing.Session != nil && a.Sessions[i].Ordinal == replacing.Session.Ordinal {
+			a.Sessions[i].Workouts--
+		}
+	}
+	if !a.Repeats {
+		return a
+	}
+	id := "~" // sorts after any stored id with the same created_at, as the new workout's will
+	var events []RotationEvent
+	for _, e := range a.Events {
+		if replacing == nil || e.Skip || e.ID != replacing.ID {
+			events = append(events, e)
+		}
+	}
+	if replacing != nil {
+		id, createdAt = replacing.ID, replacing.CreatedAt
+	}
+	if ordinal != 0 {
+		events = append(events, RotationEvent{Ordinal: ordinal, Date: date, CreatedAt: createdAt, ID: id})
+	}
+	a.Events = events
+	return a
+}
+
+// nextEffect says how the next session changes, if it does, and in a
+// rotation whether the pass does.
 func nextEffect(before, after Position) []string {
 	switch {
+	case before.Pass != nil && after.Pass != nil && *after.Pass > *before.Pass:
+		return []string{fmt.Sprintf("Starts pass %d: next session becomes %s", *after.Pass, SessionLabel(*after.Next))}
+	case before.Pass != nil && after.Pass != nil && *after.Pass < *before.Pass:
+		return []string{fmt.Sprintf("Returns to pass %d: next session becomes %s", *after.Pass, SessionLabel(*after.Next))}
 	case after.Next == nil && before.Next == nil:
 		return nil
 	case after.Next == nil:

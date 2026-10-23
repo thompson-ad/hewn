@@ -78,7 +78,7 @@ func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn
 		}
 		out.Status = status
 		out.Program = &readProgram{ID: p.ID, Title: p.Title, LibraryVersion: p.LibraryVersion}
-		out.Position = new(training.ComputePosition(active.Sessions, active.ResumeOrdinal))
+		out.Position = new(active.Position())
 		if session == nil {
 			return nil
 		}
@@ -105,7 +105,7 @@ func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn
 				week = &training.DraftWeek{Number: weeks[i].Week, Title: weeks[i].Title, Notes: weeks[i].Notes}
 			}
 		}
-		out.Session = new(training.ReadSession(*session, p.ResumeOrdinal, week, slots, past, s.lib))
+		out.Session = new(training.ReadSession(*session, active.Status(session.Ordinal), week, slots, past, s.lib))
 		return nil
 	})
 	return out, err

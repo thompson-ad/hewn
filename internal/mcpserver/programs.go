@@ -193,8 +193,8 @@ func draftOf(doc programdoc.Document) training.DraftProgram {
 	return d
 }
 
-// loadActive loads the user's active program with its sessions' states, or
-// nil when there is none.
+// loadActive loads the user's active program as position needs it, or nil
+// when there is none.
 func loadActive(tx *sqlite.Tx, userID string) (*training.ActiveProgram, error) {
 	p, ok, err := tx.ActiveProgram(userID)
 	if err != nil || !ok {
@@ -204,9 +204,21 @@ func loadActive(tx *sqlite.Tx, userID string) (*training.ActiveProgram, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &training.ActiveProgram{ID: p.ID, Title: p.Title, ResumeOrdinal: p.ResumeOrdinal}
+	return positioned(tx, userID, p, rows)
+}
+
+// positioned is program p as position needs it, from its sessions: their
+// states and, for a rotation, the workouts its passes are walked from.
+func positioned(tx *sqlite.Tx, userID string, p sqlite.Program, rows []sqlite.ProgramSession) (*training.ActiveProgram, error) {
+	a := &training.ActiveProgram{ID: p.ID, Title: p.Title, ResumeOrdinal: p.ResumeOrdinal, Repeats: p.Repeats}
 	for _, r := range rows {
 		a.Sessions = append(a.Sessions, r.SessionState)
+	}
+	if p.Repeats {
+		var err error
+		if a.Events, err = tx.RotationEvents(userID, p.ID); err != nil {
+			return nil, err
+		}
 	}
 	return a, nil
 }
@@ -257,7 +269,7 @@ type programSessionOut struct {
 	Day             *int                   `json:"day" jsonschema:"the day within the week; null without a week"`
 	Title           *string                `json:"title" jsonschema:"the day's title; null when none"`
 	SlotCount       int                    `json:"slot_count" jsonschema:"prescribed movements in the session"`
-	Status          training.SessionStatus `json:"status" jsonschema:"completed (has a workout), skipped, before_resume, or pending"`
+	Status          training.SessionStatus `json:"status" jsonschema:"completed (has a workout), skipped, before_resume, or pending; in a rotation, for the current pass"`
 	WorkoutCount    int                    `json:"workout_count" jsonschema:"workouts recorded against the session"`
 	LastPerformedOn *string                `json:"last_performed_on" jsonschema:"the latest of those workouts' dates; null when none"`
 }
@@ -315,20 +327,20 @@ func (s *server) getProgram(ctx context.Context, c call, in getProgramIn) (getPr
 		if err != nil {
 			return err
 		}
-		states := make([]training.SessionState, len(sessions))
-		for i, ps := range sessions {
-			states[i] = ps.SessionState
+		active, err := positioned(tx, c.userID, p, sessions)
+		if err != nil {
+			return err
 		}
 		out.Status = programOK
-		out.Position = new(training.ComputePosition(states, p.ResumeOrdinal))
+		out.Position = new(active.Position())
 		out.Program = &activeProgramOut{ID: p.ID, Title: p.Title, CreatedAt: p.CreatedAt, LibraryVersion: p.LibraryVersion, Repeats: p.Repeats}
-		if r, err := training.FindSession(states, training.SessionRef{Ordinal: p.ResumeOrdinal}); err == nil {
+		if r, err := training.FindSession(active.Sessions, training.SessionRef{Ordinal: p.ResumeOrdinal}); err == nil {
 			out.Program.ResumeAt = r.SessionOut
 		}
-		out.Weeks = groupWeeks(weeks, sessions, p.ResumeOrdinal)
+		out.Weeks = groupWeeks(weeks, sessions, active)
 
 		if in.Week > 0 {
-			if out.WeekDetail, err = weekDetail(tx, c.userID, p, in.Week, weeks, sessions, s.lib); err != nil {
+			if out.WeekDetail, err = weekDetail(tx, c.userID, p, in.Week, weeks, sessions, active, s.lib); err != nil {
 				return err
 			}
 		}
@@ -343,8 +355,9 @@ func (s *server) getProgram(ctx context.Context, c call, in getProgramIn) (getPr
 }
 
 // groupWeeks puts sessions under their weeks, in program order; sessions
-// without a week go under a final week: null.
-func groupWeeks(weeks []sqlite.ProgramWeek, sessions []sqlite.ProgramSession, resume int) []programWeekOut {
+// without a week go under a final week: null. Each status is active's: in a
+// rotation, for its current pass.
+func groupWeeks(weeks []sqlite.ProgramWeek, sessions []sqlite.ProgramSession, active *training.ActiveProgram) []programWeekOut {
 	out := []programWeekOut{}
 	index := map[int]int{}
 	for _, w := range weeks {
@@ -366,14 +379,14 @@ func groupWeeks(weeks []sqlite.ProgramWeek, sessions []sqlite.ProgramSession, re
 		}
 		out[i].Sessions = append(out[i].Sessions, programSessionOut{
 			Ordinal: ps.Ordinal, Day: ps.Day, Title: ps.Title, SlotCount: ps.SlotCount,
-			Status: training.StatusOf(ps.SessionState, resume), WorkoutCount: ps.Workouts, LastPerformedOn: orNull(ps.LastPerformedOn),
+			Status: active.Status(ps.Ordinal), WorkoutCount: ps.Workouts, LastPerformedOn: orNull(ps.LastPerformedOn),
 		})
 	}
 	return out
 }
 
 func weekDetail(tx *sqlite.Tx, userID string, p sqlite.Program, week int, weeks []sqlite.ProgramWeek,
-	sessions []sqlite.ProgramSession, lib *training.Library) (*weekDetailOut, error) {
+	sessions []sqlite.ProgramSession, active *training.ActiveProgram, lib *training.Library) (*weekDetailOut, error) {
 	var w *sqlite.ProgramWeek
 	for i := range weeks {
 		if weeks[i].Week == week {
@@ -393,7 +406,7 @@ func weekDetail(tx *sqlite.Tx, userID string, p sqlite.Program, week int, weeks 
 			continue
 		}
 		day := weekDetailOfDay{Ordinal: ps.Ordinal, Day: *ps.Day, Title: ps.Title,
-			Status: training.StatusOf(ps.SessionState, p.ResumeOrdinal), Slots: []slotOut{}}
+			Status: active.Status(ps.Ordinal), Slots: []slotOut{}}
 		for _, sl := range slots {
 			if sl.Ordinal == ps.Ordinal {
 				day.Slots = append(day.Slots, slotOut{Position: sl.Position, DocumentName: sl.DocumentName,

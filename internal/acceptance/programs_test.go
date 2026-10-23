@@ -23,6 +23,7 @@ type position struct {
 	CompletedSessions int      `json:"completed_sessions"`
 	TotalSessions     int      `json:"total_sessions"`
 	ProgramComplete   bool     `json:"program_complete"`
+	Pass              *int     `json:"pass"`
 }
 
 type importPlan struct {

@@ -41,7 +41,7 @@ func ChooseSession(active *ActiveProgram, ref *SessionRef) (ReadStatus, *Session
 		}
 		return ReadOK, &s, nil
 	}
-	next := ComputePosition(active.Sessions, active.ResumeOrdinal).Next
+	next := active.Position().Next
 	if next == nil {
 		return ReadProgramComplete, nil, nil
 	}
@@ -57,7 +57,7 @@ type SessionDetail struct {
 	SessionOut
 	WeekTitle      *string    `json:"week_title" jsonschema:"the week's title; null when the session has no week"`
 	WeekNotes      *string    `json:"week_notes" jsonschema:"the week's notes from the program; null when none"`
-	Completed      bool       `json:"completed" jsonschema:"the session is completed: it has a workout, is skipped, or is before the resume point"`
+	Completed      bool       `json:"completed" jsonschema:"the session is completed: it has a workout, is skipped, or is before the resume point; in a rotation, in the current pass"`
 	TimesCompleted int        `json:"times_completed" jsonschema:"workouts recorded against the session"`
 	Slots          []SlotRead `json:"slots" jsonschema:"the session's slots in order"`
 }
@@ -74,14 +74,15 @@ type SlotRead struct {
 
 // ReadSession assembles a session for the session read: its labels, its
 // week's title and notes (week is nil for a session without one), whether
-// it is completed and how often, and each slot with its movement's
+// it is completed (status, which in a rotation is the current pass's) and
+// how often, and each slot with its movement's
 // history. history holds each movement's last performances by movement id,
 // newest first, already cut to the length asked for. It returns no target
 // and no suggestion: the user decides what to lift (UX §2).
-func ReadSession(s SessionState, resumeOrdinal int, week *DraftWeek, slots []Slot, history map[string][]PastPerformance, lib *Library) SessionDetail {
+func ReadSession(s SessionState, status SessionStatus, week *DraftWeek, slots []Slot, history map[string][]PastPerformance, lib *Library) SessionDetail {
 	d := SessionDetail{
 		SessionOut:     s.SessionOut,
-		Completed:      StatusOf(s, resumeOrdinal) != StatusPending,
+		Completed:      status != StatusPending,
 		TimesCompleted: s.Workouts,
 		Slots:          []SlotRead{},
 	}
