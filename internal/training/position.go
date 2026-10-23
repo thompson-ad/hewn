@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // SessionRef names a session in an input: by ordinal, or by week and day
@@ -195,7 +196,8 @@ func (a ActiveProgram) current() pass {
 	return p
 }
 
-// walk walks a rotation's events in order of date, created_at and id: each
+// walk walks a rotation's events in order of date, created_at and id (its
+// time-ordered part, not its kind prefix): each
 // marks its session done in the pass, and when every session is done the
 // next pass starts empty. It returns the current pass and where the event
 // with id lands (zero when id is "" or none has it). A weekly program's
@@ -205,8 +207,17 @@ func (a ActiveProgram) walk(id string) (pass, landing) {
 		return pass{sessions: a.Sessions, resume: a.ResumeOrdinal}, landing{}
 	}
 	events := slices.Clone(a.Events)
+	// Ties on created_at go by the id without its kind prefix: that part is a
+	// UUIDv7, so it orders a workout and a skip by when each was made.
+	body := func(id string) string {
+		_, b, ok := strings.Cut(id, "_")
+		if !ok {
+			return id
+		}
+		return b
+	}
 	slices.SortFunc(events, func(x, y RotationEvent) int {
-		return cmp.Or(cmp.Compare(x.Date, y.Date), cmp.Compare(x.CreatedAt, y.CreatedAt), cmp.Compare(x.ID, y.ID))
+		return cmp.Or(cmp.Compare(x.Date, y.Date), cmp.Compare(x.CreatedAt, y.CreatedAt), cmp.Compare(body(x.ID), body(y.ID)))
 	})
 	empty := func() []SessionState {
 		out := make([]SessionState, len(a.Sessions))

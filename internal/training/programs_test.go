@@ -557,6 +557,13 @@ func TestPlanSkipRotation(t *testing.T) {
 			[]string{"Unskips Session 2", "Returns to pass 1: next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_end"},
 		{"unskipping removes every skip of the session in this pass", rotation(1, push, skipA, skipB), false, "", "UTC",
 			[]string{"Unskips Session 2", "Next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_a,rsk_b"},
+		// Legs and the skip were made in the same second, Legs first: by their
+		// time-ordered ids the skip finished the pass, though "rsk_" sorts before "wo_".
+		{"a skip made just after a workout in the same second still finished the pass", rotation(1,
+			RotationEvent{Ordinal: 1, Date: "2026-10-11", CreatedAt: "2026-10-11T10:00:00Z", ID: "wo_0001"},
+			RotationEvent{Ordinal: 3, Date: "2026-10-11", CreatedAt: "2026-10-11T12:00:00Z", ID: "wo_0002"},
+			RotationEvent{Ordinal: 2, Date: "2026-10-11", CreatedAt: "2026-10-11T12:00:00Z", ID: "rsk_0003", Skip: true}), false, "", "UTC",
+			[]string{"Unskips Session 2", "Returns to pass 1: next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_0003"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

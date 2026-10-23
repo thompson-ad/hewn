@@ -212,6 +212,13 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 	if !slices.Contains(skip.Effects, "Starts pass 2: next session becomes Session 1") {
 		t.Errorf("skip effects = %q", skip.Effects)
 	}
+	// Undoing it, before anything else happens, returns to pass 1; skipping again finishes it once more.
+	var unskip skipCommitted
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}, "skipped": false}), &unskip)
+	if !slices.Contains(unskip.Effects, "Returns to pass 1: next session becomes Session 1") {
+		t.Errorf("unskip effects = %q", unskip.Effects)
+	}
+	decode(t, aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}}), &skip)
 
 	// The leg day built in chat is logged as a one-off: no session, and the rotation stays where it was.
 	legs := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
@@ -219,5 +226,23 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 		Did(hewntest.Movement().Name("RFE DB Split Squat"), hewntest.Sets(3, 10, 16).PerSide()).Build()))
 	if p := legs.Position; legs.Record.Session != nil || p.Next == nil || p.Next.Ordinal != 1 || p.Pass == nil || *p.Pass != 2 {
 		t.Errorf("one-off leg day: session %+v, position %+v", legs.Record.Session, p)
+	}
+
+	// Keeping the leg day later: the rotation imported again with Legs appended, and the one-off not recorded
+	// again. Its history is already on the movements.
+	aaron.Decode(t, "get_program", map[string]any{"include_source_document": true}, &view)
+	kept := aaron.ImportProgram(t, map[string]any{"markdown": *view.SourceDocument +
+		"\n## Day 3 — Legs\n| Exercise | Sets × Reps |\n|---|---|\n| Barbell RDL | 3 × 10 |\n| RFE DB Split Squat | 3 × 10 each side |\n"})
+	var withLegs importCommitted
+	if err := json.Unmarshal(kept.Output, &withLegs); err != nil {
+		t.Fatal(err)
+	}
+	if withLegs.Record.Sessions != 3 || withLegs.Record.Replaces == nil {
+		t.Errorf("keeping the leg day: %+v", withLegs.Record)
+	}
+	var rdl progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Barbell RDL"}, &rdl)
+	if len(rdl.Performances) != 1 || rdl.Performances[0].WorkoutID != legs.Record.ID {
+		t.Errorf("RDL history = %+v, want only the one-off", rdl.Performances)
 	}
 }
