@@ -207,7 +207,7 @@ Use the `add-tool` skill for any contract change. Each slice:
 
 | Slice | Status | Commit | Notes and divergences |
 |---|---|---|---|
-| S0 | | | |
+| S0 | done | 569e8b7 | `make check` · govulncheck reported GO-2026-6809 (`crypto/x509`, fixed in go1.27.3) on `main`, unrelated to S0 · bumped the toolchain in its own commit 423ee80 (decision 0019's mechanism; design §2). Added a reading-order line to `CLAUDE.md` pointing here; S6 removes it. |
 | S1 | | | |
 | S2 | | | |
 | S3 | | | |
