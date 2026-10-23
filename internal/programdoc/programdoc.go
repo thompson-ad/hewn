@@ -14,6 +14,9 @@
 //	|---|------------|-------------|------|
 //	| 1 | Pull Up    | 3 × 5–8     | …    |
 //	| 2 | Side Plank | 2 × 30–45 s | …    |
+//
+// A document with no week header is a rotation: its days, in day order,
+// repeat (design §5.2).
 package programdoc
 
 import (
@@ -51,10 +54,12 @@ const (
 )
 
 // Document is a parsed program. Sessions are in program order, numbered by
-// Ordinal from 1; every session carries a week and a day.
+// Ordinal from 1. A weekly program's sessions carry a week and a day; a
+// rotation's carry a day, which only orders them, and week 0.
 type Document struct {
 	Title    string // the first H1 that is not a week or day header; "" if none
-	Weeks    []Week // in week order
+	Repeats  bool   // a rotation: the document has no week header
+	Weeks    []Week // in week order; none in a rotation
 	Sessions []Session
 }
 
@@ -69,7 +74,7 @@ type Week struct {
 // Session is a day: its position in the program and its slots in order.
 type Session struct {
 	Ordinal int
-	Week    int
+	Week    int // 0 in a rotation
 	Day     int
 	Title   string // the header's remainder; "" if none
 	Line    int
@@ -206,8 +211,10 @@ type parser struct {
 	title    string
 	weeks    map[int]*week
 	sawWeek  bool
-	week     *week // the current week; may be an orphan that is not kept
-	day      *day  // the current day; may be an orphan that is not kept
+	rotation map[int]*day // a rotation's days by number; nil in a weekly program
+	sawDay   bool         // a day header was seen
+	week     *week        // the current week; may be an orphan that is not kept
+	day      *day         // the current day; may be an orphan that is not kept
 }
 
 func (p *parser) errorf(line int, format string, args ...any) {
@@ -229,6 +236,9 @@ func Parse(src string) (Document, []Problem) {
 	var lines []string
 	for l := range strings.Lines(src) {
 		lines = append(lines, strings.TrimRight(l, "\r\n"))
+	}
+	if !slices.ContainsFunc(lines, func(l string) bool { return weekHeader.MatchString(strings.TrimSpace(l)) }) {
+		p.rotation = map[int]*day{}
 	}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
@@ -288,28 +298,44 @@ func (p *parser) startWeek(number, rest string, line int) {
 }
 
 func (p *parser) startDay(number, rest string, line int) {
+	p.sawDay = true
 	n, ok := bounded(number, maxNumber)
-	if p.week == nil {
-		p.errorf(line, "Day %s comes before any \"# Week N\" header", digits(number))
+	days, in := p.rotation, "" // where the day goes, and " in Week N" for messages
+	switch {
+	case p.week != nil:
+		p.week.sawDay = true
+		days, in = p.week.days, fmt.Sprintf(" in Week %d", p.week.Number)
+	case p.rotation == nil:
+		p.errorf(line, "Day %s comes before any \"# Week N\" header; a program has weeks throughout or none", digits(number))
 		p.day = &day{}
 		return
 	}
-	p.week.sawDay = true
 	if !ok {
 		p.errorf(line, "day numbers run from 1 to %d, got %s", maxNumber, digits(number))
 		p.day = &day{}
 		return
 	}
-	if d, dup := p.week.days[n]; dup {
-		p.errorf(line, "duplicate Day %d in Week %d (first at line %d)", n, p.week.Number, d.Line)
+	if d, dup := days[n]; dup {
+		p.errorf(line, "duplicate Day %d%s (first at line %d)", n, in, d.Line)
 		p.day = d
 		return
 	}
-	p.day = &day{Week: p.week.Number, Day: n, Title: strings.TrimSpace(rest), Line: line}
-	if c := utf8.RuneCountInString(p.day.Title); c > MaxText {
-		p.errorf(line, "the Week %d Day %d title is %d characters; the limit is %d", p.week.Number, n, c, MaxText)
+	p.day = &day{Day: n, Title: strings.TrimSpace(rest), Line: line}
+	if p.week != nil {
+		p.day.Week = p.week.Number
 	}
-	p.week.days[n] = p.day
+	if c := utf8.RuneCountInString(p.day.Title); c > MaxText {
+		p.errorf(line, "the %s title is %d characters; the limit is %d", p.day.label(), c, MaxText)
+	}
+	days[n] = p.day
+}
+
+// label names the day in messages: "Week 1 Day 2", or "Day 2" in a rotation.
+func (d *day) label() string {
+	if d.Week == 0 {
+		return fmt.Sprintf("Day %d", d.Day)
+	}
+	return fmt.Sprintf("Week %d Day %d", d.Week, d.Day)
 }
 
 // table reads a run of lines starting with "|" that begins at line first.
@@ -414,23 +440,27 @@ func containsAny(s string, subs ...string) bool {
 
 // document checks what was collected and puts it in program order.
 func (p *parser) document() (Document, []Problem) {
-	doc := Document{Title: p.title}
-	if !p.sawWeek {
-		p.errorf(1, "no weeks: the document needs at least one \"# Week N\" header")
+	doc := Document{Title: p.title, Repeats: p.rotation != nil}
+	if p.rotation != nil && !p.sawDay {
+		p.errorf(1, "no days: the document needs at least one \"## Day N\" header")
 	}
-	for _, w := range p.weeks {
-		doc.Weeks = append(doc.Weeks, w.Week)
-		if !w.sawDay {
-			p.errorf(w.Line, "Week %d has no days", w.Number)
-		}
-		for _, d := range w.days {
+	keep := func(days map[int]*day) {
+		for _, d := range days {
 			if !d.sawRow {
-				p.errorf(d.Line, "Week %d Day %d has no exercises", d.Week, d.Day)
+				p.errorf(d.Line, "%s has no exercises", d.label())
 			}
 			if len(d.Slots) > 0 {
 				doc.Sessions = append(doc.Sessions, d.Session)
 			}
 		}
+	}
+	keep(p.rotation)
+	for _, w := range p.weeks {
+		doc.Weeks = append(doc.Weeks, w.Week)
+		if !w.sawDay {
+			p.errorf(w.Line, "Week %d has no days", w.Number)
+		}
+		keep(w.days)
 	}
 	slices.SortFunc(doc.Weeks, func(a, b Week) int { return cmp.Compare(a.Number, b.Number) })
 	slices.SortFunc(doc.Sessions, func(a, b Session) int {

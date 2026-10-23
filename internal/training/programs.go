@@ -17,6 +17,7 @@ const MaxTitle = 200
 // internal.
 type DraftProgram struct {
 	Title    string // the document's own title; "" if none
+	Repeats  bool   // a rotation: the document has no weeks
 	Weeks    []DraftWeek
 	Sessions []DraftSession
 }
@@ -28,7 +29,8 @@ type DraftWeek struct {
 	Notes  string // "" if none
 }
 
-// DraftSession is a session as written: ordinal, labels and slots.
+// DraftSession is a session as written: ordinal, labels and slots. A
+// rotation's has week 0, and its day only orders it.
 type DraftSession struct {
 	Ordinal int
 	Week    int
@@ -74,7 +76,8 @@ type ActiveProgram struct {
 // (design §7.3). It never lists slots.
 type ImportPlan struct {
 	Title                  string           `json:"title" jsonschema:"the program's title"`
-	Weeks                  int              `json:"weeks" jsonschema:"weeks in the program"`
+	Repeats                bool             `json:"repeats" jsonschema:"the program is a rotation: it has no weeks, and its sessions repeat in order and never complete"`
+	Weeks                  int              `json:"weeks" jsonschema:"weeks in the program; 0 in a rotation"`
 	Sessions               int              `json:"sessions" jsonschema:"sessions in the program"`
 	Slots                  int              `json:"slots" jsonschema:"prescribed movements across all sessions"`
 	UniqueNames            int              `json:"unique_names" jsonschema:"distinct exercise names in the document"`
@@ -114,7 +117,8 @@ type PlannedAlias struct {
 	Target MovementTarget
 }
 
-// PlannedSession is a session the commit inserts.
+// PlannedSession is a session the commit inserts. A rotation's has week
+// and day 0: it is stored with neither.
 type PlannedSession struct {
 	Ordinal int
 	Week    int
@@ -140,6 +144,7 @@ type ProgramImport struct {
 
 	Title          string
 	Source         string
+	Repeats        bool
 	ResumeOrdinal  int
 	LibraryVersion string
 	Weeks          []DraftWeek
@@ -166,7 +171,7 @@ type slotAt struct {
 // movements and active program. It is used by the preview and, again inside
 // the write transaction, by the commit.
 func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Library) (ProgramImport, *Error) {
-	imp := ProgramImport{Source: req.Source, LibraryVersion: lib.Version(), Weeks: req.Draft.Weeks, Replaces: ""}
+	imp := ProgramImport{Source: req.Source, Repeats: req.Draft.Repeats, LibraryVersion: lib.Version(), Weeks: req.Draft.Weeks, Replaces: ""}
 	title := strings.TrimSpace(req.Title)
 	if n := utf8.RuneCountInString(title); n > MaxTitle {
 		return ProgramImport{}, Invalid("title", fmt.Sprintf("the title is %d characters; the limit is %d", n, MaxTitle))
@@ -315,11 +320,14 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	states := make([]SessionState, len(req.Draft.Sessions))
 	for i, s := range req.Draft.Sessions {
 		ps := PlannedSession{Ordinal: s.Ordinal, Week: s.Week, Day: s.Day, Title: s.Title}
+		if req.Draft.Repeats {
+			ps.Day = 0
+		}
 		for _, sl := range s.Slots {
 			ps.Slots = append(ps.Slots, PlannedSlot{Position: sl.Position, DocumentName: sl.Name, Prescription: sl.Prescription, Target: targets[Key(sl.Name)]})
 		}
 		imp.Sessions = append(imp.Sessions, ps)
-		states[i] = SessionState{SessionOut: Labelled(s.Ordinal, s.Week, s.Day, s.Title)}
+		states[i] = SessionState{SessionOut: sessionOut(s.Ordinal, s.Week, s.Day, s.Title)}
 	}
 	resume := states[0]
 	if req.ResumeAt != nil {
@@ -336,6 +344,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 
 	imp.Plan = ImportPlan{
 		Title:                  imp.Title,
+		Repeats:                imp.Repeats,
 		Weeks:                  len(req.Draft.Weeks),
 		Sessions:               len(req.Draft.Sessions),
 		Slots:                  slots,
@@ -368,7 +377,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		for _, at := range n.slots {
 			if at.slot.Prescription.Unit != m.RepUnit {
 				imp.Warnings = append(imp.Warnings, fmt.Sprintf("%s is prescribed in %s (first at %s slot %d), but its movement %s counts %s",
-					n.name, at.slot.Prescription.Unit, SessionLabel(Labelled(at.session.Ordinal, at.session.Week, at.session.Day, "")), at.slot.Position, m.Name, m.RepUnit))
+					n.name, at.slot.Prescription.Unit, SessionLabel(sessionOut(at.session.Ordinal, at.session.Week, at.session.Day, "")), at.slot.Position, m.Name, m.RepUnit))
 				break
 			}
 		}
@@ -418,6 +427,10 @@ func importEffects(imp ProgramImport, ms Movements) []string {
 	}
 	effects := []string{fmt.Sprintf("Imports %q: %s, %s, %s", imp.Title,
 		plural(len(imp.Weeks), "week", "weeks"), plural(len(imp.Sessions), "session", "sessions"), plural(slots, "slot", "slots"))}
+	if imp.Repeats {
+		effects[0] = fmt.Sprintf("Imports %q: a rotation of %s, %s", imp.Title,
+			plural(len(imp.Sessions), "session", "sessions"), plural(slots, "slot", "slots"))
+	}
 	// Name what the user is confirming: each link (up to ten; a whole program is counted),
 	// and each unlinked movement with whatever it doesn't take by default.
 	var linked, unlinked []string
@@ -491,9 +504,18 @@ func joinUnits(us []MeasureUnit) string {
 func (imp ProgramImport) Position() Position {
 	states := make([]SessionState, len(imp.Sessions))
 	for i, s := range imp.Sessions {
-		states[i] = SessionState{SessionOut: Labelled(s.Ordinal, s.Week, s.Day, s.Title)}
+		states[i] = SessionState{SessionOut: sessionOut(s.Ordinal, s.Week, s.Day, s.Title)}
 	}
 	return ComputePosition(states, imp.ResumeOrdinal)
+}
+
+// sessionOut is a session as outputs return it: labelled with its week and
+// day, or with neither in a rotation (week 0).
+func sessionOut(ordinal, week, day int, title string) SessionOut {
+	if week == 0 {
+		return Unlabelled(ordinal, title)
+	}
+	return Labelled(ordinal, week, day, title)
 }
 
 // MovementsCreated counts the planned creations: linked to the library, and not.

@@ -98,6 +98,52 @@ func TestPlanImportFreshUser(t *testing.T) {
 	}
 }
 
+// A draft without weeks is a rotation (design §5.3): the plan and the
+// import say so, its sessions carry no week or day, and only an ordinal
+// finds one.
+func TestPlanImportRotation(t *testing.T) {
+	t.Parallel()
+	d := DraftProgram{Title: "Freestyle", Repeats: true, Sessions: []DraftSession{
+		{Ordinal: 1, Day: 1, Title: "Push", Slots: []DraftSlot{{Position: 1, Name: "Pull Up", Line: 3, Prescription: Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}}}},
+		{Ordinal: 2, Day: 3, Slots: []DraftSlot{{Position: 1, Name: "Side Plank", Line: 7, Prescription: Prescription{Sets: 2, Min: 30, Max: 45, Unit: Reps}}}},
+	}}
+	imp := plan(t, ImportRequest{Draft: d, Source: "src", ResumeAt: &SessionRef{Ordinal: 2}}, Movements{}, nil)
+
+	want := ImportPlan{
+		Title: "Freestyle", Repeats: true, Weeks: 0, Sessions: 2, Slots: 2, UniqueNames: 2,
+		Resolved:               ResolvedCounts{LibraryNew: 2},
+		Unlinked:               []string{},
+		ResumeAt:               Unlabelled(2, ""),
+		SessionsMarkedComplete: 1,
+	}
+	if diff := cmp.Diff(want, imp.Plan); diff != "" {
+		t.Errorf("plan (-want +got):\n%s", diff)
+	}
+	if !imp.Repeats {
+		t.Error("the import does not repeat")
+	}
+	for _, s := range imp.Sessions {
+		if s.Week != 0 || s.Day != 0 {
+			t.Errorf("session %d is labelled Week %d Day %d", s.Ordinal, s.Week, s.Day)
+		}
+	}
+	if len(imp.Effects) == 0 || imp.Effects[0] != `Imports "Freestyle": a rotation of 2 sessions, 2 slots` {
+		t.Errorf("effects = %q", imp.Effects)
+	}
+	wantWarnings := []string{"Side Plank is prescribed in reps (first at Session 2 slot 1), but its movement Side Plank counts seconds"}
+	if diff := cmp.Diff(wantWarnings, imp.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if next := imp.Position().Next; next == nil || *next != Unlabelled(2, "") {
+		t.Errorf("next = %+v", next)
+	}
+
+	got := planErr(t, ImportRequest{Draft: d, Source: "src", ResumeAt: &SessionRef{Week: 1, Day: 1}}, Movements{})
+	if want := "invalid_input: resume_at: there is no Week 1 Day 1 in this document"; got != want {
+		t.Errorf("resume_at by week and day:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestPlanImportResolvesAgainstTheUsersMovements(t *testing.T) {
 	t.Parallel()
 	ms := Movements{List: []Movement{

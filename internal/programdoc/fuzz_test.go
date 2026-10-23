@@ -25,6 +25,9 @@ var errorSeeds = []string{
 	"# Week 99999999999999999999\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"# Index\n| Week | Day 1 |\n|---|---|\n| 01 | Bench |\n# Week 1\n## Day 1\n| Demo | Notes |\n|---|---|\n\n| Exercise |\n",
 	"# Week 1\r\n## Day 1 — Push\r\n| Exercise | Sets |\r\n|--|--|\r\n| [A](http://x) | 2 × 30–45 s |\r\n",
+	"## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n## Day 1\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
+	"## Day 1\nRest.\n## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
+	"## Day 0\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 }
 
 var prescriptionSeeds = []string{
@@ -39,6 +42,7 @@ func FuzzParse(f *testing.F) {
 	for _, s := range errorSeeds {
 		f.Add(s)
 	}
+	f.Add(rotationFixture(f))
 	f.Fuzz(func(t *testing.T, src string) {
 		doc, problems := programdoc.Parse(src)
 
@@ -62,15 +66,16 @@ func FuzzParse(f *testing.F) {
 			return
 		}
 
-		// An accepted document respects the bounds and numbers its sessions 1..N.
-		if len(doc.Weeks) == 0 || len(doc.Sessions) == 0 {
-			t.Fatalf("accepted a document with %d weeks and %d sessions", len(doc.Weeks), len(doc.Sessions))
+		// An accepted document respects the bounds and numbers its sessions 1..N;
+		// it is a rotation exactly when it has no weeks.
+		if len(doc.Sessions) == 0 || doc.Repeats != (len(doc.Weeks) == 0) {
+			t.Fatalf("accepted a document with %d weeks and %d sessions, repeats %v", len(doc.Weeks), len(doc.Sessions), doc.Repeats)
 		}
 		for i, s := range doc.Sessions {
 			if s.Ordinal != i+1 {
 				t.Fatalf("session %d has ordinal %d", i+1, s.Ordinal)
 			}
-			if s.Week < 1 || s.Day < 1 || len(s.Slots) == 0 {
+			if (s.Week < 1) != doc.Repeats || s.Day < 1 || len(s.Slots) == 0 {
 				t.Fatalf("accepted session %+v", s)
 			}
 			for j, sl := range s.Slots {

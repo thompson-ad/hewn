@@ -139,6 +139,10 @@
             "description": "the movement library version it was imported against",
             "type": "string"
           },
+          "repeats": {
+            "description": "the program is a rotation: it has no weeks, and its sessions repeat in order and never complete",
+            "type": "boolean"
+          },
           "resume_at": {
             "additionalProperties": false,
             "description": "the session the import resumed at; earlier sessions count as completed",
@@ -187,7 +191,8 @@
           "title",
           "created_at",
           "library_version",
-          "resume_at"
+          "resume_at",
+          "repeats"
         ],
         "type": [
           "null",

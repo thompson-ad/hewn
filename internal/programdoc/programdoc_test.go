@@ -143,6 +143,43 @@ func TestParseStructure(t *testing.T) {
 	}
 }
 
+// A document with no week header is a rotation (design §5.2): its days,
+// sorted by day number, are its sessions, with week 0 and no week notes.
+func TestParseRotation(t *testing.T) {
+	t.Parallel()
+	src := doc(
+		"# Freestyle", // 1
+		"Kept from what I liked.",
+		"## Day 2 — Pull", // 3
+		table[0], table[1],
+		"| 1 | Pull Up | 3 × 5–8 |", // 6
+		"## Day 1: Push",            // 7
+		table[0], table[1],
+		"| 1 | Flat BB Bench Press | 3 × 7–8 |", // 10
+		"| 2 | Side Plank | 2 × 30–45 s |",
+	)
+	got, problems := Parse(src)
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	want := Document{
+		Title:   "Freestyle",
+		Repeats: true,
+		Sessions: []Session{
+			{Ordinal: 1, Day: 1, Title: "Push", Line: 7, Slots: []Slot{
+				{Position: 1, Name: "Flat BB Bench Press", Prescription: Prescription{3, 7, 8, Reps}, Line: 10},
+				{Position: 2, Name: "Side Plank", Prescription: Prescription{2, 30, 45, Seconds}, Line: 11},
+			}},
+			{Ordinal: 2, Day: 2, Title: "Pull", Line: 3, Slots: []Slot{
+				{Position: 1, Name: "Pull Up", Prescription: Prescription{3, 5, 8, Reps}, Line: 6},
+			}},
+		},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse (-want +got):\n%s", diff)
+	}
+}
+
 func TestParseOrdersSessionsByWeekThenDay(t *testing.T) {
 	t.Parallel()
 	src := doc(
@@ -337,10 +374,10 @@ func TestParseErrors(t *testing.T) {
 		src  string
 		want []Problem
 	}{
-		{"no weeks", doc("# Just a title", "Some notes."), []Problem{
-			{Line: 1, Severity: Error, Message: "no weeks: the document needs at least one \"# Week N\" header"}}},
+		{"no weeks or days", doc("# Just a title", "Some notes."), []Problem{
+			{Line: 1, Severity: Error, Message: "no days: the document needs at least one \"## Day N\" header"}}},
 		{"empty document", "", []Problem{
-			{Line: 1, Severity: Error, Message: "no weeks: the document needs at least one \"# Week N\" header"}}},
+			{Line: 1, Severity: Error, Message: "no days: the document needs at least one \"## Day N\" header"}}},
 		{"unparseable prescription", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | Pull Up | 3 sets of 8 |"), []Problem{
 			{Line: 5, Severity: Error, Message: `Pull Up: unparseable prescription "3 sets of 8" (write it like "3 × 8–10" or "2 × 30–45 s")`}}},
 		{"empty name", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | **  ** | 3 × 8 |", "| 2 | B | 3 × 8 |"), []Problem{
@@ -362,7 +399,15 @@ func TestParseErrors(t *testing.T) {
 		{"day without slots", doc("# Week 1", "## Day 1", "Rest.", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 2, Severity: Error, Message: "Week 1 Day 1 has no exercises"}}},
 		{"day before any week", doc("## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
-			{Line: 1, Severity: Error, Message: "Day 1 comes before any \"# Week N\" header"}}},
+			{Line: 1, Severity: Error, Message: "Day 1 comes before any \"# Week N\" header; a program has weeks throughout or none"}}},
+		{"duplicate day in a rotation", doc("## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "## Day 1", table[0], table[1], "| 1 | B | 1x1 |"), []Problem{
+			{Line: 5, Severity: Error, Message: "duplicate Day 1 (first at line 1)"}}},
+		{"rotation day without slots", doc("## Day 1", "Rest.", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "Day 1 has no exercises"}}},
+		{"a rotation day title too long", doc("## Day 1 — "+strings.Repeat("é", MaxText+1), table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "the Day 1 title is 201 characters; the limit is 200"}}},
+		{"rotation day zero", doc("## Day 0", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
+			{Line: 1, Severity: Error, Message: "day numbers run from 1 to 1000, got 0"}}},
 		{"week zero", doc("# Week 0", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 1, Severity: Error, Message: "week numbers run from 1 to 1000, got 0"}}},
 		{"day zero", doc("# Week 1", "## Day 0", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{

@@ -43,6 +43,46 @@ func fixture(tb testing.TB) string {
 	return strings.Join(fixtureFiles(tb), "\n")
 }
 
+// rotationFixture is a three-day rotation with no weeks, a link column and a
+// seconds slot.
+func rotationFixture(tb testing.TB) string {
+	tb.Helper()
+	b, err := os.ReadFile("testdata/rotation.md")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestRotationFixture pins the rotation fixture: three sessions in day
+// order, no weeks, and its first H1 as the title.
+func TestRotationFixture(t *testing.T) {
+	t.Parallel()
+	doc, problems := programdoc.Parse(rotationFixture(t))
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	type row struct {
+		Ordinal, Week, Day int
+		Title              string
+		Slots              int
+	}
+	var got []row
+	for _, s := range doc.Sessions {
+		got = append(got, row{s.Ordinal, s.Week, s.Day, s.Title, len(s.Slots)})
+	}
+	want := []row{{1, 0, 1, "Push", 3}, {2, 0, 2, "Pull", 2}, {3, 0, 3, "Legs", 2}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("sessions (-want +got):\n%s", diff)
+	}
+	if !doc.Repeats || len(doc.Weeks) != 0 || doc.Title != "Freestyle rotation" {
+		t.Errorf("repeats %v, weeks %d, title %q", doc.Repeats, len(doc.Weeks), doc.Title)
+	}
+	if side := doc.Sessions[0].Slots[2]; side.Name != "Side Plank" || side.Prescription.Unit != programdoc.Seconds {
+		t.Errorf("Push slot 3 = %+v", side)
+	}
+}
+
 // TestFixtureFacts pins design §5.2's facts about the reference program.
 func TestFixtureFacts(t *testing.T) {
 	t.Parallel()

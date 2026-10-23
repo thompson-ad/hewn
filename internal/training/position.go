@@ -56,6 +56,16 @@ func Labelled(ordinal, week, day int, title string) SessionOut {
 	return s
 }
 
+// Unlabelled is a rotation's session, which has no week or day; an empty
+// title is null.
+func Unlabelled(ordinal int, title string) SessionOut {
+	s := SessionOut{Ordinal: ordinal}
+	if title != "" {
+		s.Title = new(title)
+	}
+	return s
+}
+
 // SessionLabel renders a session for people: "Week 3 Day 2", or "Session 8"
 // when it has no week and day.
 func SessionLabel(s SessionOut) string {

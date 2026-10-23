@@ -17,6 +17,7 @@ func (s *server) addProgramTools() {
 		description: "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. " +
 			`The markdown has "# Week N" headers, optional week notes, "## Day N — Title" headers, and for each day a table with ` +
 			`Exercise and "Sets × Reps" columns, with prescriptions like "3 × 8–10" or "2 × 30–45 s". ` +
+			"Without week headers, the days form a rotation that repeats in day order and never completes. " +
 			"The whole document travels in this one call, up to 1,000,000 bytes. Link-only columns such as demo links are not needed, " +
 			"since each movement's demo comes from the library, and a long program can be imported a block of weeks at a time, " +
 			"with resume_at at the block's first session. " +
@@ -176,7 +177,7 @@ func documentError(problems []programdoc.Problem) *training.Error {
 
 // draftOf converts the parser's document into training's draft.
 func draftOf(doc programdoc.Document) training.DraftProgram {
-	d := training.DraftProgram{Title: doc.Title}
+	d := training.DraftProgram{Title: doc.Title, Repeats: doc.Repeats}
 	for _, w := range doc.Weeks {
 		d.Weeks = append(d.Weeks, training.DraftWeek{Number: w.Number, Title: w.Title, Notes: w.Notes})
 	}
@@ -241,6 +242,7 @@ type activeProgramOut struct {
 	CreatedAt      string              `json:"created_at" jsonschema:"when it was imported, UTC RFC 3339"`
 	LibraryVersion string              `json:"library_version" jsonschema:"the movement library version it was imported against"`
 	ResumeAt       training.SessionOut `json:"resume_at" jsonschema:"the session the import resumed at; earlier sessions count as completed"`
+	Repeats        bool                `json:"repeats" jsonschema:"the program is a rotation: it has no weeks, and its sessions repeat in order and never complete"`
 }
 
 type programWeekOut struct {
@@ -319,7 +321,7 @@ func (s *server) getProgram(ctx context.Context, c call, in getProgramIn) (getPr
 		}
 		out.Status = programOK
 		out.Position = new(training.ComputePosition(states, p.ResumeOrdinal))
-		out.Program = &activeProgramOut{ID: p.ID, Title: p.Title, CreatedAt: p.CreatedAt, LibraryVersion: p.LibraryVersion}
+		out.Program = &activeProgramOut{ID: p.ID, Title: p.Title, CreatedAt: p.CreatedAt, LibraryVersion: p.LibraryVersion, Repeats: p.Repeats}
 		if r, err := training.FindSession(states, training.SessionRef{Ordinal: p.ResumeOrdinal}); err == nil {
 			out.Program.ResumeAt = r.SessionOut
 		}

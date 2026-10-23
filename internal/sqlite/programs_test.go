@@ -105,6 +105,45 @@ func TestSaveImportAndReadItBack(t *testing.T) {
 	}
 }
 
+// A rotation is stored with repeats set and its sessions without a week or
+// day (design §4, §5.3).
+func TestSaveImportOfARotation(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	imp := oneSlotImport("Freestyle")
+	imp.Repeats, imp.Weeks = true, nil
+	imp.Sessions[0].Week, imp.Sessions[0].Day, imp.Sessions[0].Title = 0, 0, "Push"
+	var saved sqlite.SavedImport
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
+		saved, err = tx.SaveImport(a.ID, imp, sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		p, ok, err := tx.ActiveProgram(a.ID)
+		if err != nil || !ok || p.ID != saved.ProgramID || !p.Repeats {
+			t.Errorf("active program = %+v, %v, %v", p, ok, err)
+		}
+		sessions, err := tx.ProgramSessions(a.ID, saved.ProgramID)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("sessions = %+v, %v", sessions, err)
+		}
+		if s := sessions[0]; s.Ordinal != 1 || s.Week != nil || s.Day != nil || s.Title == nil || *s.Title != "Push" {
+			t.Errorf("session = %+v", s.SessionOut)
+		}
+		if weeks, err := tx.ProgramWeeks(a.ID, saved.ProgramID); err != nil || len(weeks) != 0 {
+			t.Errorf("weeks = %+v, %v", weeks, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRowCountsSkipsInternalTables(t *testing.T) {
 	t.Parallel()
 	db := sqlitetest.Open(t)

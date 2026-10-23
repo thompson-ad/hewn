@@ -27,6 +27,7 @@ type position struct {
 
 type importPlan struct {
 	Title       string `json:"title"`
+	Repeats     bool   `json:"repeats"`
 	Weeks       int    `json:"weeks"`
 	Sessions    int    `json:"sessions"`
 	Slots       int    `json:"slots"`
@@ -94,6 +95,7 @@ type programView struct {
 		Title          string  `json:"title"`
 		LibraryVersion string  `json:"library_version"`
 		ResumeAt       session `json:"resume_at"`
+		Repeats        bool    `json:"repeats"`
 	} `json:"program"`
 	Position *position `json:"position"`
 	Weeks    []struct {
@@ -953,5 +955,98 @@ func TestA24_PreviewingASkipOrUnskipWritesNothing(t *testing.T) {
 	// Then no row changed
 	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 		t.Errorf("preview_write changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA49_ADocumentWithoutWeeksImportsAsARotation(t *testing.T) {
+	t.Parallel()
+	// Given a user and a document with two days and no weeks, written Pull first
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Title("Freestyle").
+		Day(2, "Pull").Slot("Pull Up", "3 × 5–8").Slot("BB Bent Over Row", "3 × 8–10").
+		Day(1, "Push").Slot("Flat BB Bench Press", "3 × 7–8").
+		Markdown()
+	push, pull := "Push", "Pull"
+	session1, session2 := session{Ordinal: 1, Title: &push}, session{Ordinal: 2, Title: &pull}
+
+	// When they preview it
+	var pre importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
+
+	// Then the plan is a rotation with no weeks: two sessions in day order, resuming at Session 1, Push
+	if r := pre.Record; !r.Repeats || r.Weeks != 0 || r.Sessions != 2 || r.Slots != 3 || r.SessionsMarkedComplete != 0 {
+		t.Errorf("plan = %+v", r)
+	}
+	if diff := cmp.Diff(session1, pre.Record.ResumeAt); diff != "" {
+		t.Errorf("resume_at (-want +got):\n%s", diff)
+	}
+	if len(pre.Effects) == 0 || pre.Effects[0] != `Imports "Freestyle": a rotation of 2 sessions, 3 slots` {
+		t.Errorf("effects = %q", pre.Effects)
+	}
+
+	// When they import it
+	var com importCommitted
+	decode(t, aaron.Call(t, "import_program", map[string]any{"markdown": md}), &com)
+
+	// Then it is stored as a rotation, with Session 1 next
+	if !com.Record.Repeats || com.Position.Next == nil {
+		t.Fatalf("committed = %+v", com)
+	}
+	if diff := cmp.Diff(session1, *com.Position.Next); diff != "" {
+		t.Errorf("next (-want +got):\n%s", diff)
+	}
+
+	// And get_program shows a rotation, its sessions under week: null in day order, with no day labels
+	var view programView
+	aaron.Decode(t, "get_program", nil, &view)
+	if view.Program == nil || !view.Program.Repeats || len(view.Weeks) != 1 || view.Weeks[0].Week != nil {
+		t.Fatalf("program = %+v, weeks %+v", view.Program, view.Weeks)
+	}
+	type row struct {
+		Ordinal int
+		Day     *int
+		Title   string
+		Slots   int
+	}
+	var got []row
+	for _, s := range view.Weeks[0].Sessions {
+		got = append(got, row{s.Ordinal, s.Day, *s.Title, s.SlotCount})
+	}
+	if diff := cmp.Diff([]row{{1, nil, "Push", 1}, {2, nil, "Pull", 2}}, got); diff != "" {
+		t.Errorf("sessions (-want +got):\n%s", diff)
+	}
+
+	// And the session read names Session 1 with no week or day
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", nil, &read)
+	if read.Session == nil || read.Session.Ordinal != 1 || read.Session.Week != nil || read.Session.Day != nil || read.Session.WeekTitle != nil {
+		t.Errorf("session read = %+v", read.Session)
+	}
+
+	// And a rotation's resume point is an ordinal: its sessions have no week and day
+	var resumed importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": map[string]any{"ordinal": 2}}), &resumed)
+	if diff := cmp.Diff(session2, resumed.Record.ResumeAt); diff != "" || resumed.Record.SessionsMarkedComplete != 1 {
+		t.Errorf("resume_at (-want +got):\n%s\nmarked complete %d", diff, resumed.Record.SessionsMarkedComplete)
+	}
+	res := aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resume_at": map[string]any{"week": 1, "day": 2}})
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: resume_at: there is no Week 1 Day 2 in this document") {
+		t.Errorf("resume_at by week and day = %+v", res)
+	}
+
+	// When a document has weeks but a day comes before the first one
+	mixed := hewntest.Program().Day(1, "Push").Slot("Flat BB Bench Press", "3 × 7–8").
+		Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").Markdown()
+	before := srv.RowCounts(t)
+	res = aaron.Call(t, "import_program", map[string]any{"markdown": mixed})
+
+	// Then it is invalid naming the line, and nothing is stored
+	want := "line " + itoa(lineOf(mixed, "## Day 1 — Push")) + `: Day 1 comes before any "# Week N" header; a program has weeks throughout or none`
+	if !res.IsError || !containsAll(res.Text, "invalid_input: markdown:", want) {
+		t.Errorf("mixed document = %+v, want %s", res, want)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
 	}
 }

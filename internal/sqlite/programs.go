@@ -16,6 +16,7 @@ type Program struct {
 	LibraryVersion string
 	ResumeOrdinal  int
 	Active         bool
+	Repeats        bool // a rotation
 }
 
 // ProgramSession is a session with its state and the counts an overview shows.
@@ -43,9 +44,9 @@ type ProgramSlot struct {
 
 // ActiveProgram loads the user's active program; ok is false when there is none.
 func (tx *Tx) ActiveProgram(userID string) (p Program, ok bool, err error) {
-	err = tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
+	err = tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active, repeats
 		FROM programs WHERE user_id = ? AND is_active = 1`, userID).
-		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active)
+		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active, &p.Repeats)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Program{}, false, nil
 	}
@@ -58,9 +59,9 @@ func (tx *Tx) ActiveProgram(userID string) (p Program, ok bool, err error) {
 // Program loads one of the user's programs, active or not.
 func (tx *Tx) Program(userID, programID string) (Program, error) {
 	var p Program
-	err := tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
+	err := tx.tx.QueryRowContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active, repeats
 		FROM programs WHERE user_id = ? AND id = ?`, userID, programID).
-		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active)
+		Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active, &p.Repeats)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Program{}, training.NotFound("", "no such program")
 	}
@@ -72,7 +73,7 @@ func (tx *Tx) Program(userID, programID string) (Program, error) {
 
 // PreviousPrograms lists the user's inactive programs, newest first.
 func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, title, created_at, library_version, resume_ordinal, is_active, repeats
 		FROM programs WHERE user_id = ? AND is_active = 0 ORDER BY created_at DESC, id DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("previous programs: %w", err)
@@ -81,7 +82,7 @@ func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
 	out := []Program{}
 	for rows.Next() {
 		var p Program
-		if err := rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.CreatedAt, &p.LibraryVersion, &p.ResumeOrdinal, &p.Active, &p.Repeats); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -241,8 +242,8 @@ func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) 
 	if _, err := tx.tx.ExecContext(tx.ctx, `UPDATE programs SET is_active = 0 WHERE user_id = ? AND is_active = 1`, userID); err != nil {
 		return SavedImport{}, fmt.Errorf("deactivate program: %w", err)
 	}
-	if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO programs (id, user_id, title, source_document, resume_ordinal, is_active, library_version, created_at)
-		VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, saved.ProgramID, userID, imp.Title, imp.Source, imp.ResumeOrdinal, imp.LibraryVersion, now); err != nil {
+	if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO programs (id, user_id, title, source_document, resume_ordinal, is_active, library_version, repeats, created_at)
+		VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`, saved.ProgramID, userID, imp.Title, imp.Source, imp.ResumeOrdinal, imp.LibraryVersion, imp.Repeats, now); err != nil {
 		return SavedImport{}, fmt.Errorf("insert program: %w", err)
 	}
 	for _, w := range imp.Weeks {
@@ -258,8 +259,12 @@ func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) 
 	}
 	defer func() { _ = insertSlot.Close() }()
 	for _, s := range imp.Sessions {
+		var week, day any // a rotation's session has neither
+		if s.Week > 0 {
+			week, day = s.Week, s.Day
+		}
 		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sessions (program_id, ordinal, week, day, title) VALUES (?, ?, ?, ?, ?)`,
-			saved.ProgramID, s.Ordinal, s.Week, s.Day, nullable(s.Title)); err != nil {
+			saved.ProgramID, s.Ordinal, week, day, nullable(s.Title)); err != nil {
 			return SavedImport{}, fmt.Errorf("insert session: %w", err)
 		}
 		for _, sl := range s.Slots {
