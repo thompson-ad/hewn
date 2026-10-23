@@ -60,3 +60,5 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0035](0035-step-1-build-scaffolding-retired.md) | The step-1 build scaffolding is retired; the repo describes the product, not how it was built |
 | [0036](0036-long-programs-import-in-blocks.md) | A program's size limit is the agent's reply, so Hewn says so up front and in its error |
 | [0037](0037-hewn-words-the-schemas-refusals.md) | Hewn checks a call's arguments against the input schema before the SDK, and words the refusal as its own |
+| [0038](0038-the-agent-builds-programs-from-the-library.md) | The agent may build a program or a one-off from the library when asked; Hewn never generates one or prescribes a load |
+| [0039](0039-one-offs-and-rotations.md) | A one-off workout answers no session; a program without weeks is a rotation counted in passes; a session joins a rotation by re-import |

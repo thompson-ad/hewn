@@ -1,6 +1,6 @@
 # Track Any Program — UX Specification
 
-Status: final UX, and authoritative for behaviour. The UX and edge cases below are settled; `docs/system-design.md` §0.2 says which parts step 1 implements, and `docs/roadmap.md` places the rest.
+Status: final UX, and authoritative for behaviour. The UX and edge cases below are settled; `docs/system-design.md` §0.2 says which parts step 1 implements, and `docs/roadmap.md` places the rest. Revised 2026-10-23 for one-off workouts, rotations and programs the agent builds from the library (decisions 0038, 0039).
 
 ---
 
@@ -8,7 +8,11 @@ Status: final UX, and authoritative for behaviour. The UX and edge cases below a
 
 An agent-first workout tracker. The app stores a user's program, their movement identities, and what they actually did. It exposes read and write operations to whatever agent harness the user chooses. It has no UI of its own and no opinion on how anything is rendered.
 
-Value proposition: **track any program.** The user uploads their own program (markdown, PDF, CSV or spreadsheet), engages with it through their agent, and builds a per-movement progression history that survives across programs.
+Value proposition: **track any program.** The user engages with a program through their agent and builds a per-movement progression history that survives across programs. A program arrives in one of three ways:
+
+1. **Upload.** The user's own program (markdown, PDF, CSV or spreadsheet).
+2. **Keep what you freestyled.** A workout done off any plan is logged as a one-off. If the user liked it, it becomes a session of a rotation, and more sessions can join (§5.7).
+3. **Ask the agent.** The agent builds a program or a one-off from the movement library (§5.8).
 
 ### Scope for v1
 
@@ -16,7 +20,9 @@ Value proposition: **track any program.** The user uploads their own program (ma
 |---|---|
 | One user (the author). Possibly one more sharing the same movement library. | Multi-user product features. |
 | Strength and hypertrophy programs. Sets of load × reps, or timed holds in seconds. | Running, conditioning, distance or calorie measures. |
-| Fixed-list programs: an ordered list of sessions, each an ordered list of movements with sets and a rep or time range. | Rule-based or cyclical programs (percentage schemes, "repeat until you stall"). |
+| Fixed-list programs: an ordered list of sessions, each an ordered list of movements with sets and a rep or time range. | Rule-based programs (percentage schemes, "repeat until you stall"). |
+| Rotations: a list of sessions without weeks that repeats (§6). | Prescribed loads or percentages. |
+| One-off workouts that answer no session. | |
 | One active program at a time. | Concurrent programs. |
 | Agent is the only way in. | Hand-editing raw data, export, history import. |
 
@@ -32,12 +38,12 @@ Two inputs exist and are the canonical examples the design must handle:
 ## 2. Principles
 
 1. **The agent is the interface.** The operations and the agent manual *are* the UX. There are no screens.
-2. **The app stores; the agent interprets.** The app never suggests a load, never decides progression, never renders. It returns facts.
+2. **The app stores; the agent interprets.** The app never suggests a load, never decides progression, never renders, never generates a program. It returns facts. When asked, the agent may build a program or a one-off from the library, never with loads (§5.8).
 3. **Two hero operations.** The session read and the post-workout recap. Everything else exists to support them.
 4. **Confirm before every write, echo after.** The user sees what will be stored, says yes, then sees what was stored.
 5. **Position comes from completed workouts.** No calendar, no planned-session state, no expectation about pace or when sessions happen.
 6. **Movement identity belongs to the user.** The library supplies metadata; it never owns history.
-7. **One-off by default.** A deviation is a one-off until the user promotes it.
+7. **One-off by default.** A deviation applies to its workout only, until the user promotes it.
 8. **Small and dense.** Minimal footprint, no features that aren't on the paths below. Extension points are named in §9 so they aren't precluded.
 
 ---
@@ -48,10 +54,13 @@ Use these terms exactly.
 
 | Term | Meaning |
 |---|---|
-| **Program** | The uploaded fixed list. Weeks → sessions → slots. Replaced wholesale on re-upload. |
-| **Session** | A prescribed unit in the program, identified by position (e.g. Week 3, Day 2). |
+| **Program** | The active list of sessions: weeks → sessions → slots, or a rotation. Replaced wholesale on import. |
+| **Rotation** | A program without weeks. Its sessions repeat in passes and it never completes (§6). |
+| **Pass** | One time through a rotation: it ends when every session has been done or skipped. |
+| **Session** | A prescribed unit in the program, identified by position (e.g. Week 3, Day 2, or Session 2 of a rotation). |
 | **Slot** | A prescribed movement within a session: the movement, number of sets, and a rep or seconds range, in order. |
-| **Workout** | A completed session: what actually happened. Has a date, a gym, performances and notes. |
+| **Workout** | What actually happened in one training session: against a session of the program, or a one-off. Has a date, a gym, performances and notes. |
+| **One-off workout** | A workout that answers no session. Every performance is added work. |
 | **Performance** | One movement done in one workout, with its sets. |
 | **Set** | Load, reps or seconds, side (left / right / none), optional note. |
 | **Movement** | The user's identity for a lift: a name, aliases, and an optional link to a library entry. All history attaches here. |
@@ -71,7 +80,9 @@ Use these terms exactly.
 
 **Leaving the gym, same conversation.** The user sends a voice note describing what happened — loads and reps, anything swapped, dropped or added, how it felt. The agent structures this against the session still in its context, shows the user what it intends to record, waits for a yes, writes once, and echoes what was stored.
 
-**Desk time, whenever.** History questions, program overview, corrections, maintenance (merging duplicate movements, promoting a swap to permanent, updating the profile).
+**Off-plan, whenever.** The user trains something else, no plan, or one the agent built in chat. The recap is the same voice note. The agent logs it as a one-off, or keeps it as a session of a rotation when the user liked it (§5.7).
+
+**Desk time, whenever.** History questions, program overview, corrections, maintenance (merging duplicate movements, promoting a swap to permanent, updating the profile), and asking the agent to build a program (§5.8).
 
 ---
 
@@ -83,7 +94,7 @@ Use these terms exactly.
 
 **Program upload.** The user provides a document. The app:
 
-1. Parses it into weeks → sessions → slots. Each slot captures the movement name, set count, and rep or seconds range, in order. Anything richer in the document (supersets, tempo, coach notes) is not structured; the original document is retained so the agent can consult it.
+1. Parses it into weeks → sessions → slots. Each slot captures the movement name, set count, and rep or seconds range, in order. A document without weeks is a rotation: its days, in order, repeat (§6). Anything richer in the document (supersets, tempo, coach notes) is not structured; the original document is retained so the agent can consult it.
 2. Maps each movement name to one of the user's movements. Exact alias match first. For the rest, the agent proposes matches against the user's movements and the library; the user is asked only about ambiguous ones (flat vs incline, barbell vs smith). Every confirmed match becomes an alias, so later imports are more deterministic. Unmatched names become new movements, linked to a library entry where one fits, otherwise unlinked.
 3. Returns a structural summary — weeks, sessions, unique movements, how many linked to the library, how many were ambiguous — rather than the full program for review.
 4. Asks where the user is in the program. Default is the start. Sessions before that point are treated as completed.
@@ -126,11 +137,15 @@ Then: the agent shows the full intended record; the user confirms; the app store
 
 Recording a workout against a session completes that session, even if slots were dropped. The user can repeat a session if they want; that is a second workout against the same session.
 
+A **one-off workout** answers no session, with or without an active program. Every performance is added work; reasons are optional, since there is nothing to deviate from. It never moves position. Its history lands on the movements like any other workout, so the session read and progression show it.
+
 In the same breath, the agent raises any proposal that the recap has triggered (§8).
 
 ### 5.4 Corrections
 
 "Bench was 7 on the last set" the next morning. The agent fetches the workout, shows the amended record, the user confirms, the app updates it by identifier and echoes. Same confirm-and-echo as any write.
+
+A correction keeps the workout's kind. A one-off stays a one-off, and a workout against a session keeps answering a session of its own program.
 
 ### 5.5 Desk time
 
@@ -146,9 +161,36 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 - **Merge two movements.** All history moves to the survivor; the other's name becomes an alias of the survivor.
 - **Create a movement**, optionally linked to a library entry. Rep unit and laterality come from the library entry or are stated at creation.
 - **Link or re-link** a movement to a library entry. **Add an alias.**
-- **Skip a session**, so it stops being next.
+- **Skip a session**, so it stops being next. In a rotation, a skip counts for the current pass only.
 - **Update the profile.** Whole-document replace or append.
 - **Record bodyweight.**
+
+### 5.7 Going off-plan and keeping a session
+
+Going off-plan is always allowed. When the recap doesn't answer the session in context, or the user says they freestyled, the agent says (when a program is active) that only one program can be active, and offers two choices:
+
+1. **Log it as a one-off** (§5.3). History still lands on the movements.
+2. **Keep it as a session.**
+   - If the active program is a rotation, the user says whether to add the session to it or start a new rotation.
+   - Otherwise, or with no program, it starts a new rotation, which replaces the active program. The import preview names what is replaced.
+
+Keeping a session is two writes, each previewed and confirmed:
+
+1. **Import the rotation.** A new rotation is one day. Adding a session means the active rotation's document with a day appended, imported again. The pass starts over.
+2. **Record the workout against the new session.** It counts as that session's first run.
+
+The new session's slots come from what was done. The agent proposes sets × a range spanning the reps done (8, 8, 7 → 3 × 7–8), counting a per-side movement's sets once, and the user edits it. No loads. The title is the user's word, or one the agent proposes.
+
+### 5.8 Building from the library
+
+The agent builds a program or a one-off when the user asks, and only then. The app supplies the library and stores the result; it never generates anything.
+
+- **Strength and hypertrophy only.** Other goals (running, conditioning) are declined: Hewn tracks strength and hypertrophy.
+- **Library movements only.** Every exercise name is a library name exactly. The import preview lists any name that would become an unlinked movement, and that list is empty before the user sees it.
+- **The profile governs.** Each gym's equipment, injuries and standing rules; library caution tags inform choices.
+- **Sets × a rep or seconds range, never loads.** The library entry's rep range fit is a guide.
+- **A rotation**, unless the user asks for a number of weeks. Either is imported with the same preview → confirm → write.
+- **A one-off** is built in chat with the last performance per movement shown. After training, the recap is logged as a one-off (§5.3).
 
 ---
 
@@ -161,6 +203,13 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 - **Repeats**: a session can have several workouts; the first makes it complete.
 - **Skipping** must be explicit, or an unwanted session stays next forever.
 - **End**: when every session is complete, the session read says the program is complete. The user uploads the next one.
+
+**Rotations** repeat in passes and never complete.
+
+- **Done this pass**: a session with a workout or a skip in the current pass. Workouts and skips count in date order. When every session is done, the next pass begins with none done. Sessions before the resume point count as done in the first pass only.
+- **Next** is the first session in order not done this pass. It is a suggestion: the user may do any session, and doing Session 3 first leaves Session 2 next.
+- **Repeats**: a second workout against a session done this pass is a repeat.
+- **Skipping** counts for the current pass only. The session comes round again next pass.
 
 ---
 
@@ -195,6 +244,15 @@ In the same breath, the agent raises any proposal that the recap has triggered (
 | First session for a movement | No progression to show. The user chooses a load in the gym and reports it. No onboarding question about starting loads. |
 | Warm-ups | Ignored. Programs rarely prescribe them; if mentioned in a recap they are discarded. |
 | RPE / RIR | Not recorded. If mentioned, it goes in a note. |
+| Freestyled while a program is active | The agent says only one program can be active, and offers a one-off or keeping it as a session (§5.7). Nothing is written before the user chooses. |
+| Freestyled with no program | Logged as a one-off, or kept as the first session of a new rotation. |
+| Kept a session, then another later that week | Added to the rotation by importing it again with the day appended. |
+| Rotation done out of order | Allowed. The session done counts for this pass; the earlier undone one stays next. |
+| Rotation session the user doesn't fancy | Skipped for this pass, after the agent asks. |
+| Logged a one-off, later wants to keep it | Keep it as a new session; the logged one-off stays a one-off. |
+| Wants to go back to a replaced program | Upload it again with a resume point. History is unaffected. |
+| Asks for a running or conditioning plan | Declined. Hewn tracks strength and hypertrophy. |
+| Asks for a program | The agent builds it from the library: library names only, no loads, previewed before import (§5.8). |
 
 ---
 
@@ -212,6 +270,8 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - On the third occurrence of the same swap, propose promotion.
 - When a note recurs across workouts, propose adding it to the profile.
 - Ask before skipping a session.
+- When a workout doesn't answer the session in context, offer a one-off or keeping it as a session (§5.7); nothing is written before the user chooses.
+- Build a program or a one-off only when asked: strength and hypertrophy, library names only, sets × ranges, never loads (§5.8).
 - The session read must include, per slot, the last performance per side with its gym, and must flag equipment mismatches for a stated gym.
 - If a voice note is ambiguous, ask before proposing the record.
 
@@ -237,4 +297,4 @@ Not to be built in v1; not to be precluded by v1.
 
 ## 10. Explicitly out of scope for v1
 
-Rest timers. Notifications or anything proactive. Program generation. History import from other apps. Measures beyond reps and seconds. Concurrent programs. Rule-based programs. Export. Hand-editing raw data. Any program edit other than promoting a swap. Any user-facing rendering.
+Rest timers. Notifications or anything proactive. Program generation by the app (the agent may build from the library when asked, §5.8). History import from other apps. Measures beyond reps and seconds. Concurrent programs. Rule-based programs. Export. Hand-editing raw data. Any program edit other than promoting a swap. Any user-facing rendering.

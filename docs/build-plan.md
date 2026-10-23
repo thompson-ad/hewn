@@ -201,7 +201,7 @@ Use the `add-tool` skill for any contract change. Each slice:
 - **Review:** one read-only reviewer subagent, not the author, with three lenses: spec, contract and agent ergonomics, integrity. It confirms each finding in the code. Fix every medium or higher, then re-read and re-test those fixes yourself.
 - **Agent QA:** run the `agent-qa` skill over §4 and the new §8, graded by its independent judge. Every row passes. Record the run in the QA script.
 - **Owner, not blocking:** in Claude.ai, ask Hewn "what are your rules?" and note whether the manual arrives cut. Record it in decision 0039 or a new record.
-- **Owner go-ahead:** tag `v0.2.0` and run `make baseline`. Then delete this file, saying so in a decision record (as 0035 did).
+- **Owner go-ahead:** tag `v0.2.0` and run `make baseline`. Then delete this file and its line in `CLAUDE.md`'s reading order, saying so in a decision record (as 0035 did).
 
 ## 7. Ledger
 

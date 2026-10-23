@@ -1,6 +1,6 @@
 # Hewn — Roadmap
 
-Status: rev 4, 2026-10-04 (step order and §6 added the same day). Companion to `docs/system-design.md`. Step 1 shipped as `v0.1.0` on 2026-10-14. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
+Status: rev 5, 2026-10-23 (step 3 widened with rotations from step 6 and programs the agent builds from the library; decisions 0038, 0039). Companion to `docs/system-design.md`. Step 1 shipped as `v0.1.0` on 2026-10-14. Step 3 is being built from `docs/build-plan.md`. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
 
 ## 1. The vision and the first step
 
@@ -25,15 +25,18 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 - **Evidence (2026-10-19, decision 0036):** a 30-week program with a demo-link column (about 21,000 tokens of arguments) is more than an agent can write into one tool call; without the links (about 10,000 tokens) it imports. Until staging exists, long programs import a block of weeks at a time with `resume_at`. The owner judges programs this long rare, so staging stays here rather than moving earlier.
 - **Check:** one new table; one optional input; new tools only. ✅
 
-### Step 3 — Workouts beyond the program
+### Step 3 — Workouts beyond the program, rotations, and programs from the library
 
-*Vision:* "create a workout on the fly via chat". *Moved ahead of proposals in rev 4 because it is the distribution enabler (§6).*
+*Vision:* "create a workout on the fly via chat". *Moved ahead of proposals in rev 4 because it is the distribution enabler (§6). Widened in rev 5 (decisions 0038, 0039); built from `docs/build-plan.md`.*
 
-- **User gets:** a workout that answers no session: a leg day the agent has just composed in chat, a session at a friend's gym with no plan, a one-off test day. History still lands on movements, so progression and the session read's "last performance" include it. This is what lets the agent say, right after writing a plan, "want me to save this to Hewn so you can log it afterwards and see it next time?" That sentence is the moment a host would recommend Hewn, and today Hewn cannot store what it refers to.
-- **Schema:** none. `workouts.program_id` and `workouts.ordinal` are already nullable (design §4). A session-less workout's performances are all status `added` (slot and prescribed are null, as the CHECKs already allow).
-- **Tools, changed:** `record_workout` and `update_workout` make `session` optional. `WorkoutOut.session`, `PastPerformance.session` and `list_recent_workouts` rows are already typed `SessionOut | null` and `program_id: ID | null`; step 1 never returns null there, step 3 does. `get_progression` and `get_next_session` need no change.
-- **Optional:** a `compose_session` read tool that turns a chat description into a validated slot list the agent can show before the workout, so "today's workout from chat" has the same preview shape as a program session, and a saved composed session can be logged against later in the day.
-- **Check:** no schema change; one required input relaxed to optional; outputs already nullable. ✅
+- **User gets:**
+  - **One-off workouts.** A workout that answers no session: a leg day the agent has just composed in chat, a session at a friend's gym with no plan, a one-off test day. History still lands on movements, so progression and the session read's "last performance" include it. This is what lets the agent say, right after writing a plan, "want me to save this to Hewn so you can log it afterwards and see it next time?" That sentence is the moment a host would recommend Hewn.
+  - **Rotations**, moved here from step 6. A program without weeks repeats in passes and never completes. Uploaded "Day A / Day B" programs import as one. A freestyled session the user liked becomes a rotation's session, and a session joins the rotation by re-importing it with the day appended.
+  - **Programs and one-offs built from the library.** The agent builds them when asked, under the manual's rules: library names only, strength and hypertrophy, never loads. The server is unchanged.
+- **Schema:** `programs.repeats` (a column with a default) and a new table `rotation_skips`. `workouts.program_id` and `workouts.ordinal` were already nullable. A one-off's performances are all status `added` (slot and prescribed are null, as the CHECKs already allow).
+- **Tools, changed:** `record_workout` and `update_workout` make `session` optional. `WorkoutOut.session`, `PastPerformance.session` and `list_recent_workouts` rows were already typed `SessionOut | null` and `program_id: ID | null`; step 3 returns null there. `Position` gains `pass`, and `ImportPlan` and `get_program` gain `repeats`. The parser accepts documents without weeks.
+- **Not in this step:** an `add_session` tool (re-import is enough until the pass restart bites), attaching a logged one-off to a session, reactivating a replaced program, and the `compose_session` read tool, which would save a one-off plan before the workout so it can be logged against later.
+- **Check:** one column with a default and one new table; one required input relaxed to optional; output fields added; the grammar widened, not changed. ✅
 
 ### Step 4 — Write hardening
 
@@ -58,10 +61,10 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 
 *UX refs:* §1 scope "rule-based or cyclical programs" (out), §10. *Vision:* "track any program".
 
-- **User gets:** programs without weeks (A/B rotations, "Day A / Day B / Day C, repeat"), programs with prescribed loads or percentages, and a place for the agent to keep its reading of rule-based schemes.
-- **Schema:** `slots` gains nullable `prescribed_load`, `prescribed_load_unit`, `prescribed_pct` (and `pct_of`, e.g. a training max stored in the profile or a new `maxes` table). `programs` may gain a nullable `rules` text column where the agent stores its interpretation of "repeat until stall" so it survives context loss. `sessions.week`/`day` are already nullable and `program_weeks` is already optional per session.
-- **Parser:** the grammar accepts `## Session N` and `## Day A` without a week header, and a load column (`Sets × Reps @ Load`).
-- **Tools, changed:** `Prescription` gains optional load fields; `get_program` already groups sessions without a week under `week: null`; `SessionRef {ordinal}` already works.
+- **User gets:** programs with prescribed loads or percentages, weekly blocks that repeat, and a place for the agent to keep its reading of rule-based schemes. (Programs without weeks moved to step 3 in rev 5.)
+- **Schema:** `slots` gains nullable `prescribed_load`, `prescribed_load_unit`, `prescribed_pct` (and `pct_of`, e.g. a training max stored in the profile or a new `maxes` table). `programs` may gain a nullable `rules` text column where the agent stores its interpretation of "repeat until stall" so it survives context loss. A weekly block that repeats sets step 3's `programs.repeats`.
+- **Parser:** the grammar accepts a load column (`Sets × Reps @ Load`).
+- **Tools, changed:** `Prescription` gains optional load fields.
 - **Check:** nullable columns; optional fields; grammar widened not changed. ✅
 - **Concurrent programs** (UX §1 out of scope) would be a later sub-step: replace the `one_active_program` unique index with a `programs.status` column. That is the first change that is **not rollback-safe** for the previous binary (it assumes one active program), so it ships as two deploys: a binary that tolerates both shapes, then the migration. Record that decision when it comes.
 
@@ -118,11 +121,11 @@ A builder's check before touching a shared type, a table or a tool schema: find 
 | No program edits | A recurring swap means re-importing with the substitute written in | Step 5 |
 | Deploy has no automatic rollback | `make rollback SHA=` is one command; the health check tells you to run it | Only if deploys become frequent |
 | Ops config is validated on the host, not in CI | A bad Caddyfile or unit fails at `make provision`, which is run by a person watching | Only if a second server appears |
-| `WorkoutOut.session` is typed nullable but never null | Agents see a nullable field that is always set | Step 3 makes it true |
+| `WorkoutOut.session` is typed nullable but never null | Agents see a nullable field that is always set | Step 3 (a one-off's is null) |
 
 ## 5. What Hewn will not do
 
-Unchanged from UX §10: rest timers, notifications or anything proactive, program generation, history import from other apps, measures beyond reps and seconds (until step 6 adds load prescriptions, which are still reps and seconds *done*), hand-editing raw data, any user-facing rendering of training data outside an agent host. The precise form of the last one is decision 0014: **the tools are the only way data changes.** A landing page explains; a host-rendered widget displays tool output; an account page reads and deletes; none of them is a second write path for training data. And the constant across every step: **the app never advises.** It stores facts and returns them; the agent and the user decide.
+Unchanged from UX §10: rest timers, notifications or anything proactive, program generation by the app (decision 0038: the agent may build a program from the library when asked; Hewn never generates one or prescribes a load), history import from other apps, measures beyond reps and seconds (until step 6 adds load prescriptions, which are still reps and seconds *done*), hand-editing raw data, any user-facing rendering of training data outside an agent host. The precise form of the last one is decision 0014: **the tools are the only way data changes.** A landing page explains; a host-rendered widget displays tool output; an account page reads and deletes; none of them is a second write path for training data. And the constant across every step: **the app never advises.** It stores facts and returns them; the agent and the user decide.
 
 ## 6. Distribution: how hosts recommend Hewn
 
@@ -136,7 +139,7 @@ Researched 2026-10-04 against the primary developer documentation of both platfo
 
 **What both reward**, and step 1 already does: one server on the product's own domain; read and write tools separated; `title` plus `readOnlyHint` or `destructiveHint` on every tool; narrow, accurate descriptions that describe rather than steer the model (decision 0015); minimal data; no reading of conversation history; actionable errors; OAuth with PKCE, resource indicators, DCR and CIMD.
 
-**Positioning vocabulary** for the listing, the skill's description and the "not for" sentences. For: log a workout · track a program · what did I lift last time · save this plan · leg day, push day, a session for today · remember my PRs. Not for: choosing loads, writing programs, coaching advice, nutrition. The manual states the philosophy; the listing needs the words.
+**Positioning vocabulary** for the listing, the skill's description and the "not for" sentences. For: log a workout · track a program · what did I lift last time · save this plan · keep this session · leg day, push day, a session for today · build me a program from the library · remember my PRs. Not for: choosing loads, coaching advice, nutrition, running or conditioning. (Rev 5 dropped "writing programs": decision 0038.) The manual states the philosophy; the listing needs the words.
 
 **Sign in with ChatGPT** is a limited trial for selected commercial partners and, inside a plugin, sits inside the connector's own OAuth rather than replacing it: two transactions, with the plugin still issuing its own tokens. Not a dependency. If it opens up, AuthKit can add it as an upstream identity provider so ChatGPT users skip a second account.
 

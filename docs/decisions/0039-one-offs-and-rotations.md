@@ -1,0 +1,24 @@
+# 0039 — A one-off workout answers no session; a program without weeks is a rotation counted in passes; a session joins a rotation by re-import
+
+- **Status:** accepted
+- **Date:** 2026-10-23
+- **Context:**
+  - The owner wants to keep what they freestyled. Go to the gym, do what they fancy, log it, and if they liked it, do it again next time, with more sessions that week joining the same program.
+  - Hewn allows one active program, and a freestyled session must not violate that.
+  - Decision 0006 made a workout's session nullable for exactly this. Decision 0005 made week and day labels so programs without weeks need no schema change.
+  - Roadmap step 6 planned rotations. Step 3 planned session-less workouts.
+- **Decision:**
+  - **One-off.** `record_workout` without `session` records a workout that answers no session, with or without an active program. Every performance is `added`, a reason is optional, and position does not move. A correction keeps the workout's kind, so a one-off can't later be attached to a session.
+  - **Going off-plan.** With a program active, the agent offers a one-off or keeping the session. Keeping it starts a new rotation, which replaces the active program after the preview names it, or joins the active rotation.
+  - **Rotation.** A document without weeks is a rotation (`programs.repeats`).
+    - Its workouts and skips are walked in date order. Each marks its session done in the current pass, and a pass ends when every session is done.
+    - Next is the first session not done this pass, as a suggestion only: any order is allowed.
+    - A skip counts for the pass it falls in (`rotation_skips`, no unique key).
+  - **Joining a rotation.** A session joins by re-importing the rotation with the day appended. There is no `add_session` tool. The kept workout is then recorded against the new session, so it counts as that session's first run.
+- **Consequences:**
+  - Two small migrations that only add, no new tool, and outputs that only widen (`Position.pass`, `repeats`). Step 3 and the rotation part of step 6 land together.
+  - **Re-import starts a new program,** so its first pass starts empty. In the owner's case (each session kept on the day it was done), next is the same as an in-place append would give. It differs only when a session is added halfway through a pass in an established rotation: next returns to session 1, and the user can pick another.
+  - `get_program` shows only the latest version, and a replaced program can't be reactivated (upload it again with `resume_at`).
+  - **Rejected:** concurrent programs, because they're the first change that isn't rollback-safe (roadmap step 6); a fewest-done-first rule, under which a session added late would be next several times running; and a fixed program length, which ends a freestyle program arbitrarily.
+  - An `add_session` tool, attaching a one-off later, or reactivating a program can each be added later as a new tool or an optional input.
+- **Links:** UX §1, §3, §5.3, §5.4, §5.7, §6, §7; design §0.4, §4, §5.2–§5.6, §7.3, §7.4; roadmap step 3, step 6; decisions 0005, 0006, 0023, 0038; `docs/build-plan.md`.

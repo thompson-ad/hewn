@@ -44,6 +44,19 @@ How the design got here (revisions 2.1 to 4) is in git at `v0.1.0`; the reasons 
 
 Everything deferred is a new tool, a new table, or a new optional field. Nothing in step 1 has to change to add it.
 
+### 0.4 Step 3: one-off workouts, rotations, programs from the library
+
+Built from `docs/build-plan.md` (decisions 0038, 0039). It adds UX §5.3's one-off workouts, §5.7 going off-plan, §5.8 building from the library, §6's rotations and §7's rows for them.
+
+| Change | Where |
+|---|---|
+| `session` optional on `record_workout` and `update_workout`; a correction keeps the workout's kind | §5.5, §7.3 |
+| A document without weeks is a rotation; `programs.repeats` | §4, §5.2, §5.3 |
+| Rotation position by pass; `Position.pass` | §5.4, §7.3 |
+| Rotation skips count for one pass; `rotation_skips` | §4, §5.6 |
+| Adding a session to a rotation re-imports it; no new tool | §5.3, decision 0039 |
+| Building from the library is manual guidance only; the server is unchanged | §8, decision 0038 |
+
 ### 0.3 Decisions carried from rev 2.1
 
 | # | Decision | Where |
@@ -55,7 +68,7 @@ Everything deferred is a new tool, a new table, or a new optional field. Nothing
 | 5 | Programs arrive as canonical markdown. The agent converts other formats into it. The app parses deterministically and keeps the submitted text. | §5.2 |
 | 6 | The profile is opaque text apart from units and timezone. Gym equipment lives in the profile; the agent uses it with `search_library`. | §7.4 |
 | 7 | Reads return only the library fields the UX spec relies on. The app never suggests a load. | §7.4 |
-| 8 | In step 1 every workout answers a session of the active program. Extra work is an *added* performance. | §5.5 |
+| 8 | In step 1 every workout answers a session of the active program. Extra work is an *added* performance. Since step 3 a workout may answer none (a one-off). | §5.5 |
 | 9 | For unilateral slots, "3 × 8–10" means three sets per side. | §5.5 |
 | 10 | Import continues history: a document name that matches a library entry resolves to the user's existing movement linked to it, if there is exactly one. | §5.1 |
 | 11 | Programs are immutable and never deleted. Replacing one deactivates it. | §5.3 |
@@ -221,8 +234,8 @@ The full DDL lives in `internal/sqlite/migrations/0001_init.sql`.
 - **Extensible enums** (measure units, deviation reasons, load units) are validated in Go, not with `CHECK`. Fixed ones use `CHECK`.
 - **Every query filters by user**, directly or through an owned parent. Every exported `sqlite` method takes `userID`.
 - **The schema version is `PRAGMA user_version`.** There is no migrations table.
-- **Sessions are identified by `(program_id, ordinal)`.** `week` and `day` are labels, present on every session step 1 can import, nullable so later programs need not have them.
-- **A workout's session reference is nullable.** Step 1 tools require it; the schema does not (roadmap step 3).
+- **Sessions are identified by `(program_id, ordinal)`.** `week` and `day` are labels, present on every session of a weekly program and null in a rotation.
+- **A workout's session reference is nullable.** It is null for a one-off workout.
 
 ```sql
 CREATE TABLE users (
@@ -381,6 +394,27 @@ CREATE INDEX bodyweight_by_user    ON bodyweight_entries(user_id, measured_on);
 CREATE INDEX bodyweight_by_workout ON bodyweight_entries(workout_id);
 ```
 
+Later migrations, one file each:
+
+```sql
+-- 0002_program_repeats.sql
+ALTER TABLE programs ADD COLUMN repeats INTEGER NOT NULL DEFAULT 0 CHECK (repeats IN (0,1));   -- 1 = a rotation (§5.4)
+
+-- 0003_rotation_skips.sql: each skip counts for the pass it falls in (§5.4), so there is no unique key
+CREATE TABLE rotation_skips (
+  id         TEXT PRIMARY KEY,                 -- rsk_
+  program_id TEXT NOT NULL,
+  ordinal    INTEGER NOT NULL,
+  reason     TEXT,
+  skipped_on TEXT NOT NULL CHECK (skipped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),   -- today in the profile's timezone
+  created_at TEXT NOT NULL CHECK (created_at GLOB '…Z'),
+  FOREIGN KEY (program_id, ordinal) REFERENCES sessions(program_id, ordinal)
+) STRICT;
+CREATE INDEX rotation_skips_by_session ON rotation_skips(program_id, ordinal);
+```
+
+An older binary boots on both: it never reads `repeats` or `rotation_skips`, and treats a rotation as a fixed list.
+
 (`'…Z'` abbreviates the RFC3339 GLOB given in the conventions. Write it in full in the DDL.)
 
 ---
@@ -433,8 +467,19 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 - **Tables** are runs of lines starting with `|`: row 1 header, row 2 separator. The name column is the first header containing `exercise`, `movement` or `lift`, or equal to `name`. The prescription column is the first header containing `sets`, `reps`, `prescription` or `dose`. A table missing either column, or outside a day section (the index table), is ignored with a warning that gives its line.
 - **Name cell**: replace `[text](url)` with `text`, strip `*`, `_` and backticks, trim.
 - **Prescription cell**: lowercase and trim, then match `^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`. Gives sets, min, max (= min if absent) and unit (seconds if the suffix is present). A per-side suffix is accepted and ignored; laterality comes from the movement.
-- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week; week without days or day without slots; no weeks; sets outside 1–20, reps outside 1–200, seconds outside 1–3600; an exercise name, week title or day title over 200 characters; document over 1,000,000 bytes (its error's hint says to leave out link-only columns or import a block of weeks with `resume_at`; decision 0036).
-- **Program order**: sessions sorted by (week, day) and numbered `ordinal` 1..N. Every session from this grammar carries week and day.
+- **Rotations**: a document with no week header and at least one day header is a rotation (`Document.Repeats`). Day headers and tables are as above; there are no week notes.
+
+  ```markdown
+  # Freestyle
+  ## Day 1 — Push
+  | Exercise | Sets × Reps |
+  |---|---|
+  | Flat BB Bench Press | 3 × 7–8 |
+  ## Day 2 — Pull
+  …
+  ```
+- **Errors**, collected in full with line numbers: unparseable prescription; empty name; duplicate week, or duplicate day within a week or a rotation; week without days or day without slots; no days (`no days: the document needs at least one "## Day N" header`); in a document with any week header, a day before the first one (today's error with `; a program has weeks throughout or none` appended); sets outside 1–20, reps outside 1–200, seconds outside 1–3600; an exercise name, week title or day title over 200 characters; document over 1,000,000 bytes (its error's hint says to leave out link-only columns or import a block of weeks with `resume_at`; decision 0036).
+- **Program order**: sessions sorted by (week, day), or by day in a rotation, and numbered `ordinal` 1..N. A weekly program's sessions carry week and day. A rotation's carry neither, since the schema keeps the two together (§4); the day number only orders them, and outputs label them `Session N`.
 - **Reference fixture facts** (assert in the golden test):
 
   | Fact | Value |
@@ -447,7 +492,7 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
   | Ordinal 3 = Week 1 Day 3, slot 6 | `Side Plank`, 2 × 30–45 seconds |
   | Index table | ignored with one warning |
 
-- **Fuzz targets** `FuzzParse` and `FuzzPrescription`, seeded with the 31 fixture files and every error case: no panics; deterministic; every problem's line lies within the document; accepted documents respect the bounds; ordinals run 1..N.
+- **Fuzz targets** `FuzzParse` and `FuzzPrescription`, seeded with the 31 fixture files, a rotation fixture and every error case: no panics; deterministic; every problem's line lies within the document; accepted documents respect the bounds; ordinals run 1..N; `Repeats` holds exactly when there are no weeks.
 
 ### 5.3 Import (`import_program`, one call, previewable)
 
@@ -458,11 +503,13 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
    - `unresolved` names are **planned as unlinked movements**, named as written, with `rep_unit` taken from the name's slots (if the slots disagree, `invalid_input` asking for a resolution) and `laterality` `bilateral`. They are listed under `unlinked` in the plan and raise a warning, so the agent can search the library and re-preview with resolutions, or ask the user.
    - `ambiguous` names are `invalid_input`, listing candidates. The agent asks the user and passes `{id}`.
    - A resolution that points a name at movement B when the name's key already aliases movement A is `conflict` (*the name already means A; pass {id: A} or omit the resolution*).
-3. `resume_at` (a `SessionRef`) must name a session in the document; default ordinal 1.
-4. **Plan**: counts by status (`alias`, `library_existing`, `library_new`, `unlinked_new`); the `unlinked` names; aliases to add (every document name → its movement, skipping keys already pointing there); the active program being replaced, with its completed count; the resume point and how many sessions it marks complete.
+3. `resume_at` (a `SessionRef`) must name a session in the document; default ordinal 1. A rotation's sessions have no labels, so only `{ordinal}` finds one, and the sessions before it count as done in the first pass only (§5.4).
+4. **Plan**: whether it is a rotation (`repeats`; `weeks` is 0); counts by status (`alias`, `library_existing`, `library_new`, `unlinked_new`); the `unlinked` names; aliases to add (every document name → its movement, skipping keys already pointing there); the active program being replaced, with its completed count; the resume point and how many sessions it marks complete.
 5. **Warnings**: a slot's unit differs from its movement's `rep_unit`; unlinked movements planned.
 
-**Commit**, in one `db.Write`: create planned movements (each with its own-name alias); add document-name aliases; deactivate the old active program; insert the program, weeks, sessions and slots with `library_version`; return the committed record.
+**Commit**, in one `db.Write`: create planned movements (each with its own-name alias); add document-name aliases; deactivate the old active program; insert the program (with `repeats`), weeks, sessions and slots with `library_version`; return the committed record.
+
+**A session joins a rotation by re-import** (decision 0039). The agent fetches the active rotation's source (`get_program` with `include_source_document`), appends a day and imports the whole document. That is a new program replacing the old one, so its first pass starts empty. Workouts against the old program keep their history.
 
 **Size in practice** (decision 0036). The whole document travels in one tool call, and the agent writes it twice (the preview, then the import), so the real ceiling is how much an agent can write in one reply, not the 1 MB limit. Measured on 2026-10-19 with the reference program: thirty weeks with a demo-link column (77 KB of arguments, about 21,000 tokens) was cut off mid-reply three times and never reached the server; the same program without the link column (36 KB, about 10,000 tokens) imported. Link-only columns carry nothing Hewn keeps, because demo links come from the library, so the manual and the tool description say to leave them out, and to import a longer program a block of weeks at a time with `resume_at`. A staged import that takes a long program in pieces is roadmap step 2.
 
@@ -475,11 +522,30 @@ Parsing (`programdoc.Parse(src string) (Document, []Problem)`, pure):
 - **Labels**: `SessionLabel` renders `Week 3 Day 2` when week and day are present, else `Session 8`. Effects use it.
 - No date, calendar or elapsed time affects position.
 
+**Rotations** (`programs.repeats = 1`) never complete. A pure function takes the sessions, the resume ordinal and the rotation's events (its workouts and `rotation_skips`, each with ordinal, date, `created_at` and id), and returns the position and each session's status:
+
+- **Walk** the events in order of (date, `created_at`, id), where a workout's date is `performed_on` and a skip's is `skipped_on`. Each event marks its session done in the current pass. When every session is done, the pass number goes up and the next pass starts empty. Pass 1 starts with the sessions before the resume ordinal done.
+- **Next**: the first session in order not done in the current pass. Never null, so `program_complete` is always false.
+- **`completed_sessions`**: the sessions done in the current pass. **`pass`**: the current pass, from 1.
+- **Status**, per current pass: `completed` (a workout this pass), `skipped` (a skip this pass), `before_resume` (pass 1 only), `pending`. `get_next_session`'s `completed` is the same.
+
+Example, sessions 1 Push, 2 Pull, 3 Legs:
+
+| Event | Done this pass | Pass | Next |
+|---|---|---|---|
+| import | {} | 1 | 1 |
+| workout on 1 | {1} | 1 | 2 |
+| workout on 3 | {1, 3} | 1 | 2 |
+| skip 2 | {} | 2 | 1 |
+| workout on 2 | {2} | 2 | 1 |
+
+Dates only order events; elapsed time still moves nothing. A backdated workout lands in the pass its date falls in, and every write recomputes from the events.
+
 ### 5.5 Workouts: normalising a recap (`record_workout`, `update_workout`)
 
 The input is a `WorkoutIn` (§7.3), normalised in this order:
 
-1. **Session**: `session` is required in step 1 and must be in the active program; otherwise `no_active_program` or `not_found`.
+1. **Session**: when given, it must be in the active program; otherwise `no_active_program` or `not_found`. When absent, the workout is a **one-off**, with or without an active program: every performance must be `added` (otherwise `invalid_input` on `performances[i].status`, saying a one-off has no slots), a reason is optional, and position does not move.
 2. **Date**: `performed_on` defaults to today in the profile's timezone (in `update_workout`, to the workout's stored date: decision 0029); must be on or before today.
 3. **Gym**: required, non-empty after trimming.
 4. **Performances**, in input order (`position` = index + 1):
@@ -489,7 +555,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
    | `done` | required | optional; if given it must be the slot's movement | — | ≥ 1 |
    | `swapped` | required | required, and different from the slot's movement | required | ≥ 1 |
    | `dropped` | required | must be absent | required | must be absent |
-   | `added` | must be absent | required | required | ≥ 1 |
+   | `added` | must be absent | required | required against a session; optional in a one-off | ≥ 1 |
 
    - Each slot appears at most once. **Every slot of the session must appear.** The error lists each missing slot by position and document name.
    - **Movement refs** resolve per §5.1. In a recap an `unresolved` `{name}` is `invalid_input` with the hint *use {create: …} or a movement id*. A `{create}` is planned and validated here, created only on commit.
@@ -497,10 +563,10 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 5. **Sets**, each at position index + 1: `unit` defaults to the movement's `rep_unit` and must equal it. Reps are whole numbers 0–1000; seconds 0–7200. A unilateral movement must give `side` `left` or `right` (error: *record left and right sets separately*); other movements use `none` or omit it. `load` is optional; null means not recorded. If present, `load_unit` defaults to the profile's units. `load_unit` without `load` is invalid. Negative load means assisted.
 6. **Bodyweight**: optional `{value > 0, unit = profile units by default}`; becomes a `bodyweight_entries` row dated `performed_on` and linked to the workout.
 7. **Notes**: trimmed; empty becomes null.
-8. **Warnings** (non-blocking): the session is already completed (this is a repeat); a workout for the same session on the same date exists (possible duplicate); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
-9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2`; `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`.
+8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done this pass (this is a repeat); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
+9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2`; `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
 
-`update_workout` takes the same input plus `workout_id`. In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
+`update_workout` takes the same input plus `workout_id`. **It keeps the workout's kind**: on a one-off, a given `session` is `invalid_input` (a one-off can't be moved to a session); on a workout against a session, an absent `session` is `invalid_input` (give its session), and the session must be in the workout's own program (decision 0023). In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
 
 `delete_workout` cascades to performances, sets and the linked bodyweight entry. If nothing else completes that session, the effects include `Week 3 Day 2 becomes incomplete again`.
 
@@ -511,6 +577,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
   - If the movement has **no performances**, linking adopts the entry's `rep_unit` and `laterality` (this is how an import-created unlinked movement gets corrected). If it has history, they are kept and a warning says they differ from the entry.
   - Linking to an entry already linked by another of the user's movements is allowed with a warning (*two movements now share this entry; names matching it will be ambiguous*).
 - **`skip_session(session, skipped=true, reason?)`**: active program only. With `skipped=true`, a session that has a workout is `conflict`; a `before_resume` or already-skipped session is `conflict`. With `skipped=false`, the skip is removed; none → `not_found`. The effects are `Skips <session>[ (<reason>)]` or `Unskips <session>`, then the next session only when it changes, as for the other writes (decision 0034).
+  - **In a rotation** the skip is a `rotation_skips` row dated today and counts for the current pass only (§5.4). A session done or skipped in the current pass is `conflict`. With `skipped=false`, the session's skip in the current pass is removed; none → `not_found`.
 - **`update_profile(mode, body?, units?, timezone?)`**: `replace` sets body to the input (required, may be empty); `append` sets body to trimmed old + `\n\n` + trimmed input. `units` ∈ {kg, lb}; `timezone` must be accepted by `time.LoadLocation`.
 
 ### 5.7 Dates, units, bodyweight
@@ -601,21 +668,22 @@ type MovementRef   = { id?: ID, name?: string, create?: { name?, library_id?, re
 type Prescription  = { sets, min, max, unit: MeasureUnit }
 type SetIn  = { side?: Side, value: number, unit?: MeasureUnit, load?: number | null, load_unit?: LoadUnit, notes?: string }
 type SetOut = { position, side: Side, value, unit: MeasureUnit, load: number | null, load_unit: LoadUnit | null, notes: string | null }
-type PerformanceIn  = { slot?: number, status: Status, movement?: MovementRef, reason?: Reason, notes?: string, sets?: SetIn[] }
+type PerformanceIn  = { slot?: number, status: Status, movement?: MovementRef, reason?: Reason, notes?: string, sets?: SetIn[] }  // reason optional on added work in a one-off
 type PerformanceOut = { id?: ID, position, slot: number | null, status: Status, movement: MovementBrief | null,
                         prescribed: MovementBrief | null, reason: Reason | null, notes: string | null, sets: SetOut[] }
-type WorkoutIn  = { session: SessionRef, performed_on?: LocalDate, gym: string, notes?: string,
+type WorkoutIn  = { session?: SessionRef, performed_on?: LocalDate, gym: string, notes?: string,   // no session: a one-off
                     bodyweight?: { value, unit?: LoadUnit }, performances: PerformanceIn[] }
-type WorkoutOut = { id?: ID, program_id: ID | null, session: SessionOut | null, performed_on: LocalDate,   // null only for session-less workouts (roadmap step 3); never null in step 1
+type WorkoutOut = { id?: ID, program_id: ID | null, session: SessionOut | null, performed_on: LocalDate,   // both null for a one-off
                     gym, notes: string | null, bodyweight: { value, unit: LoadUnit } | null, performances: PerformanceOut[] }
 type PastPerformance = { workout_id: ID, performed_on: LocalDate, gym, program_id: ID | null, session: SessionOut | null,
                          status: Status, movement: { id: ID, name },
                          prescribed: { id: ID, name } | null,   // the slot's movement, only when swapped (decision 0031)
                          reason: Reason | null,                  // why it was swapped or added; null when done
                          sets: SetOut[], notes: string | null }
-type Position  = { next: SessionOut | null, completed_sessions, total_sessions, program_complete: boolean }
+type Position  = { next: SessionOut | null, completed_sessions, total_sessions, program_complete: boolean,
+                   pass: number | null }   // a rotation's current pass, from 1; null for a weekly program. In a rotation, completed_sessions counts this pass and next is never null
 type Profile   = { units: LoadUnit, timezone, body, updated_at }
-type ImportPlan = { title, weeks, sessions, slots, unique_names,
+type ImportPlan = { title, repeats: boolean, weeks, sessions, slots, unique_names,   // repeats: a rotation (weeks is 0)
                     resolved: { alias, library_existing, library_new, unlinked_new },
                     unlinked: string[],                                  // names that will become unlinked movements
                     aliases_to_add, resume_at: SessionOut, sessions_marked_complete,
@@ -623,7 +691,7 @@ type ImportPlan = { title, weeks, sessions, slots, unique_names,
 type Committed<T> = { mode: "committed", record: T, effects: string[], warnings: string[] }   // embedded in write outputs
 ```
 
-`?` means an optional input (tagged `omitzero`) or an absent output; `| null` means always present but possibly null. Outputs never return a bare `SessionRef`; they return `SessionOut`, so the agent always sees the ordinal and the labels together. `program_id` and `session` on workout outputs are typed nullable from day one so roadmap step 3 (session-less workouts) adds no output change; step 1 never returns null there.
+`?` means an optional input (tagged `omitzero`) or an absent output; `| null` means always present but possibly null. Outputs never return a bare `SessionRef`; they return `SessionOut`, so the agent always sees the ordinal and the labels together. `program_id` and `session` on workout outputs were typed nullable from day one so that step 3's one-off workouts added no output change.
 
 ### 7.4 Tool catalogue (16 tools, served in name order)
 
@@ -633,7 +701,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 **Programs**
 
-- **`import_program`** — Write. Description carries the grammar summary from §8 and the WRITE sentence.
+- **`import_program`** — Write. Description carries the grammar summary from §8 and the WRITE sentence. After the prescriptions sentence it says, verbatim: "Without week headers, the days form a rotation that repeats in day order and never completes."
   - In: `{markdown, title?, resolutions?: [{name, movement: MovementRef}], resume_at?: SessionRef}`
   - Out: `Committed<ImportPlan & {program: {id, title, library_version}, movements_created: {linked, unlinked}, aliases_added}> & {position}`
   - Preview `record` is the `ImportPlan`. There is no slot listing in either.
@@ -642,22 +710,22 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
   - Out:
     ```ts
     { status: "ok" | "no_active_program",
-      program: {id, title, created_at, library_version, resume_at: SessionOut} | null, position: Position | null,
+      program: {id, title, created_at, library_version, resume_at: SessionOut, repeats: boolean} | null, position: Position | null,
       weeks: [{week: number | null, title, notes, sessions: [{ordinal, day: number | null, title, slot_count, status, workout_count, last_performed_on}]}],
       week_detail?: {week, title, notes, sessions: [{ordinal, day, title, status, slots: [{position, document_name, movement: MovementBrief, prescription}]}]},
       previous_programs: [{id, title, created_at}], source_document?: string }
     ```
-    Sessions without a week (none in step 1) are grouped under `week: null`.
-- **`skip_session`** — Write. In: `{session: SessionRef, skipped?: boolean (default true), reason?}`. Out: `Committed<{session: SessionOut, status}> & {position}`.
+    A rotation's sessions are grouped under `week: null`, and each `status` is for the current pass.
+- **`skip_session`** — Write. In: `{session: SessionRef, skipped?: boolean (default true), reason?}`. Out: `Committed<{session: SessionOut, status}> & {position}`. Its description says that in a rotation a skip counts for the current pass only.
 
 **Workouts**
 
 - **`record_workout`** — Write. Description, verbatim:
 
-  > Post-workout recap. Records what the user did against one session of the active program: one performance per slot (done, swapped or dropped, with a reason) plus any added work, each with sets of actual reps or seconds and external load, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.
+  > Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds and external load, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.
 
   - In: `WorkoutIn`. Out: `Committed<WorkoutOut> & {position}`.
-- **`update_workout`** — WriteDestructive. In: `WorkoutIn & {workout_id}`. Out: as `record_workout`.
+- **`update_workout`** — WriteDestructive. In: `WorkoutIn & {workout_id}`. Out: as `record_workout`. A one-off stays a one-off, and a workout against a session keeps one (§5.5).
 - **`delete_workout`** — WriteDestructive. In: `{workout_id}`. Out: `Committed<WorkoutOut> & {position}`.
 - **`get_workout`** — Read. In: `{workout_id}`. Out: `WorkoutOut`.
 - **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (default 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
@@ -678,7 +746,8 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
                          last_performances: PastPerformance[]}]} | null,
       bodyweight: {value, unit, measured_on} | null, profile: Profile, manual: {version, text} }
     ```
-  - `last_performances` holds the slot movement's history across any program, newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
+  - `last_performances` holds the slot movement's history across any program and one-offs (`session: null`), newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
+  - A rotation is never `program_complete`. Its session's `completed` is for the current pass.
 - **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (default 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
 
 **Movements and library**
@@ -697,6 +766,11 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 ## 8. The manual (`internal/mcpserver/manual.md`, embedded; v1)
 
 Final copy. It is the server's `instructions` and is returned by `get_next_session`. The behavioural rules live here and nowhere else: tool descriptions describe (decision 0015), and roadmap step 7 ships this text as the plugin skill on both platforms.
+
+**v2 (build plan S5) replaces the copy below.** On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters, which loses everything after "Record unilateral movements per side (sep…". `get_next_session` returns the full text, even with no active program. So v2:
+- opens with one line saying the full manual is in every `get_next_session` result, to be read there before importing or building a program;
+- keeps that line and the confirm-before-every-write rule within the first 2,048 bytes (A53);
+- adds going off-plan and keeping a session (UX §5.7), rotations' any-order and per-pass skips (UX §6), and building from the library (UX §5.8).
 
 ```markdown
 # Hewn — manual for agents (v1)
@@ -1048,6 +1122,14 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A45 | §5.5, §7 | History (`last_performances`, `get_progression`) says what a swap replaced (`prescribed`) and why (`reason`); a performance done as prescribed has both null, an added one only a reason. |
 | A46 | §7 | Arguments the input schema refuses (a wrong type, a value outside an enum, an unknown field, a missing required one, arguments that are not an object) are an `isError` result reading `invalid_input: <field path>: …` with a `Next:` hint, never a protocol error, and no long value is echoed whole; every tool names an unknown field and the fields it has, and previewing a write says exactly what calling it says. |
 
+| A47 | §5.3 | A one-off (`record_workout` without `session`) records with and without an active program: every performance `added`, `reason` optional, `session` and `program_id` null, position unchanged. It appears in `get_progression` and in the session read's `last_performances` with `session: null`. A second one-off on the same date warns. |
+| A48 | §5.4 | A correction keeps the workout's kind: a one-off given a `session`, and a workout against a session given none, are both `invalid_input` on `session`; a one-off's update replaces its performances. |
+| A49 | §5.1, §6 | A document without weeks previews and imports with `repeats: true` and `weeks: 0`, sessions in day order labelled `Session N` with their titles. A document mixing a day before its first week is `invalid_input` naming the line. `get_program` shows `repeats` and the sessions under `week: null`. |
+| A50 | §6 | Rotation position follows §5.4's example step by step. A rotation is never `program_complete`; a backdated workout lands in its date's pass; `resume_at` counts in pass 1 only; a second workout against a session done this pass warns that it is a repeat; deleting a workout recomputes the position. |
+| A51 | §5.6, §6 | In a rotation a skip counts for the current pass only, and the session is next again in the following pass. A session done or skipped this pass can't be skipped (`conflict`); `skipped: false` removes this pass's skip. Skips in a weekly program are unchanged. |
+| A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
+| A53 | §8 | The manual is `v2`, and its first 2,048 bytes hold the line pointing to the full text in `get_next_session` and the confirm-before-every-write rule. |
+
 ### 11.3 Guard tests: the roadmap's rules as code
 
 Rules that live only in documents decay; these fail the build instead.
@@ -1060,7 +1142,7 @@ Rules that live only in documents decay; these fail the build instead.
 
 ## 12. Out of scope for step 1
 
-Everything in UX §10, plus the deferred rows of §0.2 (see `docs/roadmap.md` for when each arrives). Also: any UI beyond the static landing page at `/` (host-rendered widgets are roadmap step 8, an account page step 7; forms that write data are never built, decision 0014); an OAuth authorization server; rate limiting, metrics endpoints, multi-region, staging; containers or any deploy platform; RPE or RIR fields; MCP prompts, resources or elicitation; program generation or advice of any kind.
+Everything in UX §10, plus the deferred rows of §0.2 (see `docs/roadmap.md` for when each arrives). Also: any UI beyond the static landing page at `/` (host-rendered widgets are roadmap step 8, an account page step 7; forms that write data are never built, decision 0014); an OAuth authorization server; rate limiting, metrics endpoints, multi-region, staging; containers or any deploy platform; RPE or RIR fields; MCP prompts, resources or elicitation; program generation by the app, or advice of any kind (the agent may build a program from the library when asked, under the manual's rules: decision 0038).
 
 ---
 
