@@ -659,7 +659,8 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 - **Identity**: `req.Extra.TokenInfo.UserID` holds the JWT `sub`; nil `Extra` is `forbidden`. Look up `users.auth_subject`. Unknown subject → `forbidden` with the enabling command (§9).
 - **Ids**: `<prefix>_<26 chars>`, prefixes `usr mov prg wo prf set bw skp`. The 26 characters are lowercase base32 (`0123456789abcdefghjkmnpqrstvwxyz`, unpadded) of `uuid.NewV7()`; they sort by creation time. `CheckID` verifies prefix, decoding and the version-7 nibble. Wrong kind → `invalid_input`: `expected a workout id (wo_…), got mov_…`.
 - **Descriptions describe; the manual instructs** (decision 0015). The first sentence says what the tool is for and when to call it; a second may say what it is *not* for ("Not for …"), because both directories reward precision on negative cases. A description never tells the model how to behave, when to call another tool, or what to say to the user: the Claude review criteria and the ChatGPT plugin guidelines both reject descriptions that steer the model, and the behavioural rules already live in the manual (§8) and, later, the skill. Every write tool's description contains the **WRITE sentence**, which is descriptive: `Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.` Every field has a `jsonschema` description. Enums are declared through `TypeSchemas`.
-- **Sizes**: nothing returns the whole library; capped lists always report a `total`.
+- **Sizes**: nothing returns the whole library; capped lists always report a `total`. `list_movements` returns at most 100 of the user's movements, 50 by default (decision 0052).
+- **Queries need a word.** A `query` matches names by their words (`MatchesQuery`): runs of letters and digits. One with none, such as `"💪"`, would match everything, so `list_movements` and `search_library` refuse it: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query` (`training.CheckQuery`, A71). An empty query is no query.
 
 ### 7.3 Vocabulary (`internal/training/training.go`; JSON names in snake_case)
 
@@ -764,7 +765,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 **Movements and library**
 
-- **`list_movements`** — Read. In: `{query?}`. Out: `{total, movements: [{id, name, aliases, laterality, rep_unit, library: LibraryBrief | null, performance_count, last_performed_on: LocalDate | null}]}`.
+- **`list_movements`** — Read. In: `{query?, limit?: 1..100 (0 or omitted: 50)}`. Out: `{total, movements: [{id, name, aliases, laterality, rep_unit, library: LibraryBrief | null, performance_count, last_performed_on: LocalDate | null}]}`. The first `limit` in name order; `total` counts every match (decision 0052).
 - **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (0 or omitted: 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`.
 - **`link_movement`** — Write. In: `{movement_id, library_id: string | null}`. Out: `Committed<MovementBrief & {aliases}>`.
 
@@ -1164,7 +1165,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A27 | §7 | A duplicate preview warns. `delete_workout` removes the duplicate, completion is recomputed, and the effects say so. |
 | A28 | §5.5 | `get_progression` by movement or name respects the limit, includes sides, date and gym, spans programs and excludes drops. |
 | A29 | §5.5, §7 | `get_progression(family)` aggregates two movements linked to the same family and excludes unlinked movements. |
-| A30 | §5.5 | `list_recent_workouts` and `list_movements` work. `search_library` filters by query, family, `uses_equipment`, `available_equipment` and `movement_pattern`, and reports a `total`. |
+| A30 | §5.5 | `list_recent_workouts` and `list_movements` work (the first 50 movements, with the total). `search_library` filters by query, family, `uses_equipment`, `available_equipment` and `movement_pattern`, and reports a `total`. |
 | A31 | §5.6 | Link, relink and unlink. Metadata is adopted only when the movement has no history; otherwise a warning. |
 | A32 | §5.6, §6 | Skip and unskip. Skipping a session that has a workout, or is `before_resume`, is `conflict`. The effects name the next session only when it changes. |
 | A33 | §6 | Recording Day 3 before Day 2 leaves Day 2 as next. |
@@ -1206,6 +1207,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A68 | §2.4, §7.2 | While another write holds the writer past `Config.WriteWait`, a one-off, a session's recap, a skip and a profile change are each `busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds`, logged with code `busy`, never `internal`; their previews still answer, and no row changes. Once the writer is free, the same call commits. |
 | A69 | §7.1 | An account that has made its burst of calls is refused, `rate_limited: too many calls from this account (over 2 a second) Next: wait a few seconds, then retry` for a read and a preview, with `Nothing was changed.` before `Next:` for a write; nothing is stored, the request line is coded `rate_limited`, `tools/list` still answers, and another account isn't limited. After waiting, its calls answer again. |
 | A70 | §10.2 | A write whose client gives up while it waits for the writer is logged at info as `request cancelled by the client` with its tool and request id, its request line is coded `cancelled`, nothing is logged at ERROR, and nothing is stored. |
+| A71 | §5.5, §7.2 | `list_movements` returns the first 50 movements in name order without a limit or with 0, and the first 100 with `limit: 100`; `total` counts every match, a query's too, not the page. A limit outside 1–100 is `invalid_input`. A query with no letters or digits (`"💪"`, `"?!"`, spaces) is `invalid_input: query: … has no letters or digits to match Next: give a word from the name, or omit query` in `list_movements` and `search_library`; an empty query is none. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

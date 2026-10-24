@@ -444,6 +444,8 @@ func TestA62_ZeroMeansTheDefaultWhereItAlwaysHas(t *testing.T) {
 			map[string]any{"name": "Pull Up"}, map[string]any{"name": "Pull Up", "limit": 0}, map[string]any{"name": "Pull Up", "limit": 1}},
 		"search_library's limit": {"search_library",
 			map[string]any{"query": "press"}, map[string]any{"query": "press", "limit": 0}, map[string]any{"query": "press", "limit": 1}},
+		"list_movements' limit": {"list_movements",
+			map[string]any{}, map[string]any{"limit": 0}, map[string]any{"limit": 1}},
 		"get_program's week": {"get_program",
 			map[string]any{}, map[string]any{"week": 0}, map[string]any{"week": 1}},
 	} {
@@ -462,7 +464,7 @@ func TestA62_ZeroMeansTheDefaultWhereItAlwaysHas(t *testing.T) {
 	// And each of those fields' descriptions says that 0 or omitted means the default
 	tools := servedTools(t, aaron)
 	for tool, field := range map[string]string{"get_next_session": "history", "list_recent_workouts": "limit",
-		"get_progression": "limit", "search_library": "limit", "get_program": "week"} {
+		"get_progression": "limit", "search_library": "limit", "list_movements": "limit", "get_program": "week"} {
 		props, _ := tools[tool].InputSchema["properties"].(map[string]any)
 		f, _ := props[field].(map[string]any)
 		if d, _ := f["description"].(string); !strings.Contains(d, "0 or omitted: ") {

@@ -14,9 +14,19 @@ func words(s string) []string {
 	return strings.FieldsFunc(Key(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
+// CheckQuery refuses a query that has no letters or digits, such as "💪",
+// which MatchesQuery would let match every name. An empty query is no query.
+func CheckQuery(query string) *Error {
+	if query != "" && len(words(query)) == 0 {
+		return Invalid("query", quoteShort(query)+" has no letters or digits to match").
+			WithHint("give a word from the name, or omit query")
+	}
+	return nil
+}
+
 // MatchesQuery reports whether every word of query begins a word of one of
 // names: "db split" matches "RFE DB Split Squat", and "chin" does not match
-// "Machine". An empty query matches anything.
+// "Machine". A query with no words (CheckQuery) matches anything.
 func MatchesQuery(query string, names ...string) bool {
 	q := words(query)
 	if len(q) == 0 {
@@ -152,10 +162,25 @@ type MovementSummary struct {
 	LastPerformedOn  string // "" when never
 }
 
+// Bounds on a list of the user's movements (design §7.4 list_movements).
+const (
+	DefaultMovementList = 50
+	MaxMovementList     = 100
+)
+
 // ListMovements filters the user's movements by query, which matches a
-// name or an alias (MatchesQuery), and sorts them by name. A movement's own
-// name is not listed among its aliases.
-func ListMovements(rows []MovementSummary, query string) []MovementSummary {
+// name or an alias (MatchesQuery), sorts them by name, and returns the
+// first limit of them (0: DefaultMovementList) with how many match in all.
+// A movement's own name is not listed among its aliases. A query with no
+// words, or a limit outside 1–MaxMovementList, is invalid_input.
+func ListMovements(rows []MovementSummary, query string, limit int) (page []MovementSummary, total int, err *Error) {
+	if err := CheckQuery(query); err != nil {
+		return nil, 0, err
+	}
+	limit, err = Limit("limit", limit, DefaultMovementList, MaxMovementList)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := []MovementSummary{}
 	for _, r := range rows {
 		if !MatchesQuery(query, append([]string{r.Name}, r.Aliases...)...) {
@@ -165,7 +190,7 @@ func ListMovements(rows []MovementSummary, query string) []MovementSummary {
 		out = append(out, r)
 	}
 	slices.SortStableFunc(out, func(a, b MovementSummary) int { return cmp.Compare(Key(a.Name), Key(b.Name)) })
-	return out
+	return out[:min(limit, len(out))], len(out), nil
 }
 
 // otherNames is aliases without the ones that are name itself.

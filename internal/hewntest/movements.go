@@ -26,6 +26,9 @@ func (u *User) LinkMovement(tb testing.TB, id string, libraryID *string) Result 
 		Effects  []string        `json:"effects"`
 		Warnings []string        `json:"warnings"`
 	}
+	var record struct {
+		Name string `json:"name"`
+	}
 	if err := json.Unmarshal(pre.Structured, &preview); err != nil || preview.Mode != "preview" {
 		tb.Fatalf("hewntest: preview output %s: %v", pre.Structured, err)
 	}
@@ -37,6 +40,9 @@ func (u *User) LinkMovement(tb testing.TB, id string, libraryID *string) Result 
 		tb.Fatalf("hewntest: link_movement echoed %s %q %q, but the preview showed %s %q %q",
 			committed.Record, committed.Effects, committed.Warnings, preview.Record, preview.Effects, preview.Warnings)
 	}
+	if err := json.Unmarshal(committed.Record, &record); err != nil {
+		tb.Fatalf("hewntest: link_movement record %s: %v", committed.Record, err)
+	}
 	var list struct {
 		Movements []struct {
 			ID      string `json:"id"`
@@ -45,7 +51,8 @@ func (u *User) LinkMovement(tb testing.TB, id string, libraryID *string) Result 
 			} `json:"library"`
 		} `json:"movements"`
 	}
-	u.Decode(tb, "list_movements", nil, &list)
+	// By its name: a list without a query holds only the first movements.
+	u.Decode(tb, "list_movements", map[string]any{"query": record.Name, "limit": 100}, &list)
 	for _, m := range list.Movements {
 		if m.ID != id {
 			continue

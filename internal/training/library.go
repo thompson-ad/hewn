@@ -189,8 +189,12 @@ type LibraryFilter struct {
 
 // Search returns the entries that pass every filter: an entry whose name is
 // the query itself first, then by name. An unknown family or movement
-// pattern is invalid_input naming the known ones.
+// pattern is invalid_input naming the known ones, and so is a query with no
+// words (CheckQuery).
 func (l *Library) Search(f LibraryFilter) ([]LibraryMovement, *Error) {
+	if err := CheckQuery(f.Query); err != nil {
+		return nil, err
+	}
 	if f.Family != "" && !slices.Contains(l.families, f.Family) {
 		return nil, Invalid("family", fmt.Sprintf("%q is not a library family: use one of %s", f.Family, strings.Join(l.families, ", ")))
 	}
