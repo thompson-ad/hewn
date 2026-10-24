@@ -1,0 +1,21 @@
+# 0059 — Smaller review fixes: free text may hold a carriage return, an import strips only known tags, and a key's result is a 7-day copy
+
+- **Status:** accepted; widens S04's control-character rule (design §7.2), which had no record of its own, and adds consequences to 0051 and 0056
+- **Date:** 2026-10-24
+- **Context:**
+  - The hardening run's independent review of `589e8e4..1dd50bb` found smaller faults besides those decision 0058 fixed. It confirmed each one in the code.
+  - S04 refused every C0 control character but tab and newline in free text, and allowed a carriage return only in a profile body. A workout note pasted from Windows ends its lines in `\r\n`, so it was refused, and the agent was told to remove characters the user can't see. Decision 0046 is the neighbouring record for inputs, but it doesn't cover control characters: S04 made no record.
+  - S02 turned anything shaped like an HTML tag in a name cell into a space. A tag was any angle-bracketed word followed by a space and more text, so `DB Row <bench supported>` became `DB Row`, and the import resolved it to the user's DB Row: a different movement's history, silently.
+  - A malformed `performed_on` said "or leave it out for today" in `update_workout` too, where leaving it out keeps the stored date (decision 0029).
+  - `rate_limited` said "over 10 a second" even when it was the burst of 60 that ran out.
+  - A stored key's result (0056) is a copy of what the write returned. For 7 days it keeps user text the user has since corrected or deleted, and a replay returns it.
+- **Decision:**
+  - **A carriage return is allowed wherever tab and newline are:** in every string argument, free text or not. Every other C0 control character is still refused, and a program document still refuses only NUL. Allowing more input is a widening, so no contract narrows.
+  - **A name cell loses only the inline tags a pasted document carries:** `a`, `b`, `i`, `u`, `em`, `strong`, `span`, `br`, `font`, `sup`, `sub`, `small`, `mark`, `p` and `div`, opening or closing, in any case, self-closing or not. Attributes must be `name=value`, with the value quoted or bare. So `<a href="…">` is a tag, and `<a little lighter>` is words. Anything else in angle brackets is kept as written, so it stays part of the name.
+  - **A correction's malformed date** says "or leave it out to keep the workout's date (<stored>)". A new workout's still says "or leave it out for today".
+  - **`rate_limited` names both limits from `Config`:** `too many calls from this account (more than 60 at once, or 10 a second)`.
+- **Consequences:**
+  - A note with Windows line endings is stored as given, and a vertical tab or an escape is still refused, naming the character.
+  - A program whose names hold notes in angle brackets imports them as written, as unlinked movements to resolve, instead of linking them to a movement they only resemble. A tag outside the list, such as `<table>`, now stays in the name. The agent sees it in the preview's unlinked list.
+  - **A key's stored result is a copy of user text for 7 days.** It holds the workout's notes, gym and names, or the profile's body, as the write returned them, after a correction or a delete has changed the live rows. A replay within those 7 days returns that copy, and nothing else reads it. Export and account deletion (roadmap step 7) must cover `idempotency_keys`. The rows already go when the user does, because `user_id` cascades.
+- **Links:** design §5.1, §7.1, §7.2, §11.2 (A60, A63, A69, A75); roadmap step 7; `docs/stress-test-2026-10-24.md` findings 3, 10, 12; `docs/hardening-plan.md` (F2); decisions 0029, 0046, 0051, 0056, 0058.

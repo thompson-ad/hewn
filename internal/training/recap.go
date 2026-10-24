@@ -254,8 +254,12 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		performedOn = today
 	}
 	if d, perr := time.Parse(time.DateOnly, performedOn); perr != nil || d.Format(time.DateOnly) != performedOn {
+		omitted := "for today"
+		if r.Replacing != nil { // only a given date can be malformed; leaving it out keeps the stored one
+			omitted = "to keep the workout's date (" + r.Replacing.PerformedOn + ")"
+		}
 		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(performedOn))).
-			WithHint(fmt.Sprintf("write it as YYYY-MM-DD, such as today's %s, or leave it out for today", today))
+			WithHint(fmt.Sprintf("write it as YYYY-MM-DD, such as today's %s, or leave it out %s", today, omitted))
 	}
 	if performedOn > today && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
 		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is in the future: today is %s in %s", performedOn, today, r.Profile.Timezone)).

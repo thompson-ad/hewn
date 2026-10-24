@@ -1,6 +1,9 @@
 package training
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Code classifies an Error. The set is design §7.2's: a code is added there
 // first, and never removed. invalid_input, not_found, conflict,
@@ -106,12 +109,14 @@ func Busy() *Error {
 	return &Error{Code: CodeBusy, Message: "the server is busy with other writes", Hint: "retry in a few seconds"}
 }
 
-// RateLimited is the error of a tool call over its account's rate, which
-// regains perSecond calls each second (decision 0051). The call never ran,
-// so it can be sent again unchanged once the account has waited.
-func RateLimited(perSecond float64) *Error {
-	return &Error{Code: CodeRateLimited, Message: "too many calls from this account (over " + number(perSecond) + " a second)",
-		Hint: "wait a few seconds, then retry"}
+// RateLimited is the error of a tool call over its account's rate: burst
+// calls at once, regaining perSecond each second (decision 0051). Either may
+// be what ran out, so it names both. The call never ran, so it can be sent
+// again unchanged once the account has waited.
+func RateLimited(burst int, perSecond float64) *Error {
+	return &Error{Code: CodeRateLimited,
+		Message: "too many calls from this account (more than " + strconv.Itoa(burst) + " at once, or " + number(perSecond) + " a second)",
+		Hint:    "wait a few seconds, then retry"}
 }
 
 // Internal is an internal error carrying the request id that is also logged.

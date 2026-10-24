@@ -24,8 +24,10 @@ func TestErrorRendering(t *testing.T) {
 		{"declined says what to do instead", Declined(),
 			"declined: the user declined this write in the host Next: ask the user what to change, then preview it again"},
 		{"busy says to retry", Busy(), "busy: the server is busy with other writes Next: retry in a few seconds"},
-		{"rate limited names the rate", RateLimited(10), "rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry"},
-		{"a rate below one a second", RateLimited(0.5), "rate_limited: too many calls from this account (over 0.5 a second) Next: wait a few seconds, then retry"},
+		{"rate limited names the burst and the rate", RateLimited(60, 10),
+			"rate_limited: too many calls from this account (more than 60 at once, or 10 a second) Next: wait a few seconds, then retry"},
+		{"a rate below one a second", RateLimited(3, 0.5),
+			"rate_limited: too many calls from this account (more than 3 at once, or 0.5 a second) Next: wait a few seconds, then retry"},
 		{"at sets the field", CheckID(KindWorkout, "mov_x").At("workout_id"),
 			`invalid_input: workout_id: expected a workout id (wo_…), got mov_… Next: list_recent_workouts shows your workouts and their ids`},
 	}

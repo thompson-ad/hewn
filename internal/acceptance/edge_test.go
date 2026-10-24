@@ -503,6 +503,11 @@ func TestA75_AnErrorSaysWhatWillWork(t *testing.T) {
 		return hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 5, 0)).Done(2, hewntest.Holds(2, 30).PerSide())
 	}
 	pullUp := movementNamed(t, aaron, "Pull Up")
+	// And a one-off they did on 2026-10-20
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).On("2026-10-20")
+	stored := aaron.RecordWorkout(t, oneOff.Build())
+	misdated := oneOff.On("20 Oct").Build()
+	misdated["workout_id"] = stored.ID
 
 	// When calls are refused for the reasons an agent most often meets
 	for _, tc := range []struct {
@@ -522,6 +527,9 @@ func TestA75_AnErrorSaysWhatWillWork(t *testing.T) {
 		{"a date that isn't one", "record_workout", day1().On("24 Oct").Build(),
 			`invalid_input: performed_on: "24 Oct" is not a date in the form YYYY-MM-DD. Nothing was changed. ` +
 				"Next: write it as YYYY-MM-DD, such as today's 2026-10-24, or leave it out for today"},
+		{"a correction's date that isn't one, where leaving it out keeps the workout's", "update_workout", misdated,
+			`invalid_input: performed_on: "20 Oct" is not a date in the form YYYY-MM-DD. Nothing was changed. ` +
+				"Next: write it as YYYY-MM-DD, such as today's 2026-10-24, or leave it out to keep the workout's date (2026-10-20)"},
 		{"a since that isn't a date", "get_progression", map[string]any{"name": "Pull Up", "since": "3 Oct"},
 			`invalid_input: since: "3 Oct" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as 2026-10-01`},
 		{"a resume_at the document doesn't have", "import_program", map[string]any{
@@ -817,7 +825,7 @@ func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
 	workout := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
 	pullUp := hewntest.Movement().Name("Pull Up")
 	oneOff := func() *hewntest.WorkoutBuilder { return hewntest.Workout().Did(pullUp, hewntest.Sets(1, 5, 0)) }
-	correction := hewntest.Week1Day1().Notes("felt good\r").Build()
+	correction := hewntest.Week1Day1().Notes("felt good\r\nslept badly").Build()
 	correction["workout_id"] = workout.ID
 	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").Markdown()
 	before := srv.RowCounts(t)
@@ -835,11 +843,11 @@ func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
 		"a gym": {"record_workout", oneOff().Gym("City\x1bGym").Build(), "gym", "U+001B"},
 		"a created name": {"record_workout", hewntest.Workout().Did(hewntest.Movement().Create("Sled\x00Push").RepUnit("reps").Laterality("bilateral"), hewntest.Sets(1, 20, 0)).Build(),
 			"performances[0].movement.create.name", "U+0000"},
-		"a carriage return outside markdown": {"update_workout", correction, "notes", "U+000D"},
-		"a skip reason":                      {"skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 3}, "reason": "travel\x07"}, "reason", "U+0007"},
-		"a profile body":                     {"update_profile", map[string]any{"mode": "replace", "body": "Home\x00"}, "body", "U+0000"},
-		"a program's title":                  {"import_program", map[string]any{"markdown": md, "title": "Block\x1f"}, "title", "U+001F"},
-		"a NUL in a program document":        {"import_program", map[string]any{"markdown": md + "\x00"}, "markdown", "U+0000"},
+		"a vertical tab":              {"record_workout", oneOff().Notes("felt\vgood").Build(), "notes", "U+000B"},
+		"a skip reason":               {"skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 3}, "reason": "travel\x07"}, "reason", "U+0007"},
+		"a profile body":              {"update_profile", map[string]any{"mode": "replace", "body": "Home\x00"}, "body", "U+0000"},
+		"a program's title":           {"import_program", map[string]any{"markdown": md, "title": "Block\x1f"}, "title", "U+001F"},
+		"a NUL in a program document": {"import_program", map[string]any{"markdown": md + "\x00"}, "markdown", "U+0000"},
 	} {
 		// When they call a write with a control character in free text
 		want := "invalid_input: " + tc.field + ": contains a control character (" + tc.char + "). Nothing was changed. Next: remove it"
@@ -858,14 +866,16 @@ func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
 		t.Errorf("row counts changed (-before +after):\n%s", diff)
 	}
 
-	// When the text holds only tabs and newlines, a profile body a carriage
-	// return, and a program document any control character but NUL
-	notes := "set 1:\tgood\nset 2:\thard"
+	// When the text holds only tabs, newlines and carriage returns, as text
+	// pasted from Windows does, and a program document any control character but NUL
+	notes := "set 1:\tgood\r\nset 2:\thard"
 	stored := aaron.RecordWorkout(t, oneOff().Notes(notes).Build())
-	var got struct {
+	var got, corrected struct {
 		Notes *string `json:"notes"`
 	}
 	aaron.Decode(t, "get_workout", map[string]any{"workout_id": stored.ID}, &got)
+	aaron.Decode(t, "update_workout", correction, &workoutCommitted{})
+	aaron.Decode(t, "get_workout", map[string]any{"workout_id": workout.ID}, &corrected)
 	aaron.Decode(t, "update_profile", map[string]any{"mode": "replace", "body": "## Gyms\r\n- Home\r\n"}, &profileCommitted{})
 	doc := strings.Replace(md, "| 1 | Pull Up | 3 × 5–8 |", "| 1 | Pull Up | 3 × 5–8 |\r\nSuperset with dips;\x01 tempo 3-1-1.", 1)
 	aaron.ImportProgram(t, map[string]any{"markdown": doc})
@@ -875,6 +885,9 @@ func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
 	// Then each is stored as given
 	if got.Notes == nil || *got.Notes != notes {
 		t.Errorf("notes = %q, want %q", deref(got.Notes), notes)
+	}
+	if corrected.Notes == nil || *corrected.Notes != "felt good\r\nslept badly" {
+		t.Errorf("the correction's notes = %q, want them with their carriage return", deref(corrected.Notes))
 	}
 	if view.SourceDocument == nil || *view.SourceDocument != doc {
 		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), doc)
@@ -968,7 +981,7 @@ func TestA69_AnAccountOverItsRateIsRefusedUntilItWaits(t *testing.T) {
 	}
 	// Then his next read is refused, saying what the limit is and to wait
 	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).Build()
-	const read = "rate_limited: too many calls from this account (over 2 a second) Next: wait a few seconds, then retry"
+	const read = "rate_limited: too many calls from this account (more than 3 at once, or 2 a second) Next: wait a few seconds, then retry"
 	if r := aaron.Call(t, "get_next_session", nil); !r.IsError || r.Text != read {
 		t.Errorf("a read over the limit = %+v", r)
 	}
@@ -977,7 +990,8 @@ func TestA69_AnAccountOverItsRateIsRefusedUntilItWaits(t *testing.T) {
 		t.Errorf("a preview over the limit = %+v", r)
 	}
 	// And a write, saying nothing was changed
-	const write = "rate_limited: too many calls from this account (over 2 a second). Nothing was changed. Next: wait a few seconds, then retry"
+	const write = "rate_limited: too many calls from this account (more than 3 at once, or 2 a second). Nothing was changed. " +
+		"Next: wait a few seconds, then retry"
 	if r := aaron.Call(t, "record_workout", oneOff); !r.IsError || r.Text != write {
 		t.Errorf("a write over the limit = %+v", r)
 	}

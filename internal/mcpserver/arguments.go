@@ -168,19 +168,15 @@ func control(tool string, s *jsonschema.Schema, v any, a at) *training.Error {
 }
 
 // allowed reports whether control character r may stand in the string at
-// path of tool's arguments. Tab and newline may stand in any text, and a
-// carriage return in markdown (a profile body). A program document is kept
-// byte for byte (A08), so it refuses only NUL.
+// path of tool's arguments. Tab, newline and carriage return may stand in
+// any text: text pasted from Windows ends its lines in CR LF (decision
+// 0059). A program document is kept byte for byte (A08), so it refuses only
+// NUL.
 func allowed(tool, path string, r rune) bool {
-	switch {
-	case tool == "import_program" && path == "markdown":
+	if tool == "import_program" && path == "markdown" {
 		return r != 0
-	case r == '\t' || r == '\n':
-		return true
-	case tool == "update_profile" && path == "body":
-		return r == '\r'
 	}
-	return false
+	return r == '\t' || r == '\n' || r == '\r'
 }
 
 // fromOne says whether field name of an object with schema s is numbered

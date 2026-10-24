@@ -506,6 +506,10 @@ func TestPlanWorkoutHeader(t *testing.T) {
 			`invalid_input: performed_on: "12/10/2026" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as today's 2026-10-12, or leave it out for today`},
 		{"an impossible date", recap(change(func(in *WorkoutIn) { in.PerformedOn = "2026-02-30" })),
 			`invalid_input: performed_on: "2026-02-30" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as today's 2026-10-12, or leave it out for today`},
+		{"not a date, in a correction, which keeps the stored date when it gives none",
+			replacing(change(func(in *WorkoutIn) { in.PerformedOn = "12/10/2026" }), stored(t, "wo_stored", "2026-10-11", day1(), nil)),
+			`invalid_input: performed_on: "12/10/2026" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as today's 2026-10-12, ` +
+				`or leave it out to keep the workout's date (2026-10-11)`},
 		{"no gym", recap(change(func(in *WorkoutIn) { in.Gym = "  " })),
 			"invalid_input: gym: the gym is required Next: ask the user where they trained"},
 		{"a gym too long", recap(change(func(in *WorkoutIn) { in.Gym = strings.Repeat("g", MaxGym+1) })),
