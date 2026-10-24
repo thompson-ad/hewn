@@ -187,6 +187,51 @@ func (u *User) Tools(tb testing.TB) []json.RawMessage {
 	return out
 }
 
+// Capabilities are the server capabilities the client received at
+// connection, as raw JSON.
+func (u *User) Capabilities(tb testing.TB) json.RawMessage {
+	tb.Helper()
+	b, err := json.Marshal(u.session.InitializeResult().Capabilities)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return b
+}
+
+// Resources lists the resources as the client sees them, each as raw JSON,
+// in the order the server sends them.
+func (u *User) Resources(tb testing.TB) []json.RawMessage {
+	tb.Helper()
+	res, err := u.session.ListResources(tb.Context(), nil)
+	if err != nil {
+		tb.Fatalf("hewntest: resources/list: %v", err)
+	}
+	out := make([]json.RawMessage, len(res.Resources))
+	for i, r := range res.Resources {
+		b, err := json.Marshal(r)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		out[i] = b
+	}
+	return out
+}
+
+// ReadResource reads the resource at uri and returns the whole result as raw
+// JSON: its contents and its cache hint. A protocol error fails the test.
+func (u *User) ReadResource(tb testing.TB, uri string) json.RawMessage {
+	tb.Helper()
+	res, err := u.session.ReadResource(tb.Context(), &mcp.ReadResourceParams{URI: uri})
+	if err != nil {
+		tb.Fatalf("hewntest: resources/read %s: %v", uri, err)
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return b
+}
+
 // Result is a tool call's outcome.
 type Result struct {
 	IsError    bool

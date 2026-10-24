@@ -54,6 +54,10 @@ type Config struct {
 // of it, short enough that a host waiting 10 s for a result hears back first.
 const DefaultWriteWait = 5 * time.Second
 
+// fixedForAnHour is the cache hint on what is fixed for the life of the
+// binary, such as the manual: anyone may cache it for an hour.
+var fixedForAnHour = mcp.Cacheable{TTLMs: int(time.Hour / time.Millisecond), CacheScope: "public"}
+
 // server holds the edge's dependencies. Every one is passed in New.
 type server struct {
 	cfg     Config
@@ -100,10 +104,11 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "hewn", Title: "Hewn", Version: cfg.Version}, &mcp.ServerOptions{
 		Instructions: manualText,
 		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info
-		Capabilities: &mcp.ServerCapabilities{},                         // tools are inferred; no logging capability
+		Capabilities: &mcp.ServerCapabilities{},                         // tools and resources are inferred; no logging capability
 	})
 	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.rateLimit, s.checkArguments) // first is outermost
 	s.addTools()
+	s.addResources()
 	return s.routes(verifier)
 }
 

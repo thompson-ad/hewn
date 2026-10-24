@@ -69,6 +69,7 @@ export async function rpc(method, params, { raw, headers = {}, auth = true, sign
 		h["Mcp-Method"] ??= method;
 		h["Mcp-Protocol-Version"] ??= "2026-07-28";
 		if (method === "tools/call") h["Mcp-Name"] ??= String(params?.name);
+		if (method === "resources/read") h["Mcp-Name"] ??= String(params?.uri);
 		params = {
 			...params,
 			_meta: {

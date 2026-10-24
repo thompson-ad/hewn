@@ -5,6 +5,8 @@ package acceptance
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"strings"
@@ -195,9 +197,10 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 	}
 	head := got[:2048] // bytes: never more text than 2,048 characters
 
-	// Then the head says where the full manual is, and holds the whole confirm-before-every-write rule
+	// Then the head says where the full manual is, both places, and holds the whole confirm-before-every-write rule
 	for _, want := range []string{
-		"Every get_next_session result holds this manual in full",
+		"The full manual is the resource hewn://manual",
+		"get_next_session result holds it as manual.text",
 		"Confirm before every write: call preview_write",
 		"Zero silent writes.",
 	} {
@@ -206,11 +209,99 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 		}
 	}
 
-	// And the manual is v2, in its title and in the session read
+	// And the manual is v2, in its title and in the session read's version (A72)
 	var read sessionRead
 	aaron.Decode(t, "get_next_session", nil, &read)
-	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") || read.Manual == nil || read.Manual.Version != "v2" || read.Manual.Text != got {
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") || read.Manual == nil || !strings.HasPrefix(read.Manual.Version, "v2.") || read.Manual.Text != got {
 		t.Errorf("title %q, session read manual %+v", got[:min(len(got), 40)], read.Manual)
+	}
+}
+
+func TestA72_TheManualIsAResourceAndTheSessionReadCanLeaveItOut(t *testing.T) {
+	t.Parallel()
+	// Given a connected client, and the manual's version: its title's, and the start of its text's SHA-256
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	manual := manualFile(t)
+	sum := sha256.Sum256([]byte(manual))
+	version := "v2." + hex.EncodeToString(sum[:])[:8]
+
+	// When it looks at what the server offers
+	var caps struct {
+		Resources *struct{} `json:"resources"`
+	}
+	decode(t, hewntest.Result{Structured: aaron.Capabilities(t)}, &caps)
+	type resource struct {
+		URI         string `json:"uri"`
+		Name        string `json:"name"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		MIMEType    string `json:"mimeType"`
+		Size        int    `json:"size"`
+	}
+	var listed []resource
+	for _, raw := range aaron.Resources(t) {
+		var r resource
+		decode(t, hewntest.Result{Structured: raw}, &r)
+		listed = append(listed, r)
+	}
+	// Then it has resources, and the manual is one of them, as markdown, naming its version
+	if caps.Resources == nil {
+		t.Errorf("capabilities %s don't include resources", aaron.Capabilities(t))
+	}
+	if len(listed) != 1 || listed[0].URI != "hewn://manual" || listed[0].MIMEType != "text/markdown" || listed[0].Size != len(manual) ||
+		listed[0].Title == "" || !strings.Contains(listed[0].Description, version) {
+		t.Errorf("resources = %+v, want hewn://manual as text/markdown, %d bytes, naming %s", listed, len(manual), version)
+	}
+
+	// When it reads the manual
+	var read struct {
+		Contents []struct {
+			URI      string `json:"uri"`
+			MIMEType string `json:"mimeType"`
+			Text     string `json:"text"`
+		} `json:"contents"`
+		TTLMs      int    `json:"ttlMs"`
+		CacheScope string `json:"cacheScope"`
+	}
+	decode(t, hewntest.Result{Structured: aaron.ReadResource(t, "hewn://manual")}, &read)
+	// Then it is the manual word for word, which anyone may cache for an hour
+	if len(read.Contents) != 1 || read.Contents[0].Text != manual || read.Contents[0].MIMEType != "text/markdown" || read.Contents[0].URI != "hewn://manual" {
+		t.Errorf("contents = %.200v", read.Contents)
+	}
+	if read.TTLMs != 3_600_000 || read.CacheScope != "public" {
+		t.Errorf("cache hint = ttlMs %d, cacheScope %q, want an hour, public", read.TTLMs, read.CacheScope)
+	}
+
+	// When it reads a session without saying which manual it has
+	var first sessionRead
+	aaron.Decode(t, "get_next_session", nil, &first)
+	// Then the manual comes in full, with its version
+	if first.Manual == nil || first.Manual.Version != version || first.Manual.Text != manual {
+		t.Errorf("manual = %.200v, want %s in full", first.Manual, version)
+	}
+
+	// When it names that version as the one it knows
+	var again struct {
+		Manual map[string]any `json:"manual"`
+	}
+	aaron.Decode(t, "get_next_session", map[string]any{"known_manual_version": version}, &again)
+	// Then the text is left out, the field still there, and the version still given
+	if diff := cmp.Diff(map[string]any{"version": version, "text": ""}, again.Manual); diff != "" {
+		t.Errorf("manual with its version known (-want +got):\n%s", diff)
+	}
+
+	// When it names another version, such as the title's alone
+	var other sessionRead
+	aaron.Decode(t, "get_next_session", map[string]any{"known_manual_version": "v2"}, &other)
+	// Then the manual comes in full again
+	if other.Manual == nil || other.Manual.Text != manual {
+		t.Errorf("manual with another version known = %.200v", other.Manual)
+	}
+
+	// And the manual's opening says where the full text is, both places
+	head, _, _ := strings.Cut(manual, "## Rules")
+	if !containsAll(head, "hewn://manual", "get_next_session", "known_manual_version") {
+		t.Errorf("the manual's opening doesn't point to the resource and the session read:\n%s", head)
 	}
 }
 
@@ -287,7 +378,7 @@ func TestA46_ArgumentsTheSchemaRefusesAreInvalidInputWithAFieldAndAHint(t *testi
 		"a value outside the enum in an array": {"record_workout", hewntest.Week1Day1().Done(2, hewntest.Sets(3, 8, 60).With("side", "middle")).Build(),
 			"performances[1].sets[0].side", []string{`must be one of left, right or none, not "middle"`, "Next: give one of left, right or none"}},
 		"an unknown property": {"get_next_session", map[string]any{"colour": "red"},
-			"colour", []string{"is not a field of get_next_session", "Next: its fields are history and session"}},
+			"colour", []string{"is not a field of get_next_session", "Next: its fields are history, known_manual_version and session"}},
 		"an unknown property in a nested object": {"get_next_session", map[string]any{"session": map[string]any{"month": 1}},
 			"session.month", []string{"is not a field of session", "Next: its fields are day, ordinal and week"}},
 		"a missing required field": {"get_workout", map[string]any{},

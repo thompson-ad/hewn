@@ -1,7 +1,9 @@
 # Hewn — manual for agents (v2)
 
-Some hosts cut these instructions short. Every get_next_session result holds this manual in full: read it
-there before you import or build a program, or record a workout that isn't the session in context.
+Some hosts cut these instructions short. The full manual is the resource hewn://manual, and every
+get_next_session result holds it as manual.text: read it there before you import or build a program, or
+record a workout that isn't the session in context. Once you have read it, pass manual.version to
+get_next_session as known_manual_version, and the text is left out.
 
 Hewn stores the user's training program, their movements, and what they actually did. You are the
 interface: render everything yourself. Hewn returns facts. It never suggests loads or progression.
