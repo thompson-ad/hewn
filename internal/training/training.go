@@ -194,7 +194,7 @@ type PerformanceIn struct {
 	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session; required unless added, absent when added"`
 	Status   PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped for another movement, dropped, or added with no slot"`
 	Movement *MovementRef      `json:"movement,omitzero" jsonschema:"the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped"`
-	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done"`
+	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped or dropped; optional for added work; absent when done"`
 	Notes    string            `json:"notes,omitzero" jsonschema:"anything about this performance"`
 	Sets     []SetIn           `json:"sets,omitzero" jsonschema:"the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped"`
 }

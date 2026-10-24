@@ -105,7 +105,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done",
+              "description": "why it deviates: required when swapped or dropped; optional for added work; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",

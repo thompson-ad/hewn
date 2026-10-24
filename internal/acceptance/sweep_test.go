@@ -475,7 +475,7 @@ func saysNothingChanged(text string) bool {
 	return strings.Count(text, nothingChanged) == 1 && strings.HasSuffix(message, ". "+nothingChanged)
 }
 
-func TestA55_EveryWriteToolsErrorSaysNothingWasChanged(t *testing.T) {
+func TestA57_EveryWriteToolsErrorSaysNothingWasChanged(t *testing.T) {
 	t.Parallel()
 	// Given a user with a program, workouts, a bodyweight and an unlinked movement
 	srv := hewntest.Start(t)
@@ -552,7 +552,7 @@ func readEverything(t *testing.T, srv *hewntest.Server, e everything) map[string
 	return out
 }
 
-func TestA56_TheWritesThatSayTheyAreIdempotentAreSafeToRepeat(t *testing.T) {
+func TestA58_TheWritesThatSayTheyAreIdempotentAreSafeToRepeat(t *testing.T) {
 	t.Parallel()
 	// Given a user with a program, workouts, a bodyweight and an unlinked movement
 	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}

@@ -2,6 +2,7 @@ package training
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,8 +217,7 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 			"invalid_input: performances[4].slot: an added performance has no slot Next: omit slot, or use done or swapped for a slot's work"},
 		{"added: no movement", plus(PerformanceIn{Status: Added, Reason: Preference, Sets: tenReps}),
 			"invalid_input: performances[4].movement: an added performance needs its movement"},
-		{"added: no reason", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Sets: []SetIn{{Value: 60}}}),
-			"invalid_input: performances[4].reason: an added performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
+		{"added: no reason, as in a one-off", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Sets: []SetIn{{Value: 60}}}), ""},
 		{"added: no sets", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Reason: Preference}),
 			"invalid_input: performances[4].sets: an added performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
 
@@ -432,6 +432,49 @@ func TestPlanWorkoutSetErrorsCarryTheirPath(t *testing.T) {
 	}
 }
 
+// Design §5.5 steps 4 and 5: a recap has at least one performance, at most
+// MaxPerformances, and at most MaxSets sets in each.
+func TestPlanWorkoutSize(t *testing.T) {
+	t.Parallel()
+	planks := func(perfs, sets int) WorkoutIn {
+		in := WorkoutIn{Gym: "Home", Performances: []PerformanceIn{}}
+		for range perfs {
+			in.Performances = append(in.Performances, PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: slices.Repeat([]SetIn{{Value: 60}}, sets)})
+		}
+		return in
+	}
+	longSlot := day1()
+	longSlot.Performances[0].Sets = slices.Repeat(tenReps, MaxSets+1)
+	const empty = "invalid_input: performances: a workout needs at least one performance Next: with nothing done, there is nothing to record"
+	tests := []struct {
+		name    string
+		in      WorkoutIn
+		wantErr string // "" means valid
+	}{
+		{"a one-off with no performances", planks(0, 1), empty},
+		{"a one-off with null performances", WorkoutIn{Gym: "Home"}, empty},
+		{"a session's recap with no performances names its slots", WorkoutIn{Session: &SessionRef{Ordinal: 1}, Gym: "Home"},
+			"invalid_input: performances: Week 1 Day 1 has 4 slots missing from the recap: slot 1 Pull Up, slot 2 RFE DB Split Squat, slot 3 Side Plank, slot 4 Hip Adduction Machine " +
+				"Next: give every slot a performance: done, swapped, or dropped with a reason"},
+		{"50 performances of 50 sets", planks(MaxPerformances, MaxSets), ""},
+		{"51 performances", planks(MaxPerformances+1, 1), "invalid_input: performances: the workout has 51 performances; the limit is 50"},
+		{"51 sets", planks(1, MaxSets+1), "invalid_input: performances[0].sets: the performance has 51 sets; the limit is 50"},
+		{"51 sets in a slot", longSlot, "invalid_input: performances[0].sets: the performance has 51 sets; the limit is 50"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.wantErr == "" {
+				planWorkout(t, recap(tt.in))
+				return
+			}
+			if got := planWorkoutErr(t, recap(tt.in)); got != tt.wantErr {
+				t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+			}
+		})
+	}
+}
+
 // Design §5.5 steps 1–3, 6 and 7: the session, the date, the gym, the
 // bodyweight and the notes.
 func TestPlanWorkoutHeader(t *testing.T) {
@@ -591,6 +634,21 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 	lbLoads.In.Performances[0].Sets[1].LoadUnit = LB
 	lbLoads.In.Performances[0].Sets[2].LoadUnit = LB
 
+	// Unlikely values: a date over a year back, a heavy load, a bodyweight out of range.
+	change := func(f func(*Recap)) Recap {
+		r := recap(day1())
+		f(&r)
+		return r
+	}
+	dated := func(d string) Recap { return change(func(r *Recap) { r.In.PerformedOn = d }) }
+	loaded := func(load float64, units LoadUnit) Recap {
+		return change(func(r *Recap) { r.Profile.Units, r.In.Performances[3].Sets[0].Load = units, new(load) })
+	}
+	weighing := func(value float64, unit LoadUnit) Recap {
+		return change(func(r *Recap) { r.In.Bodyweight = &BodyweightIn{Value: value, Unit: unit} })
+	}
+	const mistake = "; the value or its unit may be a mistake"
+
 	tests := []struct {
 		name string
 		r    Recap
@@ -607,6 +665,31 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 		{"a session before the resume point", beforeResume, []string{"Week 1 Day 1 is before the resume point, so it already counted as complete; this workout is a repeat"}},
 		{"a swapped-in movement counting another unit", swapUnit, []string{"slot 1 Pull Up prescribes reps, but Plank counts seconds"}},
 		{"loads in another unit than the profile's", lbLoads, []string{"Pull Up has loads in lb, but the profile's units are kg"}},
+		{"a date a year ago to the day", dated("2025-10-12"), nil},
+		{"a date more than a year ago", dated("2025-10-11"), []string{"the workout is dated 2025-10-11, more than a year before today (2026-10-12); the date may be a mistake"}},
+		{"a load of 500 kg", loaded(500, KG), nil},
+		{"a load over 500 kg", loaded(500.5, KG), []string{"Hip Adduction Machine has a load over 500 kg" + mistake}},
+		{"a load of 1100 lb", loaded(1100, LB), nil},
+		{"a load over 1100 lb", loaded(1101, LB), []string{"Hip Adduction Machine has a load over 1100 lb" + mistake}},
+		{"a heavy load in another unit than the profile's", change(func(r *Recap) {
+			r.In.Performances[3].Sets = []SetIn{{Value: 5, Load: new(float64(400))}, {Value: 5, Load: new(float64(1200)), LoadUnit: LB}, {Value: 5, Load: new(float64(600))}}
+		}), []string{"Hip Adduction Machine has loads in lb, but the profile's units are kg", "Hip Adduction Machine has a load over 1100 lb" + mistake}},
+		{"a bodyweight of 30 kg", weighing(30, KG), nil},
+		{"a bodyweight under 30 kg", weighing(29.9, KG), []string{"bodyweight 29.9 kg is outside 30–300 kg" + mistake}},
+		{"a bodyweight of 300 kg", weighing(300, KG), nil},
+		{"a bodyweight over 300 kg", weighing(1000, ""), []string{"bodyweight 1000 kg is outside 30–300 kg" + mistake}},
+		{"a bodyweight of 66 lb", weighing(66, LB), nil},
+		{"a bodyweight under 66 lb", weighing(65, LB), []string{"bodyweight 65 lb is outside 66–660 lb" + mistake}},
+		{"a bodyweight of 660 lb", weighing(660, LB), nil},
+		{"a bodyweight over 660 lb", weighing(661, LB), []string{"bodyweight 661 lb is outside 66–660 lb" + mistake}},
+		{"every unlikely value, in step order", change(func(r *Recap) {
+			r.In.PerformedOn, r.In.Bodyweight = "1900-01-01", &BodyweightIn{Value: 1000}
+			r.In.Performances[0].Sets[0].Load = new(1e300)
+		}), []string{
+			"the workout is dated 1900-01-01, more than a year before today (2026-10-12); the date may be a mistake",
+			"Pull Up has a load over 500 kg" + mistake,
+			"bodyweight 1000 kg is outside 30–300 kg" + mistake,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -644,6 +727,8 @@ func TestPlanWorkoutEffects(t *testing.T) {
 	inactive := recap(day1())
 	inactive.Program.Active = false
 
+	unreasoned := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}})
+
 	tests := []struct {
 		name string
 		r    Recap
@@ -665,6 +750,9 @@ func TestPlanWorkoutEffects(t *testing.T) {
 			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "The program becomes complete",
 		}},
 		{"an inactive program has no next", inactive, []string{"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1"}},
+		{"added work with no reason gives none", recap(unreasoned), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds Plank", "Next session becomes Week 1 Day 2",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -745,6 +833,14 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 	laterIn.PerformedOn = "2026-10-14"
 	later := replacing(laterIn, auckland)
 
+	// A workout from over a year ago, corrected: the date it keeps is no
+	// mistake, but a new date over a year back still warns.
+	old := stored(t, "wo_stored", "2025-09-01", day1(), nil)
+	keptOld := replacing(day1(), old)
+	movedOldIn := day1()
+	movedOldIn.PerformedOn = "2025-09-02"
+	movedOld := replacing(movedOldIn, old)
+
 	tests := []struct {
 		name         string
 		r            Recap
@@ -773,6 +869,14 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-13 at Home",
 			"Changes nothing: the recap matches the stored workout",
 		}, nil, 2},
+		{"over a year ago, keeping its date", keptOld, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2025-09-01 at Home",
+			"Changes nothing: the recap matches the stored workout",
+		}, nil, 2},
+		{"over a year ago, moved to another date over a year ago", movedOld, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2025-09-02 at Home",
+			"Changes the date from 2025-09-01 to 2025-09-02",
+		}, []string{"the workout is dated 2025-09-02, more than a year before today (2026-10-12); the date may be a mistake"}, 2},
 		{"moved to another session", moved, []string{
 			"Updates workout wo_stored: Week 1 Day 2 on 2026-10-12 at Home",
 			"Moves it from Week 1 Day 1 to Week 1 Day 2",

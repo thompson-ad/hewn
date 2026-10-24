@@ -121,8 +121,9 @@ func (b *WorkoutBuilder) Added(m *MovementBuilder, reason string, sets SetList) 
 	return b.Perf(map[string]any{"status": "added", "movement": m.Ref(), "reason": reason, "sets": sets.build()})
 }
 
-// Did records work with no slot and no reason, as a one-off's performances
-// are: Workout().Did(…) with no Session is a one-off.
+// Did records work with no slot and no reason: a one-off's performances, or
+// added work the user gave no reason for. Workout().Did(…) with no Session
+// is a one-off.
 func (b *WorkoutBuilder) Did(m *MovementBuilder, sets SetList) *WorkoutBuilder {
 	return b.Perf(map[string]any{"status": "added", "movement": m.Ref(), "sets": sets.build()})
 }
