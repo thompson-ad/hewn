@@ -734,6 +734,17 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 	redatedIn.Bodyweight = &BodyweightIn{Value: 82}
 	redated := replacing(redatedIn, yesterday)
 
+	// A workout dated the 13th in Auckland, corrected once the profile is back
+	// in UTC, where it is still the 12th: the date it keeps is not the future.
+	auckland := stored(t, "wo_stored", recapToday, day1(), nil)
+	auckland.PerformedOn = "2026-10-13" // as recorded in Auckland, where 23:30 UTC is the 13th
+	keptIn := day1()
+	keptIn.PerformedOn = "2026-10-13"
+	kept, given := replacing(day1(), auckland), replacing(keptIn, auckland)
+	laterIn := day1()
+	laterIn.PerformedOn = "2026-10-14"
+	later := replacing(laterIn, auckland)
+
 	tests := []struct {
 		name         string
 		r            Recap
@@ -753,6 +764,14 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-09 at Home",
 			"Changes the date from 2026-10-11 to 2026-10-09",
 			"Changes bodyweight from 82.5 kg to 82 kg",
+		}, nil, 2},
+		{"dated after today in the profile's timezone, keeping its date", kept, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-13 at Home",
+			"Changes nothing: the recap matches the stored workout",
+		}, nil, 2},
+		{"dated after today in the profile's timezone, giving its date", given, []string{
+			"Updates workout wo_stored: Week 1 Day 1 on 2026-10-13 at Home",
+			"Changes nothing: the recap matches the stored workout",
 		}, nil, 2},
 		{"moved to another session", moved, []string{
 			"Updates workout wo_stored: Week 1 Day 2 on 2026-10-12 at Home",
@@ -776,6 +795,10 @@ func TestPlanWorkoutReplacing(t *testing.T) {
 				t.Errorf("position = %+v", p.Position)
 			}
 		})
+	}
+	// Moving it to another date after today is still the future.
+	if got := planWorkoutErr(t, later); !strings.Contains(got, "performed_on: 2026-10-14 is in the future: today is 2026-10-12 in UTC") {
+		t.Errorf("moved to the 14th: %s", got)
 	}
 }
 

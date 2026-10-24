@@ -824,6 +824,49 @@ func TestA26_ANextDayCorrectionKeepsTheDateAndSaysWhatItRemoves(t *testing.T) {
 	}
 }
 
+func TestA26_ACorrectionKeepsItsDateAfterTheTimezoneMovesWest(t *testing.T) {
+	t.Parallel()
+	// Given a user in UTC who recorded Week 1 Day 1 without a date at 09:30 UTC on 24 October
+	clk := &clock{t: time.Date(2026, 10, 24, 9, 30, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	// And who then flew to Pago Pago, where it is still the 23rd
+	decode(t, aaron.Call(t, "update_profile", map[string]any{"mode": "append", "timezone": "Pacific/Pago_Pago"}), &profileCommitted{})
+
+	// When they correct the bench without a date
+	updated := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 6, 6, 5)).Build()))
+	// Then the workout keeps the 24th, which is not the future for a workout already dated it
+	want := []string{
+		"Updates workout " + rec.ID + ": Week 1 Day 1 on 2026-10-24 at Home",
+		"Changes slot 3 Flat BB Bench Press: set 3 6 → 5",
+	}
+	if diff := cmp.Diff(want, updated.Effects); diff != "" || updated.Record.PerformedOn != "2026-10-24" {
+		t.Errorf("effects (-want +got):\n%s\nperformed_on %s", diff, updated.Record.PerformedOn)
+	}
+
+	// When they correct it again, giving the date it already has
+	again := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 6, 6, 5)).On("2026-10-24").Build()))
+	// Then that is accepted too
+	if again.Record.PerformedOn != "2026-10-24" {
+		t.Errorf("performed_on = %s, want 2026-10-24", again.Record.PerformedOn)
+	}
+
+	// When they move it to the 25th, or record a new workout on the 24th
+	moved := hewntest.Week1Day1().On("2026-10-25").Build()
+	moved["workout_id"] = rec.ID
+	for _, res := range []hewntest.Result{
+		aaron.Call(t, "update_workout", moved),
+		aaron.Call(t, "record_workout", hewntest.Week1Day2().On("2026-10-24").Build()),
+	} {
+		// Then a date after today in their timezone is still the future
+		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performed_on: 2026-10-2") ||
+			!strings.Contains(res.Text, "is in the future: today is 2026-10-23 in Pacific/Pago_Pago") {
+			t.Errorf("a future date = %+v", res)
+		}
+	}
+}
+
 func TestA26_ACorrectionsEffectsSayWhatChanged(t *testing.T) {
 	t.Parallel()
 	// Given a user who recorded Week 1 Day 1 at City Gym: the row swapped for a cable row (equipment busy),
