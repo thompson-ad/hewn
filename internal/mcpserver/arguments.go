@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"reflect"
@@ -76,7 +77,10 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 func (in inputSchema) check(args map[string]any) *training.Error {
 	err := in.resolved.Validate(args)
 	if err == nil {
-		return zero(in.resolved.Schema(), args, at{owner: in.tool})
+		if e := zero(in.resolved.Schema(), args, at{owner: in.tool}); e != nil {
+			return e
+		}
+		return control(in.tool, in.resolved.Schema(), args, at{owner: in.tool})
 	}
 	if e := explain(in.resolved.Schema(), args, at{owner: in.tool}); e != nil {
 		return e
@@ -118,6 +122,54 @@ func zero(s *jsonschema.Schema, v any, a at) *training.Error {
 		}
 	}
 	return nil
+}
+
+// control finds a C0 control character in a string argument that may not
+// hold one (allowed), and refuses it. It follows the schema's properties,
+// so preview_write's arguments object is left to the previewed tool's own
+// check, and a call and its preview say the same (design §7.2).
+func control(tool string, s *jsonschema.Schema, v any, a at) *training.Error {
+	switch v := v.(type) {
+	case string:
+		for _, r := range v {
+			if r < 0x20 && !allowed(tool, a.path, r) {
+				return a.invalid(fmt.Sprintf("contains a control character (U+%04X)", r), "remove it")
+			}
+		}
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			if p := s.Properties[name]; p != nil {
+				if e := control(tool, p, v[name], a.field(name, "")); e != nil {
+					return e
+				}
+			}
+		}
+	case []any:
+		if s.Items != nil {
+			for i, item := range v {
+				if e := control(tool, s.Items, item, a.item(i, "")); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// allowed reports whether control character r may stand in the string at
+// path of tool's arguments. Tab and newline may stand in any text, and a
+// carriage return in markdown (a profile body). A program document is kept
+// byte for byte (A08), so it refuses only NUL.
+func allowed(tool, path string, r rune) bool {
+	switch {
+	case tool == "import_program" && path == "markdown":
+		return r != 0
+	case r == '\t' || r == '\n':
+		return true
+	case tool == "update_profile" && path == "body":
+		return r == '\r'
+	}
+	return false
 }
 
 // fromOne says whether field name of an object with schema s is numbered

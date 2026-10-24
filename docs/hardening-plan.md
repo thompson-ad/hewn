@@ -211,7 +211,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S01 Harness for chaos | P1 | ✓ | `scripts/chaos-proxy.mjs` and `scripts/load.mjs`; the agent-qa skill documents them; QA part 9 (9.1–9.3, the dropped write); findings 5–8 marked for #3. |
 | S02 Import gaps and messages | P1 | ✓ | Gap warnings (weeks from the first present, days from Day 1), the ignored table's reason in the error, the rotation ordinal hint, BOM, `\|` and HTML tags; A59, A60; QA 9.4. |
 | S03 Inputs that mean what they say | P1 | ✓ | `update_profile.mode` optional; an explicit 0 that numbers from 1 refused in `inputSchema.check`; zero-default fields say `0 or omitted`; A61, A62; decision 0046; QA 9.5. |
-| S04 No control characters | P1 | | |
+| S04 No control characters | P1 | ✓ | C0 other than tab and newline refused in every string argument by `inputSchema.check`; CR in a profile body; NUL only in a program document; A63. |
 | S05 A recap names its program | P2 | | |
 | S06 A correction names the version it corrects | P2 | | |
 | S07 The plausibility checks 0044 left out | P2 | | |
