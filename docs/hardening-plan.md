@@ -209,7 +209,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | Slice | Phase | Done | Note |
 |---|---|---|---|
 | S01 Harness for chaos | P1 | ✓ | `scripts/chaos-proxy.mjs` and `scripts/load.mjs`; the agent-qa skill documents them; QA part 9 (9.1–9.3, the dropped write); findings 5–8 marked for #3. |
-| S02 Import gaps and messages | P1 | | |
+| S02 Import gaps and messages | P1 | ✓ | Gap warnings (weeks from the first present, days from Day 1), the ignored table's reason in the error, the rotation ordinal hint, BOM, `\|` and HTML tags; A59, A60; QA 9.4. |
 | S03 Inputs that mean what they say | P1 | | |
 | S04 No control characters | P1 | | |
 | S05 A recap names its program | P2 | | |

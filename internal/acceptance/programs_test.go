@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1049,5 +1050,124 @@ func TestA49_ADocumentWithoutWeeksImportsAsARotation(t *testing.T) {
 	}
 	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA59_AnImportWithMissingWeeksOrDaysWarnsAndStillImports(t *testing.T) {
+	t.Parallel()
+	// Given a user and a document that jumps from Week 1 to Week 5, and whose
+	// Week 5 starts at Day 3: what an agent's cut-off reply looks like
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").
+		Week(5).Day(3, "").Slot("Deadlift", "3 × 3–6").Markdown()
+	week5 := "line " + itoa(lineOf(md, "# Week 5")) + ": "
+	want := []string{week5 + "weeks 2–4 are missing", week5 + "Week 5 has no Day 1 or Day 2"}
+
+	// When they preview it
+	var pre importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
+	// Then it warns that weeks 2–4 are missing and that Week 5 has no Day 1 or Day 2
+	for _, w := range want {
+		if !slices.Contains(pre.Warnings, w) {
+			t.Errorf("preview warnings = %q, want %q", pre.Warnings, w)
+		}
+	}
+
+	// When they import it
+	var com importCommitted
+	decode(t, aaron.Call(t, "import_program", map[string]any{"markdown": md}), &com)
+	// Then it is stored as written, with the same warnings: a warning, not a refusal
+	if com.Record.Weeks != 2 || com.Record.Sessions != 2 {
+		t.Errorf("committed %d weeks and %d sessions, want 2 and 2", com.Record.Weeks, com.Record.Sessions)
+	}
+	for _, w := range want {
+		if !slices.Contains(com.Warnings, w) {
+			t.Errorf("commit warnings = %q, want %q", com.Warnings, w)
+		}
+	}
+}
+
+func TestA59_ADayWhoseOnlyTableWasIgnoredSaysWhy(t *testing.T) {
+	t.Parallel()
+	// Given a user and a document whose one day has a table with no Sets column
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := "# Week 1\n\n## Day 1\n\n| # | Exercise | Load |\n|---|---|---|\n| 1 | Pull Up | 3 × 5–8 |\n"
+	want := "line 3: Week 1 Day 1 has no exercises: the table at line 5 was ignored because it has no prescription column " +
+		"(a header containing sets, reps, prescription or dose)"
+	before := srv.RowCounts(t)
+
+	for _, res := range []hewntest.Result{
+		// When they preview or commit it
+		aaron.Preview(t, "import_program", map[string]any{"markdown": md}),
+		aaron.Call(t, "import_program", map[string]any{"markdown": md}),
+	} {
+		// Then the error says the day's table was ignored, and why
+		if !res.IsError || !containsAll(res.Text, "invalid_input: markdown:", want) {
+			t.Errorf("result = %+v, want %q", res, want)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA59_ARotationsResumePointGoesByOrdinal(t *testing.T) {
+	t.Parallel()
+	// Given a user and a rotation of two days
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := hewntest.Program().Title("Freestyle").
+		Day(1, "Push").Slot("Flat BB Bench Press", "3 × 7–8").
+		Day(2, "Pull").Slot("Pull Up", "3 × 5–8").Markdown()
+	args := map[string]any{"markdown": md, "resume_at": map[string]any{"week": 1, "day": 2}}
+
+	for _, res := range []hewntest.Result{
+		// When they preview or commit it with resume_at by week and day
+		aaron.Preview(t, "import_program", args),
+		aaron.Call(t, "import_program", args),
+	} {
+		// Then it is invalid, and the hint gives the session's ordinal
+		want := "invalid_input: resume_at: there is no Week 1 Day 2 in this document. Nothing was changed. " +
+			"Next: a rotation's sessions go by ordinal: pass {ordinal: 2}"
+		if !res.IsError || res.Text != want {
+			t.Errorf("result = %+v, want %q", res, want)
+		}
+	}
+}
+
+func TestA60_ImportCellsAreReadAsWritten(t *testing.T) {
+	t.Parallel()
+	// Given a user and a document that starts with a byte-order mark, wraps a
+	// name in HTML tags, and escapes a pipe inside a name
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	md := "\uFEFF# Arms\n\n## Day 1\n\n| Exercise | Sets × Reps |\n|---|---|\n" +
+		"| <b>Pull Up</b> | 3 × 5–8 |\n| Curl \\| Hammer | 3 × 10–12 |\n"
+
+	// When they preview it
+	var pre importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
+
+	// Then the title is the document's, the tags are gone, and the escaped pipe is part of the name
+	if pre.Record.Title != "Arms" {
+		t.Errorf("title = %q, want Arms", pre.Record.Title)
+	}
+	if pre.Record.Slots != 2 || pre.Record.Resolved.LibraryNew != 1 {
+		t.Errorf("plan = %+v, want 2 slots and Pull Up from the library", pre.Record)
+	}
+	if diff := cmp.Diff([]string{"Curl | Hammer"}, pre.Record.Unlinked); diff != "" {
+		t.Errorf("unlinked (-want +got):\n%s", diff)
+	}
+
+	// When they import it
+	aaron.ImportProgram(t, map[string]any{"markdown": md})
+	// Then the source is still kept byte for byte, mark and all
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"include_source_document": true}, &view)
+	if view.SourceDocument == nil || *view.SourceDocument != md {
+		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), md)
 	}
 }

@@ -138,9 +138,23 @@ func TestPlanImportRotation(t *testing.T) {
 		t.Errorf("next = %+v", next)
 	}
 
-	got := planErr(t, ImportRequest{Draft: d, Source: "src", ResumeAt: &SessionRef{Week: 1, Day: 1}}, Movements{})
-	if want := "invalid_input: resume_at: there is no Week 1 Day 1 in this document"; got != want {
-		t.Errorf("resume_at by week and day:\n got %s\nwant %s", got, want)
+	// A rotation's sessions go by ordinal: by week and day, the hint gives the
+	// ordinal of the session with that day number, if there is one.
+	for _, tt := range []struct {
+		ref  SessionRef
+		want string
+	}{
+		{SessionRef{Week: 1, Day: 1}, "invalid_input: resume_at: there is no Week 1 Day 1 in this document " +
+			"Next: a rotation's sessions go by ordinal: pass {ordinal: 1}"},
+		{SessionRef{Week: 2, Day: 3}, "invalid_input: resume_at: there is no Week 2 Day 3 in this document " +
+			"Next: a rotation's sessions go by ordinal: pass {ordinal: 2}"},
+		{SessionRef{Week: 1, Day: 2}, "invalid_input: resume_at: there is no Week 1 Day 2 in this document " +
+			"Next: a rotation's sessions go by ordinal: pass {ordinal: N}, from 1 to 2"},
+	} {
+		got := planErr(t, ImportRequest{Draft: d, Source: "src", ResumeAt: &tt.ref}, Movements{})
+		if got != tt.want {
+			t.Errorf("resume_at %+v:\n got %s\nwant %s", tt.ref, got, tt.want)
+		}
 	}
 }
 

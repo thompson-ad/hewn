@@ -2,6 +2,7 @@ package programdoc
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,11 +77,40 @@ func TestCleanName(t *testing.T) {
 		{"_Side Plank_", "Side Plank"},
 		{"`Deadlift`", "Deadlift"},
 		{"[**DB Row**](https://x) superset", "DB Row superset"},
+		{"<b>Pull Up</b>", "Pull Up"},
+		{`<span class="x">Row</span>`, "Row"},
+		{"Push<br>Up", "Push Up"},
+		{"Push<br />Up", "Push Up"},
+		{"[<i>DB Row</i>](https://x)", "DB Row"},
+		{"Curl <3", "Curl <3"},
+		{"a < b > c", "a < b > c"},
 		{"", ""},
 	}
 	for _, tt := range tests {
 		if got := cleanName(tt.in); got != tt.want {
 			t.Errorf("cleanName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestCells(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		row  string
+		want []string
+	}{
+		{"| a | b |", []string{"a", "b"}},
+		{"| a | b", []string{"a", "b"}},
+		{"  | a |  | ", []string{"a", ""}},
+		{"|", []string{""}},
+		{`| Curl \| Hammer | 3 × 10 |`, []string{"Curl | Hammer", "3 × 10"}},
+		{`| a \|`, []string{"a |"}},
+		{`| \|\| | b |`, []string{"||", "b"}},
+		{`| a \ b | c |`, []string{`a \ b`, "c"}},
+	}
+	for _, tt := range tests {
+		if diff := cmp.Diff(tt.want, cells(tt.row)); diff != "" {
+			t.Errorf("cells(%q) (-want +got):\n%s", tt.row, diff)
 		}
 	}
 }
@@ -188,8 +218,8 @@ func TestParseOrdersSessionsByWeekThenDay(t *testing.T) {
 		"# Week 1", "## Day 3", table[0], table[1], "| 1 | A | 1x1 |",
 	)
 	got, problems := Parse(src)
-	if len(problems) != 0 {
-		t.Fatalf("problems: %v", problems)
+	if diff := cmp.Diff([]Problem{{Line: 10, Severity: Warning, Message: "Week 1 has no Day 1 or Day 2"}}, problems); diff != "" {
+		t.Fatalf("problems (-want +got):\n%s", diff)
 	}
 	var order []string
 	for _, s := range got.Sessions {
@@ -251,7 +281,7 @@ func TestParseHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, problems := Parse(doc("# Week 1", tt.header, table[0], table[1], "| 1 | A | 1x1 |"))
-			if len(problems) != 0 {
+			if HasErrors(problems) { // a day after Day 1 warns that the days before it are missing
 				t.Fatalf("problems: %v", problems)
 			}
 			if s := got.Sessions[0]; s.Day != tt.day || s.Title != tt.title {
@@ -268,6 +298,7 @@ func TestParseTitle(t *testing.T) {
 		{"week header is not a title", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), ""},
 		{"h2 is not a title", doc("## Overview", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), ""},
 		{"day header is not a title", doc("# Week 1", "# Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Later"), "Later"},
+		{"after a byte-order mark", "\uFEFF" + doc("# A", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), "A"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -398,6 +429,14 @@ func TestParseErrors(t *testing.T) {
 			{Line: 6, Severity: Error, Message: "Week 2 has no days"}}},
 		{"day without slots", doc("# Week 1", "## Day 1", "Rest.", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 2, Severity: Error, Message: "Week 1 Day 1 has no exercises"}}},
+		{"day whose only table has no prescription column", doc("# Week 1", "## Day 1", "| # | Exercise | Load |", "|---|---|---|", "| 1 | A | 3 × 5 |"), []Problem{
+			{Line: 2, Severity: Error, Message: "Week 1 Day 1 has no exercises: the table at line 3 was ignored because it has no prescription column (a header containing sets, reps, prescription or dose)"},
+			{Line: 3, Severity: Warning, Message: "table ignored: it has no prescription column (a header containing sets, reps, prescription or dose)"}}},
+		{"day whose tables were all ignored", doc("## Day 1", "| Exercise | Sets |", "| A | 1x1 |", "", "| Demo |", "|---|", "| x |"), []Problem{
+			{Line: 1, Severity: Error, Message: "Day 1 has no exercises: the table at line 2 was ignored because its second row is not a header separator such as |---|---|; " +
+				"the table at line 5 was ignored because it has no exercise column (a header containing exercise, movement or lift, or equal to name) and no prescription column (a header containing sets, reps, prescription or dose)"},
+			{Line: 2, Severity: Warning, Message: "table ignored: its second row is not a header separator such as |---|---|"},
+			{Line: 5, Severity: Warning, Message: "table ignored: it has no exercise column (a header containing exercise, movement or lift, or equal to name) and no prescription column (a header containing sets, reps, prescription or dose)"}}},
 		{"day before any week", doc("## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 1, Severity: Error, Message: "Day 1 comes before any \"# Week N\" header; a program has weeks throughout or none"}}},
 		{"duplicate day in a rotation", doc("## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "## Day 1", table[0], table[1], "| 1 | B | 1x1 |"), []Problem{
@@ -437,6 +476,73 @@ func TestParseErrors(t *testing.T) {
 				t.Error("HasErrors = false")
 			}
 		})
+	}
+}
+
+// Numbers that skip look like a document cut off or pasted short, so they
+// warn. Weeks are checked between the first and the last, since a block of
+// weeks may start after Week 1 (decision 0036); days from Day 1.
+func TestParseWarnsOfMissingWeeksAndDays(t *testing.T) {
+	t.Parallel()
+	day := func(n int) []string {
+		return []string{fmt.Sprintf("## Day %d", n), table[0], table[1], "| 1 | A | 1x1 |"}
+	}
+	week := func(n int, days ...int) []string {
+		lines := []string{fmt.Sprintf("# Week %d", n)}
+		for _, d := range days {
+			lines = append(lines, day(d)...)
+		}
+		return lines
+	}
+	join := func(parts ...[]string) string { return doc(slices.Concat(parts...)...) }
+	tests := []struct {
+		name string
+		src  string
+		want []Problem
+	}{
+		{"no gaps", join(week(1, 1, 2, 3), week(2, 1, 2)), nil},
+		{"a block that starts after Week 1", join(week(11, 1, 2), week(12, 1)), nil},
+		{"weeks out of order", join(week(2, 1), week(1, 1)), nil},
+		{"one week missing", join(week(1, 1), week(3, 1)), []Problem{
+			{Line: 6, Severity: Warning, Message: "Week 2 is missing"}}},
+		{"weeks and days missing", join(week(1, 1), week(5, 3)), []Problem{
+			{Line: 6, Severity: Warning, Message: "weeks 2–4 are missing"},
+			{Line: 6, Severity: Warning, Message: "Week 5 has no Day 1 or Day 2"}}},
+		{"two gaps", join(week(1, 1), week(3, 1), week(6, 1)), []Problem{
+			{Line: 6, Severity: Warning, Message: "Week 2 is missing"},
+			{Line: 11, Severity: Warning, Message: "weeks 4–5 are missing"}}},
+		{"a day missing", join(week(1, 1, 3)), []Problem{
+			{Line: 1, Severity: Warning, Message: "Week 1 has no Day 2"}}},
+		{"days missing in runs", join(week(1, 2, 5, 11)), []Problem{
+			{Line: 1, Severity: Warning, Message: "Week 1 has no Day 1, Day 3, Day 4 or Days 6–10"}}},
+		{"a rotation's day missing", join(day(1), day(3)), []Problem{
+			{Line: 5, Severity: Warning, Message: "the rotation has no Day 2"}}},
+		{"a rotation that starts at Day 2", join(day(2), day(3)), []Problem{
+			{Line: 1, Severity: Warning, Message: "the rotation has no Day 1"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, problems := Parse(tt.src)
+			if diff := cmp.Diff(tt.want, problems); diff != "" {
+				t.Errorf("problems (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A byte-order mark is not part of the text: not before the first line, nor
+// where files were joined.
+func TestParseIgnoresAByteOrderMark(t *testing.T) {
+	t.Parallel()
+	src := "\uFEFF# Week 1\n## Day 1\n" + table[0] + "\n" + table[1] + "\n| 1 | A | 1x1 |\n" +
+		"\uFEFF# Week 2\n## Day 1\n" + table[0] + "\n" + table[1] + "\n| 1 | B | 1x1 |\n"
+	got, problems := Parse(src)
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if len(got.Weeks) != 2 || len(got.Sessions) != 2 {
+		t.Errorf("weeks %+v, sessions %d; want 2 and 2", got.Weeks, len(got.Sessions))
 	}
 }
 

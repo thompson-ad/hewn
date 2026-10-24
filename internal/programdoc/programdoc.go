@@ -22,6 +22,7 @@ package programdoc
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -131,6 +132,7 @@ var (
 	dayHeader    = regexp.MustCompile(`(?i)^#{1,4}\s*day\s+0*(\d+)\b\s*[—–:-]?\s*(.*)$`)
 	h1           = regexp.MustCompile(`^#\s+(.*)$`)
 	link         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	htmlTag      = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>`)
 	prescription = regexp.MustCompile(`^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`)
 )
 
@@ -182,9 +184,10 @@ func digits(s string) string {
 }
 
 // cleanName turns a name cell into the name as written: links become their
-// text; *, _ and backticks go.
+// text; HTML tags, *, _ and backticks go.
 func cleanName(cell string) string {
 	s := link.ReplaceAllString(cell, "$1")
+	s = htmlTag.ReplaceAllString(s, " ")
 	s = strings.NewReplacer("*", "", "_", "", "`", "").Replace(s)
 	return strings.Join(strings.Fields(s), " ")
 }
@@ -202,7 +205,8 @@ type week struct {
 
 type day struct {
 	Session
-	sawRow bool
+	sawRow  bool
+	ignored []string // why each of its tables was ignored
 }
 
 // parser holds the state of one Parse.
@@ -235,7 +239,8 @@ func Parse(src string) (Document, []Problem) {
 	p := &parser{weeks: map[int]*week{}}
 	var lines []string
 	for l := range strings.Lines(src) {
-		lines = append(lines, strings.TrimRight(l, "\r\n"))
+		// A byte-order mark is not text: before the first line, or where files were joined.
+		lines = append(lines, strings.TrimPrefix(strings.TrimRight(l, "\r\n"), "\uFEFF"))
 	}
 	if !slices.ContainsFunc(lines, func(l string) bool { return weekHeader.MatchString(strings.TrimSpace(l)) }) {
 		p.rotation = map[int]*day{}
@@ -338,14 +343,23 @@ func (d *day) label() string {
 	return fmt.Sprintf("Week %d Day %d", d.Week, d.Day)
 }
 
+// ignore warns that the table at line first was ignored, and why. A day
+// keeps the reason, for the error if it ends up with no exercises.
+func (p *parser) ignore(first int, why string) {
+	p.warn(first, "table ignored: "+why)
+	if p.day != nil {
+		p.day.ignored = append(p.day.ignored, fmt.Sprintf("the table at line %d was ignored because %s", first, why))
+	}
+}
+
 // table reads a run of lines starting with "|" that begins at line first.
 func (p *parser) table(rows []string, first int) {
 	if p.day == nil {
-		p.warn(first, "table ignored: it is not inside a day section")
+		p.ignore(first, "it is not inside a day section")
 		return
 	}
 	if len(rows) < 2 || !isSeparator(cells(rows[1])) {
-		p.warn(first, "table ignored: its second row is not a header separator such as |---|---|")
+		p.ignore(first, "its second row is not a header separator such as |---|---|")
 		return
 	}
 	nameCol, doseCol := columns(cells(rows[0]))
@@ -355,13 +369,13 @@ func (p *parser) table(rows []string, first int) {
 	)
 	switch {
 	case nameCol < 0 && doseCol < 0:
-		p.warn(first, "table ignored: it has "+noName+" and "+noDose)
+		p.ignore(first, "it has "+noName+" and "+noDose)
 		return
 	case nameCol < 0:
-		p.warn(first, "table ignored: it has "+noName)
+		p.ignore(first, "it has "+noName)
 		return
 	case doseCol < 0:
-		p.warn(first, "table ignored: it has "+noDose)
+		p.ignore(first, "it has "+noDose)
 		return
 	}
 	for i, row := range rows[2:] {
@@ -391,15 +405,28 @@ func (p *parser) table(rows []string, first int) {
 }
 
 // cells splits a table row into its trimmed cells, without the outer pipes.
+// An escaped pipe (\|) is a pipe inside its cell.
 func cells(row string) []string {
 	row = strings.TrimSpace(row)
 	row = strings.TrimPrefix(row, "|")
-	row = strings.TrimSuffix(row, "|")
-	parts := strings.Split(row, "|")
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
+	if strings.HasSuffix(row, "|") && !strings.HasSuffix(row, `\|`) {
+		row = row[:len(row)-1]
 	}
-	return parts
+	var parts []string
+	var c strings.Builder
+	for i := 0; i < len(row); i++ { // bytewise: | and \ never occur inside a multibyte rune
+		switch {
+		case row[i] == '\\' && i+1 < len(row) && row[i+1] == '|':
+			c.WriteByte('|')
+			i++
+		case row[i] == '|':
+			parts = append(parts, strings.TrimSpace(c.String()))
+			c.Reset()
+		default:
+			c.WriteByte(row[i])
+		}
+	}
+	return append(parts, strings.TrimSpace(c.String()))
 }
 
 func cell(c []string, i int) string {
@@ -434,6 +461,40 @@ func columns(header []string) (name, dose int) {
 	return name, dose
 }
 
+// missing gives the runs of day numbers, from Day 1 to the last day in
+// days, that days lacks: {{1, 2}, {4, 4}}.
+func missing(days map[int]*day) [][2]int {
+	var runs [][2]int
+	next := 1
+	for _, n := range slices.Sorted(maps.Keys(days)) {
+		if n > next {
+			runs = append(runs, [2]int{next, n - 1})
+		}
+		next = n + 1
+	}
+	return runs
+}
+
+// dayList names runs of day numbers: "Day 2", "Day 1 or Day 2", "Days 1–3",
+// "Day 1, Day 3 or Days 5–9".
+func dayList(runs [][2]int) string {
+	var items []string
+	for _, r := range runs {
+		switch r[1] - r[0] {
+		case 0:
+			items = append(items, fmt.Sprintf("Day %d", r[0]))
+		case 1:
+			items = append(items, fmt.Sprintf("Day %d", r[0]), fmt.Sprintf("Day %d", r[1]))
+		default:
+			items = append(items, fmt.Sprintf("Days %d–%d", r[0], r[1]))
+		}
+	}
+	if len(items) == 1 {
+		return items[0]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
+}
+
 func containsAny(s string, subs ...string) bool {
 	return slices.ContainsFunc(subs, func(sub string) bool { return strings.Contains(s, sub) })
 }
@@ -446,7 +507,9 @@ func (p *parser) document() (Document, []Problem) {
 	}
 	keep := func(days map[int]*day) {
 		for _, d := range days {
-			if !d.sawRow {
+			if !d.sawRow && len(d.ignored) > 0 {
+				p.errorf(d.Line, "%s has no exercises: %s", d.label(), strings.Join(d.ignored, "; "))
+			} else if !d.sawRow {
 				p.errorf(d.Line, "%s has no exercises", d.label())
 			}
 			if len(d.Slots) > 0 {
@@ -455,12 +518,31 @@ func (p *parser) document() (Document, []Problem) {
 		}
 	}
 	keep(p.rotation)
+	if runs := missing(p.rotation); len(runs) > 0 {
+		p.warn(p.rotation[runs[0][1]+1].Line, "the rotation has no "+dayList(runs))
+	}
+	// Weeks that skip look like a document cut off or pasted short. They are
+	// checked from the first week, since a block of weeks may start after
+	// Week 1 (decision 0036).
+	numbers := slices.Sorted(maps.Keys(p.weeks))
+	for i := 1; i < len(numbers); i++ {
+		prev, n := numbers[i-1], numbers[i]
+		switch {
+		case n == prev+2:
+			p.warn(p.weeks[n].Line, fmt.Sprintf("Week %d is missing", prev+1))
+		case n > prev+2:
+			p.warn(p.weeks[n].Line, fmt.Sprintf("weeks %d–%d are missing", prev+1, n-1))
+		}
+	}
 	for _, w := range p.weeks {
 		doc.Weeks = append(doc.Weeks, w.Week)
 		if !w.sawDay {
 			p.errorf(w.Line, "Week %d has no days", w.Number)
 		}
 		keep(w.days)
+		if runs := missing(w.days); len(runs) > 0 {
+			p.warn(w.Line, fmt.Sprintf("Week %d has no %s", w.Number, dayList(runs)))
+		}
 	}
 	slices.SortFunc(doc.Weeks, func(a, b Week) int { return cmp.Compare(a.Number, b.Number) })
 	slices.SortFunc(doc.Sessions, func(a, b Session) int {

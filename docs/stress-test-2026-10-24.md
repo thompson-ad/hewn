@@ -141,6 +141,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 | `Curl \| Hammer` | The cell splits on the escaped pipe and the error is confusing. | Honour `\|`. |
 | `<b>Name</b>` | It becomes an unlinked movement named with the tags. | Strip tags as `**` is stripped. |
 
+**Fixed (S02):** week numbers that skip warn (`weeks 2–4 are missing`), and so do day numbers that skip within a week or a rotation (`Week 5 has no Day 1 or Day 2`), in the preview and the commit; the import still goes through. Weeks are checked from the first week present, since a block of weeks may start after Week 1 (decision 0036). A day whose only table was ignored says which table and why. A rotation's `resume_at` by week and day hints `a rotation's sessions go by ordinal: pass {ordinal: 2}`. A byte-order mark at a line's start is dropped, `\|` is a pipe inside its cell, and HTML tags in a name become a space. Covered by A59, A60 and new `FuzzParse` seeds.
+
 ### 11. Context economy
 
 - **`get_next_session` carries the 7 KB manual on every call.** A 6-slot session with no history is 12 KB. Over a long conversation that is the biggest repeated cost. Add an optional `manual: false`, or a `known_manual_version` input that, when it matches, returns `{version}` only. Longer term this is roadmap step 8's resource or skill.
