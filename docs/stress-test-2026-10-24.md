@@ -101,6 +101,8 @@ A one-off with **5,000 sets** in one performance previews fine, and so does one 
 
 **Fixed (#3), decision 0044:** a workout has at most 50 performances and a performance at most 50 sets, refused in the house wording in the preview and the commit. Covered by A55.
 
+**Fixed (F3):** the re-measure found one more list that could grow without bound. A preview listed every one-off already on its date, one warning each, so on a load-tested account with about 2,000 one-offs that day, a single preview carried about 1,270 warnings. The duplicate warning now comes once, counting the others and naming the latest; a session's duplicate warning works the same way. Covered by A47 and `TestPlanWorkoutOneOff`/`TestPlanWorkoutWarnings` rows.
+
 ### 6. An empty workout commits
 
 `record_workout {gym: "Home", performances: []}`, or `performances: null` (the schema allows `null`), commits a one-off with nothing in it. I did this by accident during the run, and it is still in the scratch database.

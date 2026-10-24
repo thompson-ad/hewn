@@ -345,10 +345,18 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	var statusBefore SessionStatus
 	landedIn := 0
 	if oneOff {
+		var same []string
 		for _, w := range r.OneOffs {
 			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) {
-				plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a one-off workout on %s (%s); this may be a duplicate", performedOn, w.ID))
+				same = append(same, w.ID)
 			}
+		}
+		switch {
+		case len(same) == 1:
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a one-off workout on %s (%s); this may be a duplicate", performedOn, same[0]))
+		case len(same) > 1:
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there are already %d one-off workouts on %s (the latest %s); this may be a duplicate",
+				len(same), performedOn, same[len(same)-1]))
 		}
 	} else {
 		var others []WorkoutRef
@@ -378,10 +386,18 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		case statusBefore == StatusBeforeResume:
 			plan.Warnings = append(plan.Warnings, label+" is before the resume point, so it already counted as complete; this workout is a repeat")
 		}
+		var same []string
 		for _, w := range others {
 			if w.PerformedOn == performedOn {
-				plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a workout for %s on %s (%s); this may be a duplicate", label, performedOn, w.ID))
+				same = append(same, w.ID)
 			}
+		}
+		switch {
+		case len(same) == 1:
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a workout for %s on %s (%s); this may be a duplicate", label, performedOn, same[0]))
+		case len(same) > 1:
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there are already %d workouts for %s on %s (the latest %s); this may be a duplicate",
+				len(same), label, performedOn, same[len(same)-1]))
 		}
 	}
 	// Unlikely values warn (decisions 0044, 0049); a date the workout already has doesn't.

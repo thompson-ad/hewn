@@ -1209,6 +1209,16 @@ func TestA47_AOneOffLeavesTheProgramWhereItWas(t *testing.T) {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 
+	// When they record a third
+	third := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(1, 45)).Build()))
+
+	// Then one warning counts the others and names the latest, however many there are
+	wantWarnings = []string{"there are already 2 one-off workouts on 2026-10-12 (the latest " + second.Record.ID + "); this may be a duplicate"}
+	if diff := cmp.Diff(wantWarnings, third.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+
 	// And a one-off with a performance for a slot is refused: a one-off has no slots
 	res := aaron.Call(t, "record_workout", hewntest.Workout().Done(1, hewntest.Sets(3, 8, 60)).Build())
 	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performances[0].status: a one-off workout has no slots, so every performance is added") {
