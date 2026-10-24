@@ -72,6 +72,8 @@ func runServe(ctx context.Context, cfg config, stderr io.Writer) error {
 		PublicURL:           cfg.PublicURL,
 		Issuer:              cfg.Issuer,
 		LocalhostProtection: cfg.Env == envDevelopment,
+		RateBurst:           cfg.RateBurst,
+		RatePerSecond:       cfg.RatePerSecond,
 	}, db, lib, verifier.Verify, nil, log)
 
 	srv := &http.Server{

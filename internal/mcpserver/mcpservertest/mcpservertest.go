@@ -29,8 +29,14 @@ import (
 type Options struct {
 	Now       func() time.Time // the tools' clock; nil means time.Now. Tokens are always checked against the real clock.
 	PanicTool bool             // register test_panic (A42)
-	WriteWait time.Duration    // how long a write waits for the writer; 0 means the server's default
 	Version   string           // default "test"
+	WriteWait time.Duration    // how long a write waits for the writer; 0 means the server's default
+
+	// RateBurst and RatePerSecond set the per-account rate limit. With
+	// RateBurst 0 the limit is too high to reach: only the scenarios about
+	// it are limited.
+	RateBurst     int
+	RatePerSecond float64
 }
 
 // Server is a running edge.
@@ -60,6 +66,9 @@ func Start(tb testing.TB, opts Options) *Server {
 	if err != nil {
 		tb.Fatalf("mcpservertest: library: %v", err)
 	}
+	if opts.RateBurst == 0 {
+		opts.RateBurst = 1 << 30
+	}
 	version := opts.Version
 	if version == "" {
 		version = "test"
@@ -71,6 +80,8 @@ func Start(tb testing.TB, opts Options) *Server {
 		LocalhostProtection: true,
 		PanicToolForTests:   opts.PanicTool,
 		WriteWait:           opts.WriteWait,
+		RateBurst:           opts.RateBurst,
+		RatePerSecond:       opts.RatePerSecond,
 	}, db, lib, verifier.Verify, opts.Now, log)
 	ts.Start()
 	tb.Cleanup(ts.Close)

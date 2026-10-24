@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -155,5 +156,87 @@ func logMiddleware(log *slog.Logger) mcp.Middleware {
 			log.DebugContext(ctx, "mcp", "method", method, "request_id", requestID(ctx))
 			return next(ctx, method, req)
 		}
+	}
+}
+
+// DefaultRateBurst and DefaultRatePerSecond are the per-account rate limit
+// unless Config says otherwise (decision 0051): a burst well beyond what
+// one conversation does, and a rate no agent working for a person reaches.
+const (
+	DefaultRateBurst     = 60
+	DefaultRatePerSecond = 10
+)
+
+// rateLimiter is a token bucket per subject: a subject may make burst calls
+// at once and regains perSecond each second, up to burst again. A refused
+// call costs nothing.
+type rateLimiter struct {
+	burst, perSecond float64
+
+	mu      sync.Mutex
+	buckets map[string]*bucket
+}
+
+type bucket struct {
+	tokens float64
+	at     time.Time // when tokens was last brought up to date
+}
+
+func newRateLimiter(burst int, perSecond float64) *rateLimiter {
+	return &rateLimiter{burst: float64(burst), perSecond: perSecond, buckets: map[string]*bucket{}}
+}
+
+// allow says whether subject may make a call at now, and takes a token if so.
+func (l *rateLimiter) allow(subject string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[subject]
+	if !ok {
+		// A bucket that has refilled is the same as none: drop those first,
+		// so the map holds only recent callers.
+		maps.DeleteFunc(l.buckets, func(_ string, b *bucket) bool { return l.refilled(b, now) >= l.burst })
+		b = &bucket{tokens: l.burst, at: now}
+		l.buckets[subject] = b
+	}
+	b.tokens = l.refilled(b, now)
+	if now.After(b.at) { // a clock that steps back gains nothing
+		b.at = now
+	}
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+// refilled is b's tokens at now.
+func (l *rateLimiter) refilled(b *bucket, now time.Time) float64 {
+	gained := 0.0
+	if d := now.Sub(b.at); d > 0 {
+		gained = d.Seconds() * l.perSecond
+	}
+	return min(l.burst, b.tokens+gained)
+}
+
+// rateLimit refuses a tools/call over its account's rate before any work is
+// done, with a rate_limited tool error that, for a write, says nothing was
+// changed (decision 0051). The account is the token's subject; a call
+// without one goes on, to be refused as forbidden. Other methods are not
+// limited.
+func (s *server) rateLimit(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		call, ok := req.(*mcp.CallToolRequest)
+		if !ok || call.Params == nil || call.Extra == nil || call.Extra.TokenInfo == nil {
+			return next(ctx, method, req)
+		}
+		if s.limits.allow(call.Extra.TokenInfo.UserID, time.Now()) {
+			return next(ctx, method, req)
+		}
+		e := training.RateLimited(s.cfg.RatePerSecond)
+		if _, write := s.previews[call.Params.Name]; write {
+			e = nothingChanged(e)
+		}
+		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
 	}
 }

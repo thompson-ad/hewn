@@ -9,6 +9,7 @@
 package hewntest
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -41,6 +42,12 @@ func WithClock(now func() time.Time) Option { return func(o *mcpservertest.Optio
 // WithWriteWait makes a write wait at most d for the writer, which takes one
 // write at a time, before it is busy.
 func WithWriteWait(d time.Duration) Option { return func(o *mcpservertest.Options) { o.WriteWait = d } }
+
+// WithRateLimit limits each account to burst tool calls at once, regaining
+// perSecond each second. Without it, a scenario's server never limits.
+func WithRateLimit(burst int, perSecond float64) Option {
+	return func(o *mcpservertest.Options) { o.RateBurst, o.RatePerSecond = burst, perSecond }
+}
 
 // Start runs a server for the life of the test.
 func Start(tb testing.TB, opts ...Option) *Server {
@@ -212,6 +219,17 @@ func (u *User) Call(tb testing.TB, tool string, args any) Result {
 		r.Structured = b
 	}
 	return r
+}
+
+// CallAndCancel calls tool with args and gives up after d, as a client that
+// stops waiting would: the call's HTTP request is aborted. It returns what
+// the client saw, which is an error unless the call answered within d.
+func (u *User) CallAndCancel(tb testing.TB, tool string, args any, d time.Duration) error {
+	tb.Helper()
+	ctx, cancel := context.WithTimeout(tb.Context(), d)
+	defer cancel()
+	_, err := u.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	return err
 }
 
 // Decode calls tool and decodes its structured output into out, failing the

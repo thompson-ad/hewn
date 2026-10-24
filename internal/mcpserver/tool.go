@@ -318,15 +318,29 @@ func (s *server) resolve(ctx context.Context, req *mcp.CallToolRequest) (call, e
 	return c, nil
 }
 
+// codeCancelled codes a call its client cancelled, in the request log. It
+// is not one of the codes an agent reads (design §7.2): the client that
+// cancelled reads no answer.
+const codeCancelled training.Code = "cancelled"
+
 // render turns a handler error into the tool error an agent reads. A
-// *training.Error is shown as is; anything else is logged and becomes an
-// internal error carrying the request id. A write's error says nothing was
-// changed. Never a *jsonrpc.Error.
+// *training.Error is shown as is. The request's own cancellation is the
+// client's doing: it is logged at info and coded cancelled. Anything else is
+// logged as an error and becomes an internal error carrying the request id.
+// A write's error says nothing was changed. Never a *jsonrpc.Error.
 func (s *server) render(ctx context.Context, t tool, err error) error {
 	e, ok := errors.AsType[*training.Error](err)
-	if ok {
+	switch {
+	case ok:
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
-	} else {
+	case errors.Is(err, context.Canceled) && ctx.Err() != nil:
+		// The client gave up on the call (a 2026-07-28 client's request ends
+		// with its HTTP request): nothing failed here (decision 0051).
+		id := requestID(ctx)
+		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(codeCancelled) })
+		s.log.InfoContext(ctx, "request cancelled by the client", "tool", t.name, "request_id", id)
+		e = &training.Error{Code: codeCancelled, Message: "the client cancelled the call (request " + id + ")"}
+	default:
 		id := requestID(ctx)
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(training.CodeInternal) })
 		s.log.ErrorContext(ctx, "tool failed", "tool", t.name, "request_id", id, "error", err.Error())

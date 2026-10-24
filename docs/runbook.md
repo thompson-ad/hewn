@@ -132,7 +132,7 @@ ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 'sudo -u hewn /opt/he
 make logs        # journalctl -u hewn -f -o cat, over SSH
 ```
 
-One JSON line per request: method, path, status, duration, user id, tool, error code, request id. An `internal` error quoted by an agent carries a request id; search the journal for it to find the stack. Tokens, `Authorization` headers, profile bodies and notes are never logged.
+One JSON line per request: method, path, status, duration, user id, tool, error code, request id. An `internal` error quoted by an agent carries a request id; search the journal for it to find the stack. `busy` (a write waited 5 s for the writer) and `rate_limited` (an account over 10 calls a second) are load, not faults, and `cancelled` is a client that gave up: none of them is an ERROR line (decisions 0050, 0051). Tokens, `Authorization` headers, profile bodies and notes are never logged.
 
 ## Backups and restore
 

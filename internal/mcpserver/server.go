@@ -37,6 +37,13 @@ type Config struct {
 	// DefaultWriteWait. Tests set it short.
 	WriteWait time.Duration
 
+	// RateBurst is how many tool calls one account may make at once, and
+	// RatePerSecond how many it regains each second: a token bucket per
+	// subject (decision 0051). 0 means DefaultRateBurst and
+	// DefaultRatePerSecond.
+	RateBurst     int
+	RatePerSecond float64
+
 	// PanicToolForTests registers test_panic, a tool whose handler panics
 	// (A42). Never set outside tests.
 	PanicToolForTests bool
@@ -56,6 +63,7 @@ type server struct {
 	log     *slog.Logger
 	mcp     *mcp.Server
 	unknown *subjectLog
+	limits  *rateLimiter
 
 	previews map[string]previewer   // write tool name → its preview (addWriteTool)
 	inputs   map[string]inputSchema // tool name → its input schema, to check arguments (addTool)
@@ -71,6 +79,12 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 	if cfg.WriteWait == 0 {
 		cfg.WriteWait = DefaultWriteWait
 	}
+	if cfg.RateBurst == 0 {
+		cfg.RateBurst = DefaultRateBurst
+	}
+	if cfg.RatePerSecond == 0 {
+		cfg.RatePerSecond = DefaultRatePerSecond
+	}
 	s := &server{
 		cfg:     cfg,
 		db:      db,
@@ -78,6 +92,7 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		now:     now,
 		log:     log,
 		unknown: &subjectLog{last: map[string]time.Time{}},
+		limits:  newRateLimiter(cfg.RateBurst, cfg.RatePerSecond),
 
 		previews: map[string]previewer{},
 		inputs:   map[string]inputSchema{},
@@ -87,7 +102,7 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info
 		Capabilities: &mcp.ServerCapabilities{},                         // tools are inferred; no logging capability
 	})
-	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.checkArguments) // first is outermost
+	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.rateLimit, s.checkArguments) // first is outermost
 	s.addTools()
 	return s.routes(verifier)
 }

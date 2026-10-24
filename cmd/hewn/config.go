@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +24,11 @@ type config struct {
 	DevToken   string
 	DevSubject string
 	LogLevel   slog.Level
+
+	// RateBurst and RatePerSecond are the per-account rate limit; 0 leaves
+	// each to the server's default (decision 0051).
+	RateBurst     int
+	RatePerSecond float64
 }
 
 const (
@@ -49,6 +56,20 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(cmp.Or(getenv("HEWN_LOG_LEVEL"), "info"))); err != nil {
 		return config{}, fmt.Errorf("HEWN_LOG_LEVEL: %w", err)
+	}
+	if v := getenv("HEWN_RATE_BURST"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return config{}, fmt.Errorf("HEWN_RATE_BURST must be a whole number of calls, at least 1, got %q", v)
+		}
+		c.RateBurst = n
+	}
+	if v := getenv("HEWN_RATE_PER_SECOND"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(f > 0) || math.IsInf(f, 0) {
+			return config{}, fmt.Errorf("HEWN_RATE_PER_SECOND must be a number of calls a second above 0, got %q", v)
+		}
+		c.RatePerSecond = f
 	}
 	if c.Env != envProduction && c.Env != envDevelopment {
 		return config{}, fmt.Errorf("HEWN_ENV must be %q or %q, got %q", envProduction, envDevelopment, c.Env)

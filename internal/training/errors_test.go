@@ -22,6 +22,8 @@ func TestErrorRendering(t *testing.T) {
 		{"internal names the request", Internal("req-123"),
 			"internal: something went wrong on the server (request req-123) Next: retry once; if it fails again, tell the user and quote the request id"},
 		{"busy says to retry", Busy(), "busy: the server is busy with other writes Next: retry in a few seconds"},
+		{"rate limited names the rate", RateLimited(10), "rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry"},
+		{"a rate below one a second", RateLimited(0.5), "rate_limited: too many calls from this account (over 0.5 a second) Next: wait a few seconds, then retry"},
 		{"at sets the field", CheckID(KindWorkout, "mov_x").At("workout_id"),
 			`invalid_input: workout_id: expected a workout id (wo_…), got mov_…`},
 	}
