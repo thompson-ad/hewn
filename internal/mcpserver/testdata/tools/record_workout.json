@@ -423,6 +423,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -434,6 +435,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"
@@ -554,6 +556,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -565,6 +568,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"

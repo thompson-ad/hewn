@@ -26,15 +26,15 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 			used[e] = true
 		}
 	}
-	if len(used) != 17 || len(EquipmentValues) != 17 {
-		t.Errorf("equipment used = %d, vocabulary = %d, want 17 and 17", len(used), len(EquipmentValues))
+	if len(used) != 19 || len(EquipmentValues) != 19 {
+		t.Errorf("equipment used = %d, vocabulary = %d, want 19 and 19", len(used), len(EquipmentValues))
 	}
 	for _, e := range EquipmentValues {
 		if !used[e] {
 			t.Errorf("equipment %s is in the vocabulary but no movement uses it", e)
 		}
 	}
-	if lib.Version() != "1.0.0+2026-07-04" {
+	if lib.Version() != "1.1.0+2026-10-24" {
 		t.Errorf("Version = %q", lib.Version())
 	}
 	again, _ := LoadLibrary()

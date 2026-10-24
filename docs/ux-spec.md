@@ -30,7 +30,7 @@ Value proposition: **track any program.** The user engages with a program throug
 
 Two inputs exist and are the canonical examples the design must handle:
 
-- **Movement library** — 588 movements, schema v1.0.0 (separate document). Fields the UX relies on: `id`, `name`, `family` (substitution group), `equipment`, `rep_unit` (`reps` or `seconds`), `laterality` (`bilateral`, `unilateral`, `alternating`), `load_progression`, `caution_tags`, `client_demo` (video URL).
+- **Movement library** — 588 movements, schema v1.1.0 (separate document). Fields the UX relies on: `id`, `name`, `family` (substitution group), `equipment`, `rep_unit` (`reps` or `seconds`), `laterality` (`bilateral`, `unilateral`, `alternating`), `load_progression`, `caution_tags`, `client_demo` (video URL).
 - **A 30-week program** in markdown, generated from that library. One `index.md` plus `week-01.md` … `week-30.md`. Each week has three days; each day is a table of `# | Exercise | Sets × Reps | Demo`. Prescriptions look like `3 × 5–8` or `2 × 30–45 s`. No loads are prescribed. Every exercise name matches a library name exactly.
 
 ---

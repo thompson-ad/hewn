@@ -144,7 +144,7 @@ func ParseLibrary(data []byte) (*Library, error) {
 	return lib, nil
 }
 
-// Version is "<schema_version>+<generated>", e.g. 1.0.0+2026-07-04.
+// Version is "<schema_version>+<generated>", e.g. 1.1.0+2026-10-24.
 func (l *Library) Version() string { return l.version }
 
 // Len is the number of entries.
