@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
   },
-  "description": "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. The markdown has \"# Week N\" headers, optional week notes, \"## Day N — Title\" headers, and for each day a table with Exercise and \"Sets × Reps\" columns, with prescriptions like \"3 × 8–10\" or \"2 × 30–45 s\". Each exercise name resolves to one of the user's movements or a library entry, or becomes a new unlinked movement; resolutions say which movement an ambiguous or unknown name means. History stays with the movements, so it survives the change of program. Returns a structural summary, not the slots. Not for recording workouts. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "description": "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. The markdown has \"# Week N\" headers, optional week notes, \"## Day N — Title\" headers, and for each day a table with Exercise and \"Sets × Reps\" columns, with prescriptions like \"3 × 8–10\" or \"2 × 30–45 s\". Without week headers, the days form a rotation that repeats in day order and never completes. The whole document travels in this one call, up to 1,000,000 bytes. Link-only columns such as demo links are not needed, since each movement's demo comes from the library, and a long program can be imported a block of weeks at a time, with resume_at at the block's first session. Each exercise name resolves to one of the user's movements or a library entry, or becomes a new unlinked movement; resolutions say which movement an ambiguous or unknown name means. History stays with the movements, so it survives the change of program. Returns a structural summary, not the slots. Not for recording workouts. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -139,12 +139,12 @@
         "description": "where the user is in the new program",
         "properties": {
           "completed_sessions": {
-            "description": "sessions with a workout, a skip, or before the resume point",
+            "description": "sessions with a workout, a skip, or before the resume point; in a rotation, in the current pass",
             "type": "integer"
           },
           "next": {
             "additionalProperties": false,
-            "description": "the first session in program order that is not completed; null when the program is complete",
+            "description": "the first session in program order that is not completed (in a rotation, in the current pass); null when the program is complete, which a rotation never is",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",
@@ -183,8 +183,15 @@
               "object"
             ]
           },
+          "pass": {
+            "description": "the current pass through a rotation, from 1; null for a program that doesn't repeat",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "program_complete": {
-            "description": "every session is completed",
+            "description": "every session is completed; never true for a rotation",
             "type": "boolean"
           },
           "total_sessions": {
@@ -196,7 +203,8 @@
           "next",
           "completed_sessions",
           "total_sessions",
-          "program_complete"
+          "program_complete",
+          "pass"
         ],
         "type": "object"
       },
@@ -255,12 +263,16 @@
             ],
             "type": "object"
           },
+          "repeats": {
+            "description": "the program is a rotation: it has no weeks, and its sessions repeat in order and never complete",
+            "type": "boolean"
+          },
           "replaces": {
             "additionalProperties": false,
             "description": "the active program this one replaces; null when there is none",
             "properties": {
               "completed_sessions": {
-                "description": "sessions it had completed",
+                "description": "sessions it had completed; for a rotation, in its current pass",
                 "type": "integer"
               },
               "id": {
@@ -380,12 +392,13 @@
             ]
           },
           "weeks": {
-            "description": "weeks in the program",
+            "description": "weeks in the program; 0 in a rotation",
             "type": "integer"
           }
         },
         "required": [
           "title",
+          "repeats",
           "weeks",
           "sessions",
           "slots",

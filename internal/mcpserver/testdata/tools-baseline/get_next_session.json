@@ -97,12 +97,12 @@
         "description": "where the user is in the active program; null when there is none",
         "properties": {
           "completed_sessions": {
-            "description": "sessions with a workout, a skip, or before the resume point",
+            "description": "sessions with a workout, a skip, or before the resume point; in a rotation, in the current pass",
             "type": "integer"
           },
           "next": {
             "additionalProperties": false,
-            "description": "the first session in program order that is not completed; null when the program is complete",
+            "description": "the first session in program order that is not completed (in a rotation, in the current pass); null when the program is complete, which a rotation never is",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",
@@ -141,8 +141,15 @@
               "object"
             ]
           },
+          "pass": {
+            "description": "the current pass through a rotation, from 1; null for a program that doesn't repeat",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "program_complete": {
-            "description": "every session is completed",
+            "description": "every session is completed; never true for a rotation",
             "type": "boolean"
           },
           "total_sessions": {
@@ -154,7 +161,8 @@
           "next",
           "completed_sessions",
           "total_sessions",
-          "program_complete"
+          "program_complete",
+          "pass"
         ],
         "type": [
           "null",
@@ -226,7 +234,7 @@
         "description": "the session, with its slots and their history; null unless status is ok",
         "properties": {
           "completed": {
-            "description": "the session is completed: it has a workout, is skipped, or is before the resume point",
+            "description": "the session is completed: it has a workout, is skipped, or is before the resume point; in a rotation, in the current pass",
             "type": "boolean"
           },
           "day": {
@@ -288,8 +296,47 @@
                         "description": "the local date it was done",
                         "type": "string"
                       },
+                      "prescribed": {
+                        "additionalProperties": false,
+                        "description": "the slot's movement it was done in place of, when swapped; null otherwise",
+                        "properties": {
+                          "id": {
+                            "description": "the movement's id",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "the movement's name",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
                       "program_id": {
-                        "description": "the program of the session the workout answered",
+                        "description": "the program of the session the workout answered; null for a one-off workout",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "description": "why it was swapped or added; null when done as prescribed",
+                        "enum": [
+                          "equipment_busy",
+                          "equipment_unavailable",
+                          "time",
+                          "pain",
+                          "preference",
+                          "fatigue",
+                          "other",
+                          null
+                        ],
                         "type": [
                           "null",
                           "string"
@@ -297,7 +344,7 @@
                       },
                       "session": {
                         "additionalProperties": false,
-                        "description": "the session the workout answered",
+                        "description": "the session the workout answered; null for a one-off workout",
                         "properties": {
                           "day": {
                             "description": "the session's day within its week; null when the program has no weeks",
@@ -432,6 +479,8 @@
                       "session",
                       "status",
                       "movement",
+                      "prescribed",
+                      "reason",
                       "sets",
                       "notes"
                     ],
@@ -447,7 +496,7 @@
                   "description": "the user's movement the slot prescribes, with its library metadata",
                   "properties": {
                     "id": {
-                      "description": "the movement's id",
+                      "description": "the movement's id; empty only in a preview, for a movement the write would create",
                       "type": "string"
                     },
                     "laterality": {

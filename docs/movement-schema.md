@@ -145,5 +145,5 @@ These are screening aids, not medical judgments. A client note like "lumbar disc
 
 ## Changes
 
-- **1.1.0 (2026-10-24).** `bench` and `rack` join the equipment vocabulary. 146 entries gain `bench` and 23 gain `rack` (8 gain both). The two goblet squats list `dumbbell` instead of `bodyweight`. Ids, names and every other field are unchanged (decision 0042).
+- **1.1.0 (2026-10-24).** `bench` and `rack` join the equipment vocabulary. 146 entries gain `bench` and 23 gain `rack` (8 gain both). The two goblet squats list `dumbbell` instead of `bodyweight`. Ids, names and every other field are unchanged (decision 0043).
 - **1.0.0 (2026-07-04).** The first version.

@@ -1,4 +1,4 @@
-# 0042 — The library says when a movement needs a bench or a rack
+# 0043 — The library says when a movement needs a bench or a rack
 
 - **Status:** accepted
 - **Date:** 2026-10-24

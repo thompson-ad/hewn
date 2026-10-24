@@ -1,6 +1,6 @@
 # Hewn — Roadmap
 
-Status: rev 5, 2026-10-23 (step 3 widened with rotations from step 6 and programs the agent builds from the library; decisions 0038, 0039). Companion to `docs/system-design.md`. Step 1 shipped as `v0.1.0` on 2026-10-14. Step 3 is being built from `docs/build-plan.md`. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
+Status: rev 5, 2026-10-23 (step 3 widened with rotations from step 6 and programs the agent builds from the library; decisions 0038, 0039). Companion to `docs/system-design.md`. Step 1 shipped as `v0.1.0` on 2026-10-14, step 3 as `v0.2.0` on 2026-10-24. This document exists so that step 1 can be small without becoming debt: every deferred part of the UX spec and the wider vision is placed in a later step, and each step is checked for being **additive** against what step 1 builds.
 
 ## 1. The vision and the first step
 
@@ -27,7 +27,7 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 
 ### Step 3 — Workouts beyond the program, rotations, and programs from the library
 
-*Vision:* "create a workout on the fly via chat". *Moved ahead of proposals in rev 4 because it is the distribution enabler (§6). Widened in rev 5 (decisions 0038, 0039); built from `docs/build-plan.md`.*
+*Vision:* "create a workout on the fly via chat". *Moved ahead of proposals in rev 4 because it is the distribution enabler (§6). Widened in rev 5 (decisions 0038, 0039). Shipped as `v0.2.0` (decisions 0040, 0041).*
 
 - **User gets:**
   - **One-off workouts.** A workout that answers no session: a leg day the agent has just composed in chat, a session at a friend's gym with no plan, a one-off test day. History still lands on movements, so progression and the session read's "last performance" include it. This is what lets the agent say, right after writing a plan, "want me to save this to Hewn so you can log it afterwards and see it next time?" That sentence is the moment a host would recommend Hewn.

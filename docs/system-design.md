@@ -1,6 +1,6 @@
 # Hewn — System Design
 
-Status: rev 4 (2026-10-04), as built and shipped in `v0.1.0` (2026-10-14), and kept current since. A change that alters a shape updates the section it touches and adds a record in `docs/decisions/`.
+Status: rev 4 (2026-10-04), as built and shipped in `v0.1.0` (2026-10-14) and `v0.2.0` (2026-10-24), and kept current since. A change that alters a shape updates the section it touches and adds a record in `docs/decisions/`.
 
 - Behaviour comes from `docs/ux-spec.md`. It is authoritative for what the product does. §0.2 says which parts of it step 1 implements; the rest is in the roadmap, not dropped.
 - This document fixes every technical decision for step 1.
@@ -46,7 +46,7 @@ Everything deferred is a new tool, a new table, or a new optional field. Nothing
 
 ### 0.4 Step 3: one-off workouts, rotations, programs from the library
 
-Built from `docs/build-plan.md` (decisions 0038, 0039). It adds UX §5.3's one-off workouts, §5.7 going off-plan, §5.8 building from the library, §6's rotations and §7's rows for them.
+Shipped as `v0.2.0` on 2026-10-24 (decisions 0038–0041). It adds UX §5.3's one-off workouts, §5.7 going off-plan, §5.8 building from the library, §6's rotations and §7's rows for them.
 
 | Change | Where |
 |---|---|
@@ -592,7 +592,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 - Loaded once from the embedded `library.json` with `sync.OnceValues`.
 - Loading fails if `schema_version` is not `1.x`; an `id` is duplicated; two entries share a `Key(name)` or `Key(source_name)`; or an `equipment`, `laterality` or `rep_unit` value is unknown.
 - Version string `<schema_version>+<generated>`, now `1.1.0+2026-10-24`. A minor version adds values or fixes data; ids and names stay.
-- Equipment vocabulary (19): `back_extension_bench band barbell bench bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar rack smith_machine trap_bar trx`. `bench` and `rack` came in 1.1.0 (decision 0042); a bench-press station is both.
+- Equipment vocabulary (19): `back_extension_bench band barbell bench bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar rack smith_machine trap_bar trx`. `bench` and `rack` came in 1.1.0 (decision 0043); a bench-press station is both.
 - `UsableWith(m, available)` is true when every value in `m.equipment` is in `available ∪ {bodyweight}`.
 
 ---

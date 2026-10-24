@@ -2,7 +2,7 @@
 
 One file per decision that shaped the code. Frozen once written: a reversed decision gets a new record that supersedes the old one, never an edit. The *why* is the part that cannot be recovered later, so it is the part that matters most.
 
-Records written during the step-1 build cite `docs/build-plan.md`, `docs/progress.md`, `docs/droplet-inventory.md` and `scripts/wipe-legacy.sh`, which were retired after `v0.1.0`; read them at that tag (`git show v0.1.0:docs/build-plan.md`).
+Records written during the step-1 build cite `docs/build-plan.md`, `docs/progress.md`, `docs/droplet-inventory.md` and `scripts/wipe-legacy.sh`, which were retired after `v0.1.0`; read them at that tag (`git show v0.1.0:docs/build-plan.md`). Records 0038–0041, written during the step-3 build, cite its own `docs/build-plan.md`, retired after `v0.2.0` (decision 0042); read it at that tag (`git show v0.2.0:docs/build-plan.md`).
 
 Add a record whenever a decision changes a shape: a type, a table, a tool contract, a rule the design was silent on, or a departure from the design because reality disagreed. Report-only decisions (naming, test layout) do not need one.
 
@@ -64,4 +64,5 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0039](0039-one-offs-and-rotations.md) | A one-off workout answers no session; a program without weeks is a rotation counted in passes; a session joins a rotation by re-import |
 | [0040](0040-the-manuals-head-stands-alone.md) | The manual's first 2,048 bytes stand alone, and point to the full text |
 | [0041](0041-rotations-as-reviewed.md) | Rotations as reviewed: a finishing skip can be undone, a workout reports the pass it lands in, and same-second events go by when they were made |
-| [0042](0042-the-library-says-when-a-movement-needs-a-bench-or-a-rack.md) | The library says when a movement needs a bench or a rack |
+| [0042](0042-step-3-build-plan-retired.md) | The step-3 build plan is retired at v0.2.0 |
+| [0043](0043-the-library-says-when-a-movement-needs-a-bench-or-a-rack.md) | The library says when a movement needs a bench or a rack |

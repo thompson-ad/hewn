@@ -93,7 +93,7 @@
               "type": "string"
             },
             "program_id": {
-              "description": "the program the session belongs to",
+              "description": "the program the session belongs to; null for a one-off workout",
               "type": [
                 "null",
                 "string"
@@ -101,7 +101,7 @@
             },
             "session": {
               "additionalProperties": false,
-              "description": "the session it answers",
+              "description": "the session it answers; null for a one-off workout",
               "properties": {
                 "day": {
                   "description": "the session's day within its week; null when the program has no weeks",

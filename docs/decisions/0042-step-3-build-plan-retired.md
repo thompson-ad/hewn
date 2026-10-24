@@ -1,0 +1,21 @@
+# 0042 — The step-3 build plan is retired at v0.2.0
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - Step 3 (one-off workouts, rotations, programs the agent builds from the library) was built from a temporary `docs/build-plan.md` with a slice ledger, following decision 0013's method as decision 0035 allowed.
+  - Every slice, S0 to S6, is done. S1 to S5 are deployed, the S6 review and QA fixes are deployed at `8cdded2`, the contract baseline is frozen in `654c53b` (`make baseline`), and that commit is tagged `v0.2.0`.
+  - The plan, and the reading-order line in `CLAUDE.md` pointing to it, would otherwise send later sessions to instructions for finished work.
+- **Decision:**
+  - Delete `docs/build-plan.md`; git and the `v0.2.0` tag keep it.
+  - Remove its line from `CLAUDE.md`.
+  - The roadmap and design now say step 3 shipped as `v0.2.0`.
+  - Decision records 0038–0041 keep their citations of the plan, which resolve at the tag (see the decisions README).
+  - Everything the plan decided already lives in the UX spec, the design, the roadmap and decisions 0038–0041.
+- **Consequences:**
+  - Always-on context is back to describing the product.
+  - Two checks from the plan's definition of done were not run before the tag, and stay open:
+    - The Claude.ai check of whether the manual arrives cut at 2,048 characters, as Claude Code cuts it. Ask Hewn "what are your rules?"; the head's pointer line covers either answer (decision 0040).
+    - A production QA run of parts 4 and 7, with a `make deploy` mid-conversation through Caddy. The local runs used a server restart, and the harness opens a new MCP session per call.
+  - The runbook's release QA covers the second; the first is a one-off for the owner.
+- **Links:** decisions 0013, 0035, 0038–0041; `docs/qa-script.md` (record of a run); roadmap step 3.

@@ -8,7 +8,7 @@ This file is loaded into every session, so it holds only what every session need
 
 1. `docs/ux-spec.md`: what the product does. Authoritative for behaviour.
 2. `docs/system-design.md`: every technical decision. §0.2 says what is in step 1, §3 the layout, §7.4 the tool contract, §11 the tests.
-3. `docs/roadmap.md`: what comes next, and §3, the three rules nobody breaks. Step 3 is in progress: `docs/build-plan.md`, resume at its ledger.
+3. `docs/roadmap.md`: what comes next, and §3, the three rules nobody breaks.
 4. `docs/decisions/`: why things are the way they are. `docs/runbook.md`: how it runs in production.
 
 ## Architecture
