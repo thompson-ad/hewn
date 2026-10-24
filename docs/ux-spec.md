@@ -66,7 +66,7 @@ Use these terms exactly.
 | **Movement** | The user's identity for a lift: a name, aliases, and an optional link to a library entry. All history attaches here. |
 | **Library** | The read-only, shared movement dataset. Supplies metadata (family, equipment, demo video, rep unit, laterality, caution tags). |
 | **Progression** | A movement's performances in order. A derived view, never a stored object. Day 0 has none; the first workout starts it. |
-| **Deviation** | Where a performance differs from its slot: *swapped* (different movement), *dropped* (slot not done), or *added* (performance with no slot). Carries a reason. |
+| **Deviation** | Where a performance differs from its slot: *swapped* (different movement), *dropped* (slot not done), or *added* (performance with no slot). Carries a reason, which added work may leave out. |
 | **Profile** | The user's standing information: units, gyms and their equipment, injuries and constraints, standing rules, how they want the agent to behave. Opaque text to the app apart from units and timezone. |
 | **Manual** | The app's own guidance to any agent: how the operations fit together and the behavioural rules in §8. |
 

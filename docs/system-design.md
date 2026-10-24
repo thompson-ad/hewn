@@ -357,7 +357,7 @@ CREATE TABLE performances (
   status                 TEXT NOT NULL CHECK (status IN ('done','swapped','dropped','added')),
   movement_id            TEXT REFERENCES movements(id),   -- performed; NULL only for 'dropped'
   prescribed_movement_id TEXT REFERENCES movements(id),   -- slot's movement when recorded; NULL for 'added'
-  reason                 TEXT,                 -- required unless 'done' (validated in Go)
+  reason                 TEXT,                 -- required for 'swapped' and 'dropped' (validated in Go)
   notes                  TEXT,
   UNIQUE (workout_id, position),
   CHECK ((status = 'dropped') = (movement_id IS NULL)),
@@ -545,7 +545,7 @@ Dates only order events; elapsed time still moves nothing. A backdated workout l
 
 The input is a `WorkoutIn` (§7.3), normalised in this order:
 
-1. **Session**: when given, it must be in the active program; otherwise `no_active_program` or `not_found`. When absent, the workout is a **one-off**, with or without an active program: every performance must be `added` (otherwise `invalid_input` on `performances[i].status`, saying a one-off has no slots), a reason is optional, and position does not move.
+1. **Session**: when given, it must be in the active program; otherwise `no_active_program` or `not_found`. When absent, the workout is a **one-off**, with or without an active program: every performance must be `added` (otherwise `invalid_input` on `performances[i].status`, saying a one-off has no slots), and position does not move.
 2. **Date**: `performed_on` defaults to today in the profile's timezone (in `update_workout`, to the workout's stored date: decision 0029); must be on or before today, except that a correction may keep the date its workout already has, which can be after today once the profile's timezone moves west.
 3. **Gym**: required, non-empty after trimming.
 4. **Performances**, in input order (`position` = index + 1):
@@ -555,16 +555,17 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
    | `done` | required | optional; if given it must be the slot's movement | — | ≥ 1 |
    | `swapped` | required | required, and different from the slot's movement | required | ≥ 1 |
    | `dropped` | required | must be absent | required | must be absent |
-   | `added` | must be absent | required | required against a session; optional in a one-off | ≥ 1 |
+   | `added` | must be absent | required | optional, against a session as in a one-off (decision 0044) | ≥ 1 |
 
    - Each slot appears at most once. **Every slot of the session must appear.** The error lists each missing slot by position and document name.
+   - **Size** (decision 0044): at least one performance and at most 50 (`MaxPerformances`), otherwise `invalid_input` on `performances`: `a workout needs at least one performance`, or `the workout has 2000 performances; the limit is 50`. A session's recap with none is refused first, for its missing slots.
    - **Movement refs** resolve per §5.1. In a recap an `unresolved` `{name}` is `invalid_input` with the hint *use {create: …} or a movement id*. A `{create}` is planned and validated here, created only on commit.
    - **Reasons**: `equipment_busy | equipment_unavailable | time | pain | preference | fatigue | other`, validated in Go, extensible.
-5. **Sets**, each at position index + 1: `unit` defaults to the movement's `rep_unit` and must equal it. Reps are whole numbers 0–1000; seconds 0–7200. A unilateral movement must give `side` `left` or `right` (error: *record left and right sets separately*); other movements use `none` or omit it. `load` is optional; null means not recorded. If present, `load_unit` defaults to the profile's units. `load_unit` without `load` is invalid. Negative load means assisted.
+5. **Sets**, each at position index + 1, at most 50 per performance (`MaxSets`; `the performance has 5000 sets; the limit is 50`): `unit` defaults to the movement's `rep_unit` and must equal it. Reps are whole numbers 0–1000; seconds 0–7200. A unilateral movement must give `side` `left` or `right` (error: *record left and right sets separately*); other movements use `none` or omit it. `load` is optional; null means not recorded. If present, `load_unit` defaults to the profile's units. `load_unit` without `load` is invalid. Negative load means assisted.
 6. **Bodyweight**: optional `{value > 0, unit = profile units by default}`; becomes a `bodyweight_entries` row dated `performed_on` and linked to the workout.
 7. **Notes**: trimmed; empty becomes null.
-8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done in the pass the workout lands in (`Session 1 is already done in pass 2, so this one is a repeat`); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's.
-9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2` (in a rotation, `Completes Session 1 in pass 1` when a backdated workout lands in an earlier pass than the rotation is in); `Drops slot 5 Hip Adduction Machine (time)`; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
+8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done in the pass the workout lands in (`Session 1 is already done in pass 2, so this one is a repeat`); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`); a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's. Values that are possible but unlikely are stored with a warning (decision 0044): a date more than a year before today, unless a correction keeps its workout's date (`the workout is dated 1900-01-01, more than a year before today (2026-10-24); the date may be a mistake`); a load over 500 kg or 1100 lb (`Flat BB Bench Press has a load over 500 kg; the value or its unit may be a mistake`); a bodyweight outside 30–300 kg or 66–660 lb (`bodyweight 1000 kg is outside 30–300 kg; the value or its unit may be a mistake`). Checks that would need more data loaded, such as a load against the movement's best, are not made.
+9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2` (in a rotation, `Completes Session 1 in pass 1` when a backdated workout lands in an earlier pass than the rotation is in); `Drops slot 5 Hip Adduction Machine (time)`; `Adds Plank (preference)`, or `Adds Plank` with no reason; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
 
 `update_workout` takes the same input plus `workout_id`. **It keeps the workout's kind**: on a one-off, a given `session` is `invalid_input` (a one-off can't be moved to a session); on a workout against a session, an absent `session` is `invalid_input` (give its session), and the session must be in the workout's own program (decision 0023). In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
 
@@ -1130,7 +1131,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A14 | §6 | Status is `no_active_program` before any import and `program_complete` when every session is complete. |
 | A15 | §5.3 | "8, 8, 7 at 80 kg" stores three sets with the actual reps. |
 | A16 | §5.3, §7 | A unilateral set without a side is invalid; left and right sets are stored and read back. |
-| A17 | §5.3 | The swapped, dropped and added rules (the §5.5 table). |
+| A17 | §5.3 | The swapped, dropped and added rules (the §5.5 table). Added work against a session needs no reason, as in a one-off. |
 | A18 | §5.3, §7 | A slot missing from the recap is `invalid_input` naming its position and name. |
 | A19 | §5.3, §7 | An unremembered set (`load: null` plus a note) is accepted. |
 | A20 | §5.3 | Recap bodyweight creates an entry, appears in the session read, and is deleted with the workout. |
@@ -1169,6 +1170,8 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
 | A53 | §8 | The manual is `v2`, and its first 2,048 bytes hold the line pointing to the full text in `get_next_session` and the confirm-before-every-write rule. |
 | A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
+| A55 | §5.3 | A recap with no performances (`[]` or `null`), a correction that empties a one-off, more than 50 performances, or a performance with more than 50 sets is `invalid_input` naming the field, in the preview and the commit; nothing is stored. |
+| A56 | §5.3 | A date more than a year back, a load over 500 kg (1100 lb) and a bodyweight outside 30–300 kg (66–660 lb) each warn in the preview and the commit, and the workout is stored as given. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

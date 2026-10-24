@@ -18,6 +18,19 @@ const (
 	MaxNote = 2000
 )
 
+// Limits on a recap's size (design §5.5).
+const (
+	MaxPerformances = 50 // per workout
+	MaxSets         = 50 // per performance
+)
+
+// Plausible values, per unit: outside them a recap warns but is stored
+// (design §5.5 step 8). The lb bounds are the kg ones, rounded.
+var (
+	plausibleBodyweight = map[LoadUnit][2]float64{KG: {30, 300}, LB: {66, 660}}
+	plausibleLoad       = map[LoadUnit]float64{KG: 500, LB: 1100}
+)
+
 // Bounds on a set's value (design §5.5).
 const (
 	MaxReps    = 1000
@@ -210,6 +223,9 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 
 	// 4 and 5. Performances and their sets.
+	if n := len(in.Performances); n > MaxPerformances {
+		return WorkoutPlan{}, Invalid("performances", fmt.Sprintf("the workout has %d performances; the limit is %d", n, MaxPerformances))
+	}
 	p := recapPlanner{ms: r.Movements, lib: lib, units: r.Profile.Units, slots: slots, oneOff: oneOff, seen: map[int]int{}}
 	plan := WorkoutPlan{}
 	for i, pin := range in.Performances {
@@ -233,6 +249,10 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		}
 		return WorkoutPlan{}, Invalid("performances", fmt.Sprintf("%s has %s missing from the recap: %s", label, what, strings.Join(missing, ", "))).
 			WithHint("give every slot a performance: done, swapped, or dropped with a reason")
+	}
+	if len(plan.Workout.Performances) == 0 { // a one-off: a session's recap names its slots above
+		return WorkoutPlan{}, Invalid("performances", "a workout needs at least one performance").
+			WithHint("with nothing done, there is nothing to record")
 	}
 	plan.Create = p.create
 
@@ -303,7 +323,17 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 			}
 		}
 	}
+	// Unlikely values warn (decision 0044); a date the workout already has doesn't.
+	if performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone) && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", performedOn, today))
+	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
+	if bw != nil {
+		if b := plausibleBodyweight[bw.Unit]; bw.Value < b[0] || bw.Value > b[1] {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("bodyweight %s %s is outside %s–%s %s; the value or its unit may be a mistake",
+				number(bw.Value), bw.Unit, number(b[0]), number(b[1]), bw.Unit))
+		}
+	}
 
 	// 9. Effects. An update in the same session, or of a one-off, says only what it changes (decision 0032).
 	record := fmt.Sprintf("Records %s on %s at %s", label, performedOn, gym)
@@ -692,7 +722,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 		}
 	} else {
 		switch {
-		case in.Reason == "" && p.oneOff: // a one-off's added work has nothing to deviate from
+		case in.Reason == "" && in.Status == Added: // added work has no slot to deviate from
 		case in.Reason == "":
 			return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%s performance needs a reason: %s", article(in.Status), reasonList()))
 		case !slices.Contains(Reasons, in.Reason):
@@ -760,7 +790,10 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 			return StoredPerformance{}, none, Invalid("sets", fmt.Sprintf("%s performance needs at least one set", article(in.Status))).
 				WithHint("use dropped, with a reason, if none of it was done")
 		}
-		var otherUnit LoadUnit
+		if n := len(in.Sets); n > MaxSets {
+			return StoredPerformance{}, none, Invalid("sets", fmt.Sprintf("the performance has %d sets; the limit is %d", n, MaxSets))
+		}
+		var otherUnit, heavy LoadUnit // the unit of the first set in another unit, and of the first heavy set
 		for j, sin := range in.Sets {
 			so, err := normaliseSet(sin, *out.Movement, p.units)
 			if err != nil {
@@ -771,9 +804,15 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 			if so.LoadUnit != nil && *so.LoadUnit != p.units && otherUnit == "" {
 				otherUnit = *so.LoadUnit
 			}
+			if so.Load != nil && *so.Load > plausibleLoad[*so.LoadUnit] && heavy == "" {
+				heavy = *so.LoadUnit
+			}
 		}
 		if otherUnit != "" {
 			p.warnings = append(p.warnings, fmt.Sprintf("%s has loads in %s, but the profile's units are %s", out.Movement.Name, otherUnit, p.units))
+		}
+		if heavy != "" {
+			p.warnings = append(p.warnings, fmt.Sprintf("%s has a load over %s %s; the value or its unit may be a mistake", out.Movement.Name, number(plausibleLoad[heavy]), heavy))
 		}
 	}
 
@@ -899,9 +938,8 @@ func note(s string) (string, *Error) {
 	return s, nil
 }
 
-// article is "a done", "a swapped", "a dropped" or "an added".
 // reasoned is s with its reason in brackets, or s alone when it has none,
-// as a one-off's added work may not.
+// as added work may not.
 func reasoned(s string, r Reason) string {
 	if r == "" {
 		return s
@@ -909,6 +947,7 @@ func reasoned(s string, r Reason) string {
 	return fmt.Sprintf("%s (%s)", s, r)
 }
 
+// article is "a done", "a swapped", "a dropped" or "an added".
 func article(s PerformanceStatus) string {
 	if s == Added {
 		return "an " + string(s)

@@ -66,3 +66,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0041](0041-rotations-as-reviewed.md) | Rotations as reviewed: a finishing skip can be undone, a workout reports the pass it lands in, and same-second events go by when they were made |
 | [0042](0042-step-3-build-plan-retired.md) | The step-3 build plan is retired at v0.2.0 |
 | [0043](0043-the-library-says-when-a-movement-needs-a-bench-or-a-rack.md) | The library says when a movement needs a bench or a rack |
+| [0044](0044-recaps-are-bounded-and-warn-on-unlikely-values.md) | Recaps are bounded and warn on unlikely values; added work needs no reason |
