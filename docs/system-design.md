@@ -1,6 +1,6 @@
 # Hewn — System Design
 
-Status: rev 4 (2026-10-04), as built and shipped in `v0.1.0` (2026-10-14), and kept current since. A change that alters a shape updates the section it touches and adds a record in `docs/decisions/`.
+Status: rev 4 (2026-10-04), as built and shipped in `v0.1.0` (2026-10-14) and `v0.2.0` (2026-10-24), and kept current since. A change that alters a shape updates the section it touches and adds a record in `docs/decisions/`.
 
 - Behaviour comes from `docs/ux-spec.md`. It is authoritative for what the product does. §0.2 says which parts of it step 1 implements; the rest is in the roadmap, not dropped.
 - This document fixes every technical decision for step 1.
@@ -46,7 +46,7 @@ Everything deferred is a new tool, a new table, or a new optional field. Nothing
 
 ### 0.4 Step 3: one-off workouts, rotations, programs from the library
 
-Built from `docs/build-plan.md` (decisions 0038, 0039). It adds UX §5.3's one-off workouts, §5.7 going off-plan, §5.8 building from the library, §6's rotations and §7's rows for them.
+Shipped as `v0.2.0` on 2026-10-24 (decisions 0038–0041). It adds UX §5.3's one-off workouts, §5.7 going off-plan, §5.8 building from the library, §6's rotations and §7's rows for them.
 
 | Change | Where |
 |---|---|
