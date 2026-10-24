@@ -469,3 +469,76 @@ func TestA62_ZeroMeansTheDefaultWhereItAlwaysHas(t *testing.T) {
 		}
 	}
 }
+
+func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program and a workout
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	workout := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	pullUp := hewntest.Movement().Name("Pull Up")
+	oneOff := func() *hewntest.WorkoutBuilder { return hewntest.Workout().Did(pullUp, hewntest.Sets(1, 5, 0)) }
+	correction := hewntest.Week1Day1().Notes("felt good\r").Build()
+	correction["workout_id"] = workout.ID
+	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").Markdown()
+	before := srv.RowCounts(t)
+
+	for name, tc := range map[string]struct {
+		tool  string
+		args  map[string]any
+		field string
+		char  string
+	}{
+		"a workout's notes":     {"record_workout", oneOff().Notes("felt\x00good").Build(), "notes", "U+0000"},
+		"a performance's notes": {"record_workout", oneOff().Note("easy\x01").Build(), "performances[0].notes", "U+0001"},
+		"a set's notes": {"record_workout", hewntest.Workout().Did(pullUp, hewntest.Sets(1, 5, 0).With("notes", "grip\x02")).Build(),
+			"performances[0].sets[0].notes", "U+0002"},
+		"a gym": {"record_workout", oneOff().Gym("City\x1bGym").Build(), "gym", "U+001B"},
+		"a created name": {"record_workout", hewntest.Workout().Did(hewntest.Movement().Create("Sled\x00Push").RepUnit("reps").Laterality("bilateral"), hewntest.Sets(1, 20, 0)).Build(),
+			"performances[0].movement.create.name", "U+0000"},
+		"a carriage return outside markdown": {"update_workout", correction, "notes", "U+000D"},
+		"a skip reason":                      {"skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 3}, "reason": "travel\x07"}, "reason", "U+0007"},
+		"a profile body":                     {"update_profile", map[string]any{"mode": "replace", "body": "Home\x00"}, "body", "U+0000"},
+		"a program's title":                  {"import_program", map[string]any{"markdown": md, "title": "Block\x1f"}, "title", "U+001F"},
+		"a NUL in a program document":        {"import_program", map[string]any{"markdown": md + "\x00"}, "markdown", "U+0000"},
+	} {
+		// When they call a write with a control character in free text
+		want := "invalid_input: " + tc.field + ": contains a control character (" + tc.char + "). Nothing was changed. Next: remove it"
+		res := aaron.Call(t, tc.tool, tc.args)
+		// Then it is refused, naming the field and the character
+		if !res.IsError || res.Text != want {
+			t.Errorf("%s: %s = %+v\nwant %q", name, tc.tool, res, want)
+		}
+		// And previewing it says the same
+		if pr := aaron.Preview(t, tc.tool, tc.args); !pr.IsError || pr.Text != res.Text {
+			t.Errorf("%s: preview_write = %+v\nwant the direct call's %q", name, pr, res.Text)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+
+	// When the text holds only tabs and newlines, a profile body a carriage
+	// return, and a program document any control character but NUL
+	notes := "set 1:\tgood\nset 2:\thard"
+	stored := aaron.RecordWorkout(t, oneOff().Notes(notes).Build())
+	var got struct {
+		Notes *string `json:"notes"`
+	}
+	aaron.Decode(t, "get_workout", map[string]any{"workout_id": stored.ID}, &got)
+	aaron.Decode(t, "update_profile", map[string]any{"mode": "replace", "body": "## Gyms\r\n- Home\r\n"}, &profileCommitted{})
+	doc := strings.Replace(md, "| 1 | Pull Up | 3 × 5–8 |", "| 1 | Pull Up | 3 × 5–8 |\r\nSuperset with dips;\x01 tempo 3-1-1.", 1)
+	aaron.ImportProgram(t, map[string]any{"markdown": doc})
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"include_source_document": true}, &view)
+
+	// Then each is stored as given
+	if got.Notes == nil || *got.Notes != notes {
+		t.Errorf("notes = %q, want %q", deref(got.Notes), notes)
+	}
+	if view.SourceDocument == nil || *view.SourceDocument != doc {
+		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), doc)
+	}
+}

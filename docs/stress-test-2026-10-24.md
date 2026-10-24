@@ -161,6 +161,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 - **A body over 2 MB is a bare `413` text response**, which an agent sees as a transport failure. The 1–2 MB band gets the good hint, so this is low priority.
 - **`tools/list` goes out with `ttlMs: 0`** in 2026-07-28, so hosts re-fetch about 30 KB of definitions each time.
 
+**Fixed (S04), the NUL byte:** the argument check refuses a C0 control character other than tab and newline in every string argument, in the call and the preview: `invalid_input: notes: contains a control character (U+0000) Next: remove it`. A profile body may also hold a carriage return, and a program document refuses only NUL, since it is kept byte for byte. Covered by A63.
+
 ---
 
 ## The chaos conversation
