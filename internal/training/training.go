@@ -71,8 +71,9 @@ type Equipment string
 
 // EquipmentValues is the library's equipment vocabulary.
 var EquipmentValues = []Equipment{
-	"back_extension_bench", "band", "barbell", "bodyweight", "box", "cable", "dip_station", "dumbbell", "ez_bar",
-	"ghd", "kettlebell", "machine", "preacher_bench", "pull_up_bar", "smith_machine", "trap_bar", "trx",
+	"back_extension_bench", "band", "barbell", "bench", "bodyweight", "box", "cable",
+	"dip_station", "dumbbell", "ez_bar", "ghd", "kettlebell", "machine", "preacher_bench",
+	"pull_up_bar", "rack", "smith_machine", "trap_bar", "trx",
 }
 
 // Prescription is a slot's dose: sets of a rep or seconds range.

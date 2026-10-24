@@ -208,7 +208,7 @@ hewn/
 ├── README.md
 └── docs/
     ├── ux-spec.md, system-design.md, roadmap.md
-    ├── movement-schema.md               the library's schema (v1.0.0)
+    ├── movement-schema.md               the library's schema (v1.1.0)
     ├── decisions/                       one record per decision that changed a shape; frozen once written
     ├── runbook.md                       production and local operations, the host
     └── qa-script.md                     the agent QA script and its run log
@@ -216,7 +216,7 @@ hewn/
 
 - **Import direction:** `cmd → mcpserver → {sqlite, programdoc, training}`; `sqlite → training`; `authn` and `programdoc` import nothing internal; `training` imports nothing internal; `hewntest → {mcpservertest, sqlitetest, authntest, training}`; `acceptance → hewntest` only. `cmd` hands `authn`'s verifier to `mcpserver` as an `auth.TokenVerifier`. The `arch` guard test (§11.3) fails the build when any of this is violated.
 
-**Reference inputs:** `internal/training/library.json` is the movement library (588 movements, schema v1.0.0, `docs/movement-schema.md`); `testdata/programs/30-training-weeks/` is the reference program. Both were committed before the build and are canonical here.
+**Reference inputs:** `internal/training/library.json` is the movement library (588 movements, schema v1.1.0, `docs/movement-schema.md`); `testdata/programs/30-training-weeks/` is the reference program. Both were committed before the build and are canonical here.
 
 ---
 
@@ -591,8 +591,8 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 - Loaded once from the embedded `library.json` with `sync.OnceValues`.
 - Loading fails if `schema_version` is not `1.x`; an `id` is duplicated; two entries share a `Key(name)` or `Key(source_name)`; or an `equipment`, `laterality` or `rep_unit` value is unknown.
-- Version string `<schema_version>+<generated>`, e.g. `1.0.0+2026-07-04`.
-- Equipment vocabulary (17): `back_extension_bench band barbell bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar smith_machine trap_bar trx`.
+- Version string `<schema_version>+<generated>`, now `1.1.0+2026-10-24`. A minor version adds values or fixes data; ids and names stay.
+- Equipment vocabulary (19): `back_extension_bench band barbell bench bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar rack smith_machine trap_bar trx`. `bench` and `rack` came in 1.1.0 (decision 0043); a bench-press station is both.
 - `UsableWith(m, available)` is true when every value in `m.equipment` is in `available ∪ {bodyweight}`.
 
 ---
@@ -660,7 +660,7 @@ type SessionOut = { ordinal: number, week: number | null, day: number | null, ti
 type MeasureUnit = "reps" | "seconds"; type LoadUnit = "kg" | "lb"; type Side = "left" | "right" | "none"
 type Laterality = "bilateral" | "unilateral" | "alternating"; type Status = "done" | "swapped" | "dropped" | "added"
 type Reason = "equipment_busy" | "equipment_unavailable" | "time" | "pain" | "preference" | "fatigue" | "other"
-type Equipment = /* 17 values, §5.8 */ string
+type Equipment = /* 19 values, §5.8 */ string
 
 type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_progression, caution_tags: string[] }
 type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }  // id is "" only in a preview, for a movement the write would create (decision 0033)
@@ -1168,6 +1168,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A51 | §5.6, §6 | In a rotation a skip counts for the current pass only, and the session is next again in the following pass. A session done or skipped this pass can't be skipped (`conflict`); `skipped: false` removes this pass's skip. Skips in a weekly program are unchanged. |
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
 | A53 | §8 | The manual is `v2`, and its first 2,048 bytes hold the line pointing to the full text in `get_next_session` and the confirm-before-every-write rule. |
+| A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

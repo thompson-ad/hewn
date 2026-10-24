@@ -65,3 +65,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0040](0040-the-manuals-head-stands-alone.md) | The manual's first 2,048 bytes stand alone, and point to the full text |
 | [0041](0041-rotations-as-reviewed.md) | Rotations as reviewed: a finishing skip can be undone, a workout reports the pass it lands in, and same-second events go by when they were made |
 | [0042](0042-step-3-build-plan-retired.md) | The step-3 build plan is retired at v0.2.0 |
+| [0043](0043-the-library-says-when-a-movement-needs-a-bench-or-a-rack.md) | The library says when a movement needs a bench or a rack |

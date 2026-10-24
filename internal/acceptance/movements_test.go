@@ -261,7 +261,7 @@ func TestA30_SearchLibraryFiltersAndReportsATotal(t *testing.T) {
 		t.Helper()
 		var s librarySearch
 		aaron.Decode(t, "search_library", args, &s)
-		if s.LibraryVersion != "1.0.0+2026-07-04" || len(s.Results) > s.Total {
+		if s.LibraryVersion != "1.1.0+2026-10-24" || len(s.Results) > s.Total {
 			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
 		}
 		return s
@@ -338,6 +338,83 @@ func TestA30_SearchLibraryFiltersAndReportsATotal(t *testing.T) {
 	} {
 		if r := aaron.Call(t, "search_library", tc.args); !r.IsError || !strings.HasPrefix(r.Text, tc.want) {
 			t.Errorf("search_library(%v) = %+v, want %s", tc.args, r, tc.want)
+		}
+	}
+}
+
+func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T) {
+	t.Parallel()
+	// Given a user whose Home gym has a rack, a barbell, a bench, dumbbells and a pull-up bar
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	home := []string{"rack", "barbell", "bench", "dumbbell", "pull_up_bar"}
+	without := func(e string) []string {
+		return slices.DeleteFunc(slices.Clone(home), func(h string) bool { return h == e })
+	}
+	search := func(args map[string]any) librarySearch {
+		t.Helper()
+		var s librarySearch
+		aaron.Decode(t, "search_library", args, &s)
+		if s.LibraryVersion != "1.1.0+2026-10-24" || len(s.Results) != s.Total {
+			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
+		}
+		return s
+	}
+	names := func(args map[string]any) []string {
+		t.Helper()
+		out := []string{}
+		for _, r := range search(args).Results {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+
+	// When they look for flat chest presses and hip thrusts Home supports
+	// Then the bench presses and the hip thrusts are there
+	if diff := cmp.Diff([]string{"Barbell Floor Press", "Flat BB Bench Press", "Flat DB Press"},
+		names(map[string]any{"family": "chest_press_flat", "available_equipment": home, "limit": 50})); diff != "" {
+		t.Errorf("flat presses at Home (-want +got):\n%s", diff)
+	}
+	if got := names(map[string]any{"family": "hip_thrust", "available_equipment": home, "limit": 50}); !slices.Contains(got, "Barbell Hip Thrust") {
+		t.Errorf("hip thrusts at Home = %q, want Barbell Hip Thrust among them", got)
+	}
+
+	// When Home has no bench
+	// Then every movement that needs one is gone: the floor press and the glute bridges stay
+	if diff := cmp.Diff([]string{"Barbell Floor Press"},
+		names(map[string]any{"family": "chest_press_flat", "available_equipment": without("bench"), "limit": 50})); diff != "" {
+		t.Errorf("flat presses without a bench (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"Barbell B Stance Glute Bridge", "Barbell Glute Bridge"},
+		names(map[string]any{"family": "hip_thrust", "available_equipment": without("bench"), "limit": 50})); diff != "" {
+		t.Errorf("hip thrusts without a bench (-want +got):\n%s", diff)
+	}
+
+	// When Home has no rack
+	// Then no barbell squat is left, and the dumbbell press stays
+	if got := names(map[string]any{"family": "squat_free_bar", "available_equipment": without("rack"), "limit": 50}); len(got) != 0 {
+		t.Errorf("barbell squats without a rack = %q, want none", got)
+	}
+	if diff := cmp.Diff([]string{"Flat DB Press"},
+		names(map[string]any{"family": "chest_press_flat", "available_equipment": without("rack"), "limit": 50})); diff != "" {
+		t.Errorf("flat presses without a rack (-want +got):\n%s", diff)
+	}
+
+	// And an entry says what it needs: the bench press a bench and a rack, the goblet squat a dumbbell
+	for _, tc := range []struct {
+		uses, name string
+		want       []string
+	}{
+		{"bench", "Flat BB Bench Press", []string{"barbell", "bench", "rack"}},
+		{"rack", "Flat BB Bench Press", []string{"barbell", "bench", "rack"}},
+		{"dumbbell", "Goblet Squat", []string{"dumbbell"}},
+	} {
+		s := search(map[string]any{"query": tc.name, "uses_equipment": tc.uses})
+		if len(s.Results) == 0 || s.Results[0].Name != tc.name {
+			t.Errorf("uses %s, query %q: %+v", tc.uses, tc.name, s.Results)
+			continue
+		}
+		if diff := cmp.Diff(tc.want, s.Results[0].Equipment); diff != "" {
+			t.Errorf("%s equipment (-want +got):\n%s", tc.name, diff)
 		}
 	}
 }

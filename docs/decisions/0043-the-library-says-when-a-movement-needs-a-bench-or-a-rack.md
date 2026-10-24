@@ -1,0 +1,21 @@
+# 0043 — The library says when a movement needs a bench or a rack
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - Agent QA on 2026-10-23 asked for a program for "Home" (rack, barbell, bench, dumbbells, pull-up bar). The judge found that `search_library`'s `available_equipment` couldn't tell a gym with a bench from one without. The 17-value vocabulary had no `bench` and no `rack`, so `Flat BB Bench Press` and `Barbell Hip Thrust` listed only `barbell`, and the agent had to guess.
+  - A survey of the 588 entries by name found 146 that are set up on a bench, 23 that take a barbell from a rack (8 of them both), and 2 goblet squats that listed `bodyweight` though they need a dumbbell. Every other implement a name mentions (DB, BB, cable, Smith, band, TRX, trap bar) was already listed.
+  - `back_extension_bench` and `preacher_bench` are specific stations. A Smith machine and every `machine` carry their own rack, seat or pad.
+- **Decision:**
+  - Two values join the vocabulary, now 19: `bench` (a flat, incline or decline bench) and `rack` (a squat rack, power rack or stands that hold a barbell at height). A bench-press station is both.
+  - `bench` is tagged where the name or its standard setup puts the body on a bench: flat, incline and decline presses, flies, extensions and curls; skull crushers and JM presses; hip thrusts; rear-foot-elevated and Bulgarian split squats; Copenhagen planks; chest-supported work; "Bench Kneeling", "Bench Lying" and bench-assisted dips; "Lying" cable work (the library writes "Floor Lying" for the floor); "Seated" work other than at a cable-row station; incline sit-ups and reverse crunches. A cable name with "Incline", "Decline" or "Upright" is tagged only when the library also has a "Standing" version of it. A `machine` entry is never tagged.
+  - `rack` is tagged on free-barbell movements that start from a rack: back, front, Zercher and box squats; barbell split squats, lunges and step-ups; good mornings; standing and seated barbell shoulder presses and the push press; the rack pull; flat, incline, decline and close-grip bench presses, the JM press and the floor press. Smith movements are not tagged.
+  - Goblet squats list `dumbbell`, as `Heel Floating B Stance Goblet DB Squat` already did. Nine bodyweight-only entries that need a bench now list `bench` alone, since `bodyweight` appears only when nothing is needed.
+  - The library becomes `1.1.0+2026-10-24`. Ids, names and every other field are unchanged.
+- **Consequences:**
+  - `available_equipment` drops the bench press and the hip thrust for a gym without a bench, and every barbell squat for a gym without a rack (A54). An agent passes `bench` and `rack` when the profile has them, and both for a bench-press station.
+  - The contract widens only: 16 Equipment enums across 10 tools gain two values, and `TestToolContractsCompatible` passes against the untouched baseline.
+  - No migration and no stored data changes, because a movement's library brief is read from the embedded library on every request. A program keeps the library version it was imported against, so programs imported before this say `1.0.0+2026-07-04`.
+  - Left as they were, because the name doesn't say a bench is needed: One-Arm and 3-Point DB Rows, side-lying raises, the cross-body and overhead triceps extensions, barbell wrist work, braced cable retractions and protractions, press-arounds, and the cuffed or cable chest presses without a "Lying" or "Standing" twin. Also left: elevations any step or plate serves (front-foot or heel elevated, feet-elevated or incline push-ups, feet-elevated inverted rows, deficits).
+  - Not in the vocabulary: plates, push-up handles, ab mats and core pads. An entry's equipment is everything it needs, with no alternatives, so a kettlebell-only gym won't find the goblet squat.
+- **Links:** design §5.8, §7.3, §11 (A54); `docs/movement-schema.md`; decisions 0027, 0038; `docs/qa-script.md` 7.6.

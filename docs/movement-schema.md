@@ -1,6 +1,6 @@
 # Movement Library Schema
 
-**Schema version 1.0.0 · 588 movements**
+**Schema version 1.1.0 · 588 movements**
 
 This document describes `movement_library.json`: a flat, enriched movement dataset designed so an AI agent (or a human coach) can select, substitute, sequence, and dose exercises programmatically. Every movement retains its original demo video URL from the source Hewn library.
 
@@ -8,8 +8,8 @@ This document describes `movement_library.json`: a flat, enriched movement datas
 
 ```json
 {
-  "schema_version": "1.0.0",
-  "generated": "2026-07-04",
+  "schema_version": "1.1.0",
+  "generated": "2026-10-24",
   "source": "…",
   "movement_count": 588,
   "movements": [ { …movement… } ]
@@ -56,7 +56,7 @@ The original export nested movements under six body-part groups with a single ov
 | `secondary_muscles` | enum[] | Meaningful assistance work. Common convention: count at 0.5× (or 0×) toward volume. |
 | `movement_pattern` | enum | Biomechanical category, for balancing a program (push/pull/hinge/squat…). 39 values, listed below. |
 | `family` | enum | Substitution group. Two movements sharing a family fill the same slot in a program — swap freely when equipment is taken or unavailable. 71 values. |
-| `equipment` | enum[] | Everything external the movement needs. `bodyweight` appears alone when nothing is required. |
+| `equipment` | enum[] | Everything external the movement needs, all of it at once (there are no alternatives). `bodyweight` appears alone when nothing is required. |
 | `mechanic` | enum | `compound` (multi-joint) or `isolation` (single-joint). |
 | `laterality` | enum | `bilateral · unilateral · alternating`. Unilateral includes per-side work performed one limb at a time (split squats, single-arm rows, B-stance variants). |
 | `resistance_profile` | enum | Where in the range of motion tension is highest relative to muscle length: `lengthened · mid · shortened · even`. Heuristic — see caveats. |
@@ -96,11 +96,17 @@ The substitution layer. Values: `back_extension_hip · back_extension_spinal · 
 
 Distinctions that matter: `back_extension_hip` (hinge at the hips on a 45°/GHD bench — glutes and hamstrings) versus `back_extension_spinal` (articulating the spine — erectors). Chest presses split by angle because incline and flat are not interchangeable slots. `single_leg_rdl` is separate from `rdl` because its balance demand and loading ceiling make it a different programming slot. `squat_free_bar`, `squat_smith` and `squat_db_bw` split the squat family by stability demand. `row` is intentionally one large family — narrow further with `equipment`, `fatigue_cost` and the emphasis encoded in names ("Upper Back Focus", "Lat Focus" also shift `primary_muscles`).
 
-### Equipment (17)
+### Equipment (19)
 
-`back_extension_bench · band · barbell · bodyweight · box · cable · dip_station · dumbbell · ez_bar · ghd · kettlebell · machine · preacher_bench · pull_up_bar · smith_machine · trap_bar · trx`
+`back_extension_bench · band · barbell · bench · bodyweight · box · cable · dip_station · dumbbell · ez_bar · ghd · kettlebell · machine · preacher_bench · pull_up_bar · rack · smith_machine · trap_bar · trx`
 
 `machine` is generic on purpose: whether a station loads by pin or plates is captured in `load_progression` rather than the equipment tag, so gym-availability filtering stays simple. `band` appears alongside a base implement for banded and reverse-banded variants.
+
+`bench` is a flat, incline or decline bench; `rack` is a squat rack, power rack or stands that hold a barbell at height. A bench-press station is both. `back_extension_bench` and `preacher_bench` are separate stations, and a `machine` or `smith_machine` carries its own seat, pad or rack.
+
+- `bench` is on movements whose name or standard setup puts the body on a bench: flat, incline and decline presses, flies, extensions and curls; skull crushers and JM presses; hip thrusts; rear-foot-elevated and Bulgarian split squats; Copenhagen planks; chest-supported work; "Bench Kneeling", "Bench Lying" and bench-assisted dips; "Lying" cable work ("Floor Lying" means the floor); "Seated" work other than at a cable-row station; incline sit-ups and reverse crunches. A cable name with "Incline", "Decline" or "Upright" has it only when the library also has a "Standing" version of that name.
+- `rack` is on free-barbell movements that start from a rack: back, front, Zercher and box squats; barbell split squats, lunges and step-ups; good mornings; barbell shoulder presses and the push press; the rack pull; bench presses, the JM press and the floor press.
+- Neither is on an elevation any step or plate serves: front-foot or heel elevated split squats, feet-elevated or incline push-ups, feet-elevated inverted rows, deficits.
 
 ### Caution tags (8)
 
@@ -123,7 +129,7 @@ These are screening aids, not medical judgments. A client note like "lumbar disc
 
 **Slot design and substitution.** Build sessions as pattern slots (e.g. hinge → horizontal push → vertical pull → …), fill each slot from a `family`, and substitute within the family first when a machine is busy or absent. Cross-family substitution should hold `movement_pattern` and `primary_muscles` constant.
 
-**Equipment filtering.** A client's gym is a set of available `equipment` values; a movement is usable when its equipment array is a subset. Movements listing only `bodyweight` are always available.
+**Equipment filtering.** A client's gym is a set of available `equipment` values; a movement is usable when its equipment array is a subset. Movements listing only `bodyweight` are always available. Name the bench and the rack when the gym has them: without `bench`, the bench press, hip thrust and seated dumbbell work are filtered out, and without `rack`, every free-barbell squat is.
 
 **Profile balancing.** Within a muscle across the week, prefer covering more than one `resistance_profile` — e.g. pair a lengthened-biased press with an even-tension cable fly, or a shortened-biased hip thrust with a lengthened RDL. Reverse-banded variants are tagged `shortened` because the band unloads the stretched position.
 
@@ -134,3 +140,10 @@ These are screening aids, not medical judgments. A client note like "lumbar disc
 ## Known limitations
 
 `resistance_profile`, `fatigue_cost`, `skill_demand` and `rep_range_fit` are expert heuristics inferred from names and setups, not measurements — treat them as strong defaults that a coach can override per client. Rep ranges are hypertrophy-oriented; strength or power blocks should override them (a few explicitly ballistic or maximal movements like the push press and rack pull already carry lower ranges). `resistance_profile` in particular compresses real biomechanical nuance into four buckets.
+
+`bench` and `rack` were tagged from names and standard setups (see Equipment). Where a name doesn't say, such as the One-Arm DB Row, side-lying raises or braced cable work, the entry doesn't list a bench even if one is often used. Plates, push-up handles, ab mats and core pads are not in the vocabulary. Because an entry lists everything it needs with no alternatives, the goblet squat lists `dumbbell`, and a kettlebell-only gym won't find it.
+
+## Changes
+
+- **1.1.0 (2026-10-24).** `bench` and `rack` join the equipment vocabulary. 146 entries gain `bench` and 23 gain `rack` (8 gain both). The two goblet squats list `dumbbell` instead of `bodyweight`. Ids, names and every other field are unchanged (decision 0043).
+- **1.0.0 (2026-07-04).** The first version.
