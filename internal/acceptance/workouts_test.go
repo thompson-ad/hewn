@@ -381,11 +381,12 @@ func TestA21_PerformedOnDefaultsToTodayAndCannotBeInTheFuture(t *testing.T) {
 
 func TestA22_DroppedSlotsStillCompleteTheSessionAndARepeatWarns(t *testing.T) {
 	t.Parallel()
-	// Given a user at the start of the reference program
-	aaron := hewntest.Start(t).User(t, "Aaron")
+	// Given a user at the start of the reference program, imported on 1 October
+	clk := &clock{t: time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
 	aaron.ImportFixtureProgram(t)
 
-	// When they did three of Week 1 Day 1's six slots
+	// When they did three of Week 1 Day 1's six slots that day
 	first := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().
 		Dropped(4, "time").Dropped(5, "time").Dropped(6, "fatigue").On("2026-10-01").Build()))
 
@@ -398,6 +399,7 @@ func TestA22_DroppedSlotsStillCompleteTheSessionAndARepeatWarns(t *testing.T) {
 	}
 
 	// When they record Week 1 Day 1 again on another day
+	clk.advance(48 * time.Hour)
 	var preview workoutPreview
 	args := hewntest.Week1Day1().On("2026-10-03").Build()
 	decode(t, aaron.Preview(t, "record_workout", args), &preview)
@@ -1554,5 +1556,83 @@ func TestA65_AStaleDeleteIsRefused(t *testing.T) {
 	// Then it goes ahead, and its echo is the stored workout with its updated_at
 	if deleted.Record.ID != rec.ID || deleted.Record.UpdatedAt != "2026-10-12T18:01:00Z" {
 		t.Errorf("deleted record = %+v", deleted.Record)
+	}
+}
+
+func TestA66_ALoadOverThreeTimesTheHeaviestRecordedWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user whose heaviest bench press is 80 kg, from Week 1 Day 1
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 8)).Build())
+	bench := hewntest.Movement().Name("Flat BB Bench Press")
+
+	// When a one-off benches 240 kg, three times that
+	var pre workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", hewntest.Workout().Did(bench, hewntest.Reps(240, 5)).Build()), &pre)
+	// Then nothing warns
+	if len(pre.Warnings) != 0 {
+		t.Errorf("240 kg warnings = %q", pre.Warnings)
+	}
+
+	// When a one-off benches 250 kg, more than three times
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Did(bench, hewntest.Reps(250, 5, 5)).Build()))
+	// Then the preview and the commit warn, naming the heaviest, and the load is stored as given
+	want := []string{"Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit"}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if l := c.Record.Performances[0].Sets[0].Load; l == nil || *l != 250 {
+		t.Errorf("stored load %v", l)
+	}
+}
+
+func TestA66_ACorrectionIsNotComparedWithTheLoadItCorrects(t *testing.T) {
+	t.Parallel()
+	// Given a user whose only bench press is 20 kg, a slip for 80, in Week 1 Day 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(20, 8, 8, 8)).Build())
+
+	// When they correct it to 80 kg
+	c := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(80, 8, 8, 8)).Build()))
+
+	// Then nothing warns: the bench has no other history to be heavier than
+	if len(c.Warnings) != 0 {
+		t.Errorf("warnings = %q", c.Warnings)
+	}
+}
+
+func TestA66_AnEarlyDateOrAnAssistedLoadThatCantBeWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who imported the reference program on 24 October 2026
+	clk := &clock{t: time.Date(2026, 10, 24, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When a recap of Week 1 Day 1 is dated 20 October, with the pull-ups and the bench press both at -20 kg
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().On("2026-10-20").
+		Done(1, hewntest.Sets(3, 6, -20)).Done(3, hewntest.Sets(3, 8, -20)).Build()))
+
+	// Then the preview and the commit warn that it is dated before the import, and that the bench press can't be
+	// assisted (the pull-up can), and it is stored as given
+	want := []string{
+		"the workout is dated 2026-10-20, before this program was imported (2026-10-24)",
+		"Flat BB Bench Press has an assisted (negative) load, but it isn't a bodyweight or machine movement",
+	}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if l := c.Record.Performances[2].Sets[0].Load; c.Record.PerformedOn != "2026-10-20" || l == nil || *l != -20 {
+		t.Errorf("stored %s, bench load %v", c.Record.PerformedOn, l)
+	}
+
+	// When a one-off is dated 20 October
+	oneOff := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().On("2026-10-20").
+		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(2, 60)).Build()))
+	// Then nothing warns: a one-off answers no program
+	if len(oneOff.Warnings) != 0 {
+		t.Errorf("one-off warnings = %q", oneOff.Warnings)
 	}
 }

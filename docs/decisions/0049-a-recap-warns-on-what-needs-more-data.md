@@ -1,0 +1,21 @@
+# 0049 — A recap also warns on a load far over the movement's heaviest, a date before its program, and an assisted load that can't be
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - The chaos stress test (`docs/stress-test-2026-10-24.md`, finding 7) previewed `-20` kg on a barbell bench press and `performed_on: 1900-01-01` against a program imported that day with no warning. In the chaos conversation a 185 lb bench was stored for a user who benched far less, and the user caught it the next turn.
+  - Decision 0044 added the warnings that need only the recap and the profile. It left out three because they need data the recap didn't load: a load against the movement's best, a date before the program's import, and a negative load on a movement that can't be assisted.
+- **Decision:**
+  - **A load over 3× the movement's heaviest:** `Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit`. It is compared in kg (1 lb = 0.45359237 kg) with the heaviest load above 0 the movement has in the user's other workouts, shown in its own unit. A correction's own workout is left out, so a fix isn't compared with the value it fixes. There is no comparison for a movement with no load above 0, a movement the write creates, or a load already over 500 kg or 1100 lb, which has warned for that. Each performance warns once, at its first such set.
+  - **A date before the program was imported:** `the workout is dated 2026-10-20, before this program was imported (2026-10-24)`. The import date is the program's `created_at` as a local date in the profile's timezone. It applies only to a workout against a session, never to a one-off, and not to a correction that keeps its date. A date more than a year back gets only that warning, so a date warns once.
+  - **An assisted load that can't be:** `Flat BB Bench Press has an assisted (negative) load, but it isn't a bodyweight or machine movement`. This applies to a movement linked to a library entry whose equipment has none of `bodyweight`, `band`, `machine`, `pull_up_bar`, `dip_station` or `trx`. An unlinked movement isn't checked, because nothing is known about it.
+  - **Only what each check needs is loaded.** The library is in memory, and the program's `created_at` comes with the snapshot a session's recap already loads. Only the heaviest load needs a query: `HeaviestLoads`, one grouped query over the plan's movements through `performances_by_movement`, returning `max(load)` per movement and unit, with the conversion done in `training`. It runs after `PlanWorkout`, because only the plan knows which movements the recap does. `training.OverHeaviest` then adds its warnings after the others.
+  - This supersedes 0044's consequence that these three checks are left out. The rest of 0044 stands.
+- **Consequences:**
+  - They are warnings. Nothing is refused, and the workout is stored as given.
+  - Each recap's preview and commit make one more indexed query.
+  - The 3× check is relative to the user's own history, so a movement's first loads aren't checked against anything; the 500 kg bound still applies.
+  - Logging sessions done before a program's import, against that program, warns once per workout. Ignoring a warning costs nothing.
+  - A22 records backdated workouts. On the real clock its dates fell before the import, so it now runs on a clock of its own.
+  - No input or output changes, and the snapshots are unchanged.
+- **Links:** design §5.5 step 8, §11.2 (A66); `docs/stress-test-2026-10-24.md` finding 7; decisions 0043, 0044.

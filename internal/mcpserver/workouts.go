@@ -106,6 +106,17 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 	if perr != nil {
 		return training.WorkoutPlan{}, perr
 	}
+	// A load far over a movement's heaviest needs that movement's history,
+	// known once the recap is planned; a correction's own workout is left out.
+	except := ""
+	if replacing != nil {
+		except = replacing.ID
+	}
+	heaviest, err := tx.HeaviestLoads(userID, plan.Workout.MovementIDs(), except)
+	if err != nil {
+		return training.WorkoutPlan{}, err
+	}
+	plan.Warnings = append(plan.Warnings, training.OverHeaviest(plan.Workout, heaviest)...)
 	return plan, nil
 }
 
@@ -119,7 +130,7 @@ func loadSnapshot(tx *sqlite.Tx, userID string, p sqlite.Program) (*training.Pro
 	if err != nil {
 		return nil, err
 	}
-	snap := &training.ProgramSnapshot{ActiveProgram: *a, Active: p.Active}
+	snap := &training.ProgramSnapshot{ActiveProgram: *a, Active: p.Active, CreatedAt: p.CreatedAt}
 	if snap.Slots, err = tx.ProgramSlots(userID, p.ID); err != nil {
 		return nil, err
 	}

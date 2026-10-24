@@ -113,6 +113,8 @@ Warnings are Hewn's channel for this and cost nothing to ignore.
 
 **Fixed in part (#3), decision 0044:** a load over 500 kg (1100 lb), a bodyweight outside 30–300 kg (66–660 lb) and a date more than a year back warn, and the workout is stored as given. Covered by A56. The three checks that need more data (3× the movement's best, a date before the import, a negative load on a movement that can't be assisted) are S07 of the hardening run.
 
+**Fixed (S07), decision 0049:** the other three warn too, and the workout is stored as given. A load over 3× the movement's heaviest load in the user's other workouts, compared in kg: `Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit`. A workout against a session dated before its program was imported, as a local date: `the workout is dated 2026-10-20, before this program was imported (2026-10-24)`. A negative load on a movement whose library equipment includes none of `bodyweight`, `band`, `machine`, `pull_up_bar`, `dip_station` or `trx`: `Flat BB Bench Press has an assisted (negative) load, but it isn't a bodyweight or machine movement`. Only the first needs a query, one indexed lookup of the heaviest load per movement and unit. Covered by A66 and QA 9.8.
+
 ### 8. The tool contract forces the agent to invent data
 
 **Added work against a session needs a `reason`.** The user said "also threw in hanging leg raises", the agent sent `reason: "preference"`, and nobody had said that. One-offs already make the reason optional. **Fix:** make it optional for added work everywhere.

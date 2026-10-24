@@ -31,6 +31,35 @@ var (
 	plausibleLoad       = map[LoadUnit]float64{KG: 500, LB: 1100}
 )
 
+// assisting is the library equipment that lets a movement take an assisted
+// (negative) load: one linked to an entry with none of it warns (decision 0049).
+var assisting = []Equipment{"bodyweight", "band", "machine", "pull_up_bar", "dip_station", "trx"}
+
+// assistable is true when the library entry's equipment can assist it.
+func assistable(e LibraryMovement) bool {
+	return slices.ContainsFunc(e.Equipment, func(q Equipment) bool { return slices.Contains(assisting, q) })
+}
+
+// overHeaviest is how many times a movement's heaviest recorded load a new
+// load may be before it warns (decision 0049).
+const overHeaviest = 3
+
+// kgPerLB converts pounds to kilograms.
+const kgPerLB = 0.45359237
+
+// Load is an external load in its unit.
+type Load struct {
+	Value float64
+	Unit  LoadUnit
+}
+
+func (l Load) kg() float64 {
+	if l.Unit == LB {
+		return l.Value * kgPerLB
+	}
+	return l.Value
+}
+
 // Bounds on a set's value (design §5.5).
 const (
 	MaxReps    = 1000
@@ -58,9 +87,10 @@ type WorkoutRef struct {
 // states, every slot, and the user's workouts against it.
 type ProgramSnapshot struct {
 	ActiveProgram
-	Active   bool           // it is the user's active program
-	Slots    map[int][]Slot // by session ordinal, in position order
-	Workouts []WorkoutRef   // the user's workouts against this program
+	Active    bool           // it is the user's active program
+	CreatedAt string         // when it was imported, UTC RFC 3339
+	Slots     map[int][]Slot // by session ordinal, in position order
+	Workouts  []WorkoutRef   // the user's workouts against this program
 }
 
 // Recap is everything a workout is normalised from (design §5.5).
@@ -347,9 +377,17 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 			}
 		}
 	}
-	// Unlikely values warn (decision 0044); a date the workout already has doesn't.
-	if performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone) && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
+	// Unlikely values warn (decisions 0044, 0049); a date the workout already has doesn't.
+	imported := "" // the local date the session's program was imported
+	if !oneOff {
+		imported = r.Program.importedOn(r.Profile.Timezone)
+	}
+	switch {
+	case r.Replacing != nil && performedOn == r.Replacing.PerformedOn:
+	case performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone):
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", performedOn, today))
+	case performedOn < imported:
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was imported (%s)", performedOn, imported))
 	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
 	if bw != nil {
@@ -460,6 +498,63 @@ func (r Recap) checkProgramID(oneOff bool) *Error {
 			WithHint("preview again")
 	}
 	return nil
+}
+
+// importedOn is the local date in timezone the program was imported; "" when unknown.
+func (p *ProgramSnapshot) importedOn(timezone string) string {
+	t, err := time.Parse(time.RFC3339, p.CreatedAt)
+	if err != nil {
+		return ""
+	}
+	return Today(t, timezone)
+}
+
+// MovementIDs lists, once each and in order, the stored movements w's
+// performances did: not a dropped slot, and not one the write creates.
+func (w StoredWorkout) MovementIDs() []string {
+	var ids []string
+	for _, p := range w.Performances {
+		if p.Movement != nil && p.Movement.ID != "" && !slices.Contains(ids, p.Movement.ID) {
+			ids = append(ids, p.Movement.ID)
+		}
+	}
+	return ids
+}
+
+// OverHeaviest warns about each performance of w with a load over 3× its
+// movement's heaviest recorded load, compared in kg (decision 0049).
+// heaviest holds, by movement id, the heaviest load above 0 recorded in each
+// unit, leaving out the workout a correction replaces. It is a step after
+// PlanWorkout because which movements a recap does is known only once it is
+// planned. A load already over the plausible limit has warned for that.
+func OverHeaviest(w StoredWorkout, heaviest map[string][]Load) []string {
+	var out []string
+	for _, p := range w.Performances {
+		if p.Movement == nil || p.Movement.ID == "" {
+			continue
+		}
+		var best Load
+		for _, l := range heaviest[p.Movement.ID] {
+			if l.kg() > best.kg() {
+				best = l
+			}
+		}
+		if best.Value <= 0 {
+			continue
+		}
+		for _, s := range p.Sets {
+			if s.Load == nil || *s.Load <= 0 {
+				continue
+			}
+			l := Load{Value: *s.Load, Unit: *s.LoadUnit}
+			if l.Value <= plausibleLoad[l.Unit] && l.kg() > overHeaviest*best.kg() {
+				out = append(out, fmt.Sprintf("%s has a load of %s %s, over %d× your heaviest recorded (%s %s); check the unit",
+					p.Movement.Name, number(l.Value), l.Unit, overHeaviest, number(best.Value), best.Unit))
+				break
+			}
+		}
+	}
+	return out
 }
 
 // workoutChanges says how an update changes a workout's date, gym and note.
@@ -845,6 +940,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 			return StoredPerformance{}, none, Invalid("sets", fmt.Sprintf("the performance has %d sets; the limit is %d", n, MaxSets))
 		}
 		var otherUnit, heavy LoadUnit // the unit of the first set in another unit, and of the first heavy set
+		assisted := false
 		for j, sin := range in.Sets {
 			so, err := normaliseSet(sin, *out.Movement, p.units)
 			if err != nil {
@@ -858,12 +954,16 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 			if so.Load != nil && *so.Load > plausibleLoad[*so.LoadUnit] && heavy == "" {
 				heavy = *so.LoadUnit
 			}
+			assisted = assisted || so.Load != nil && *so.Load < 0
 		}
 		if otherUnit != "" {
 			p.warnings = append(p.warnings, fmt.Sprintf("%s has loads in %s, but the profile's units are %s", out.Movement.Name, otherUnit, p.units))
 		}
 		if heavy != "" {
 			p.warnings = append(p.warnings, fmt.Sprintf("%s has a load over %s %s; the value or its unit may be a mistake", out.Movement.Name, number(plausibleLoad[heavy]), heavy))
+		}
+		if e, linked := p.lib.ByID(out.Movement.LibraryID); assisted && linked && !assistable(e) {
+			p.warnings = append(p.warnings, out.Movement.Name+" has an assisted (negative) load, but it isn't a bodyweight or machine movement")
 		}
 	}
 

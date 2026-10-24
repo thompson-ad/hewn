@@ -246,3 +246,79 @@ func TestReplaceAndDeleteWorkout(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaviestLoads(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+
+	kg, lb := training.KG, training.LB
+	set := func(load float64, unit *training.LoadUnit) training.SetOut {
+		return training.SetOut{Position: 1, Side: training.None, Value: 5, Unit: training.Reps, Load: new(load), LoadUnit: unit}
+	}
+	var pullUp, other training.Movement
+	var heavy string // a's workout holding the heaviest kg load
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) error {
+		for _, u := range []sqlite.User{a, b} {
+			saved, err := tx.SaveImport(u.ID, oneSlotImport("First"), sqlitetest.SeedTime)
+			if err != nil {
+				return err
+			}
+			m := training.Movement{ID: saved.Created[0], Name: "Pull Up", RepUnit: training.Reps, Laterality: training.Bilateral}
+			if u.ID == a.ID {
+				pullUp = m
+			} else {
+				other = m
+			}
+		}
+		save := func(userID string, m training.Movement, sets ...training.SetOut) (string, error) {
+			for i := range sets {
+				sets[i].Position = i + 1
+			}
+			w := training.StoredWorkout{PerformedOn: "2026-10-01", Gym: "Home",
+				Performances: []training.StoredPerformance{{Status: training.Added, Movement: &m, Sets: sets}}}
+			return tx.SaveWorkout(userID, training.WorkoutPlan{Workout: w, Targets: []training.MovementTarget{{ID: m.ID, New: -1}}}, sqlitetest.SeedTime)
+		}
+		var err error
+		if _, err = save(a.ID, pullUp, set(20, &kg), set(-10, &kg), set(0, &kg), training.SetOut{Side: training.None, Value: 5, Unit: training.Reps}); err != nil {
+			return err
+		}
+		if heavy, err = save(a.ID, pullUp, set(40, &kg), set(90, &lb)); err != nil {
+			return err
+		}
+		_, err = save(b.ID, other, set(500, &kg))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		for name, tc := range map[string]struct {
+			userID, except string
+			ids            []string
+			want           map[string][]training.Load
+		}{
+			"the heaviest per unit, loads above 0 only": {a.ID, "", []string{pullUp.ID, other.ID},
+				map[string][]training.Load{pullUp.ID: {{Value: 40, Unit: kg}, {Value: 90, Unit: lb}}}},
+			"leaving out a correction's own workout": {a.ID, heavy, []string{pullUp.ID},
+				map[string][]training.Load{pullUp.ID: {{Value: 20, Unit: kg}}}},
+			"another user's": {b.ID, "", []string{pullUp.ID, other.ID},
+				map[string][]training.Load{other.ID: {{Value: 500, Unit: kg}}}},
+			"no movements": {a.ID, "", nil, map[string][]training.Load{}},
+		} {
+			got, err := tx.HeaviestLoads(tc.userID, tc.ids, tc.except)
+			if err != nil {
+				return err
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("%s (-want +got):\n%s", name, diff)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
