@@ -15,7 +15,7 @@ func (s *server) addMovementTools() {
 		title: "List movements",
 		description: "Lists the user's movements, the identities their history attaches to, in name order: each with its other names " +
 			"(aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose " +
-			"name or an alias has its words. Returns at most limit of them, and the total that match. " +
+			"name or an alias has its words. Returns at most limit of them from offset, and the total that match. " +
 			"Not for the movement library, which search_library covers.",
 		kind: kindRead,
 	}, s.listMovements)
@@ -42,8 +42,9 @@ func (s *server) addMovementTools() {
 
 // listMovementsIn is list_movements' input (design §7.4).
 type listMovementsIn struct {
-	Query string `json:"query,omitzero" jsonschema:"words that a movement's name or one of its aliases must have"`
-	Limit int    `json:"limit,omitzero" jsonschema:"how many movements to return, 1–100; 0 or omitted: 50"`
+	Query  string `json:"query,omitzero" jsonschema:"words that a movement's name or one of its aliases must have"`
+	Limit  int    `json:"limit,omitzero" jsonschema:"how many movements to return, 1–100; 0 or omitted: 50"`
+	Offset int    `json:"offset,omitzero" jsonschema:"how many of the matching movements to skip, to read the next page; 0 or omitted: none"`
 }
 
 // listMovementsOut is list_movements' output (design §7.4).
@@ -67,7 +68,7 @@ func (s *server) listMovements(ctx context.Context, c call, in listMovementsIn) 
 	if err != nil {
 		return listMovementsOut{}, err
 	}
-	page, total, lerr := training.ListMovements(rows, in.Query, in.Limit)
+	page, total, lerr := training.ListMovements(rows, in.Query, in.Limit, in.Offset)
 	if lerr != nil {
 		return listMovementsOut{}, lerr
 	}

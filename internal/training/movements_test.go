@@ -225,12 +225,13 @@ func TestListMovements(t *testing.T) {
 		{ID: "mov_4", Name: "Bench Dip", Aliases: []string{"Bench Dip"}},
 	}
 	tests := []struct {
-		name  string
-		query string
-		limit int
-		want  []string // name and other names
-		total int
-		err   string
+		name   string
+		query  string
+		limit  int
+		offset int
+		want   []string // name and other names
+		total  int
+		err    string
 	}{
 		// Sorted by name, case aside; a movement's own name is not one of its aliases.
 		{name: "all", want: []string{"Bench flat bench", "Bench Dip ", "Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
@@ -242,11 +243,14 @@ func TestListMovements(t *testing.T) {
 		{name: "a limit over the matches", limit: 100, want: []string{"Bench flat bench", "Bench Dip ", "Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
 		{name: "a limit over 100", limit: 101, err: "invalid_input: limit: must be from 1 to 100, not 101 Next: give a number from 1 to 100, or 0 or leave it out for 50"},
 		{name: "a query with no words", query: "💪", err: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`},
+		{name: "an offset skips that many matches", limit: 2, offset: 2, want: []string{"Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
+		{name: "an offset past the matches is an empty page", offset: 9, want: []string{}, total: 4},
+		{name: "a negative offset", offset: -1, err: "invalid_input: offset: must be 0 or more, not -1 Next: give how many matches to skip: 0 for the first page, then how many have been shown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			page, total, err := ListMovements(rows, tt.query, tt.limit)
+			page, total, err := ListMovements(rows, tt.query, tt.limit, tt.offset)
 			if tt.err != "" {
 				if err == nil || err.Error() != tt.err {
 					t.Errorf("ListMovements = %v, want %s", err, tt.err)
@@ -273,7 +277,7 @@ func TestListMovements(t *testing.T) {
 	for i := range many {
 		many[i] = MovementSummary{ID: fmt.Sprint("mov_", i), Name: fmt.Sprintf("Movement %03d", i)}
 	}
-	if page, total, _ := ListMovements(many, "", 0); len(page) != DefaultMovementList || total != 120 || page[0].Name != "Movement 000" {
+	if page, total, _ := ListMovements(many, "", 0, 0); len(page) != DefaultMovementList || total != 120 || page[0].Name != "Movement 000" {
 		t.Errorf("no limit: %d of %d, first %s", len(page), total, page[0].Name)
 	}
 }

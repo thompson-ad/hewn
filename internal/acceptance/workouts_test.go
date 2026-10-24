@@ -1199,23 +1199,32 @@ func TestA47_AOneOffLeavesTheProgramWhereItWas(t *testing.T) {
 		t.Errorf("bench last performances = %+v", last)
 	}
 
-	// When they record another one-off the same day
+	// When they record another one-off the same day, of a different movement
 	second := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
 		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(2, 60)).Build()))
 
-	// Then it warns that it may be a duplicate
-	wantWarnings := []string{"there is already a one-off workout on 2026-10-12 (" + rec.ID + "); this may be a duplicate"}
-	if diff := cmp.Diff(wantWarnings, second.Warnings); diff != "" {
+	// Then nothing warns: two one-offs of different lifts on a day are no duplicate
+	if len(second.Warnings) != 0 {
+		t.Errorf("warnings = %q, want none", second.Warnings)
+	}
+
+	// When they record the plank again
+	third := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(2, 60)).Build()))
+
+	// Then it warns that it may be a duplicate of the one with the same movement
+	wantWarnings := []string{"there is already a one-off workout on 2026-10-12 (" + second.Record.ID + "); this may be a duplicate"}
+	if diff := cmp.Diff(wantWarnings, third.Warnings); diff != "" {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 
-	// When they record a third
-	third := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+	// When they record it a third time
+	fourth := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
 		Did(hewntest.Movement().Name("Plank"), hewntest.Holds(1, 45)).Build()))
 
 	// Then one warning counts the others and names the latest, however many there are
-	wantWarnings = []string{"there are already 2 one-off workouts on 2026-10-12 (the latest " + second.Record.ID + "); this may be a duplicate"}
-	if diff := cmp.Diff(wantWarnings, third.Warnings); diff != "" {
+	wantWarnings = []string{"there are already 2 one-off workouts on 2026-10-12 (the latest " + third.Record.ID + "); this may be a duplicate"}
+	if diff := cmp.Diff(wantWarnings, fourth.Warnings); diff != "" {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 

@@ -132,13 +132,14 @@ func TestOneOffWorkouts(t *testing.T) {
 	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
 	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
 
-	var oneOff string
+	var oneOff, pullUpID string
 	err := db.Write(t.Context(), func(tx *sqlite.Tx) (err error) {
 		saved, err := tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime)
 		if err != nil {
 			return err
 		}
 		pullUp := training.Movement{ID: saved.Created[0], Name: "Pull Up", LibraryID: "pull-up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		pullUpID = pullUp.ID
 		sets := []training.SetOut{{Position: 1, Side: training.None, Value: 8, Unit: training.Reps}}
 		if _, err = tx.SaveWorkout(a.ID, training.WorkoutPlan{
 			Workout: training.StoredWorkout{ProgramID: saved.ProgramID, Session: &training.SessionOut{Ordinal: 1}, PerformedOn: "2026-10-01", Gym: "Home",
@@ -165,9 +166,9 @@ func TestOneOffWorkouts(t *testing.T) {
 			w.Performances[0].Status != training.Added || w.Performances[0].Reason != "" {
 			t.Errorf("one-off = %+v, %v", w, err)
 		}
-		// Only one-offs are listed, and only the user's own.
+		// Only one-offs are listed, and only the user's own, each with the movements it performed.
 		refs, err := tx.OneOffWorkouts(a.ID)
-		if diff := cmp.Diff([]training.WorkoutRef{{ID: oneOff, PerformedOn: "2026-10-02"}}, refs); diff != "" || err != nil {
+		if diff := cmp.Diff([]training.WorkoutRef{{ID: oneOff, PerformedOn: "2026-10-02", MovementIDs: []string{pullUpID}}}, refs); diff != "" || err != nil {
 			t.Errorf("one-offs (-want +got):\n%s %v", diff, err)
 		}
 		if refs, _ := tx.OneOffWorkouts(b.ID); len(refs) != 0 {

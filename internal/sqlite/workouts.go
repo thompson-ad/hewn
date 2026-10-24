@@ -71,17 +71,26 @@ func (tx *Tx) RotationEvents(userID, programID string) ([]training.RotationEvent
 // OneOffWorkouts lists the user's one-off workouts, which answer no session,
 // with their dates, oldest first.
 func (tx *Tx) OneOffWorkouts(userID string) ([]training.WorkoutRef, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id, performed_on FROM workouts
-		WHERE user_id = ? AND program_id IS NULL ORDER BY performed_on, created_at, id`, userID)
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT w.id, w.performed_on,
+			(SELECT json_group_array(DISTINCT p.movement_id) FROM performances p
+				WHERE p.workout_id = w.id AND p.movement_id IS NOT NULL)
+		FROM workouts w
+		WHERE w.user_id = ? AND w.program_id IS NULL ORDER BY w.performed_on, w.created_at, w.id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("one-off workouts: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []training.WorkoutRef
 	for rows.Next() {
-		var w training.WorkoutRef
-		if err := rows.Scan(&w.ID, &w.PerformedOn); err != nil {
+		var (
+			w         training.WorkoutRef
+			movements string
+		)
+		if err := rows.Scan(&w.ID, &w.PerformedOn, &movements); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(movements), &w.MovementIDs); err != nil {
+			return nil, fmt.Errorf("one-off workout %s's movements: %w", w.ID, err)
 		}
 		out = append(out, w)
 	}
