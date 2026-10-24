@@ -26,7 +26,7 @@ func (s *server) addNextTools() {
 // getNextSessionIn is get_next_session's input (design §7.4).
 type getNextSessionIn struct {
 	Session *training.SessionRef `json:"session,omitzero" jsonschema:"a session to read instead of the next one, by ordinal or by week and day"`
-	History int                  `json:"history,omitzero" jsonschema:"how many last performances to return per slot, 1–5; default 2"`
+	History int                  `json:"history,omitzero" jsonschema:"how many last performances to return per slot, 1–5; 0 or omitted: 2"`
 }
 
 // getNextSessionOut is get_next_session's output (design §7.4).

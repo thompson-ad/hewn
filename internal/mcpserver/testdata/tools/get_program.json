@@ -14,7 +14,7 @@
         "type": "boolean"
       },
       "week": {
-        "description": "a week to return in detail, with every slot's movement and prescription",
+        "description": "a week to return in detail, with every slot's movement and prescription; 0 or omitted: none, the overview alone",
         "type": "integer"
       }
     },

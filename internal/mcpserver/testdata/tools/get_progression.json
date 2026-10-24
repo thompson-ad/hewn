@@ -14,7 +14,7 @@
         "type": "string"
       },
       "limit": {
-        "description": "how many performances to return, 1–100; default 10",
+        "description": "how many performances to return, 1–100; 0 or omitted: 10",
         "type": "integer"
       },
       "movement_id": {

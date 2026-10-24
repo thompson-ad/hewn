@@ -376,3 +376,96 @@ func TestLanding_FrontDoorSaysHowToConnect(t *testing.T) {
 		t.Errorf("GET /nothing-here = %d, want 404", resp.Status)
 	}
 }
+
+func TestA62_AnExplicitZeroWhereNumberingStartsAt1IsRefused(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	workout := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	slotZero := hewntest.Workout().Session(1, 1).Perf(map[string]any{"slot": 0, "status": "done", "sets": []any{map[string]any{"value": 6}}}).Build()
+	correction := hewntest.Week1Day1().Build()
+	correction["workout_id"] = workout.ID
+	correction["session"] = map[string]any{"ordinal": 0}
+
+	for name, tc := range map[string]struct {
+		tool string
+		args map[string]any
+		want string // the start of the error
+	}{
+		"a slot": {"record_workout", slotZero,
+			"invalid_input: performances[0].slot: slots start at 1, not 0. Nothing was changed. Next: "},
+		"a session's ordinal": {"update_workout", correction,
+			"invalid_input: session.ordinal: ordinals start at 1, not 0. Nothing was changed. Next: "},
+		"a session's week": {"get_next_session", map[string]any{"session": map[string]any{"week": 0, "day": 1}},
+			"invalid_input: session.week: weeks start at 1, not 0 Next: "},
+		"a session's day": {"skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 0}},
+			"invalid_input: session.day: days start at 1, not 0. Nothing was changed. Next: "},
+		"a resume point's ordinal": {"import_program", map[string]any{"markdown": hewntest.FixtureProgram(t), "resume_at": map[string]any{"ordinal": 0}},
+			"invalid_input: resume_at.ordinal: ordinals start at 1, not 0. Nothing was changed. Next: "},
+	} {
+		// When they call a tool with 0 where numbering starts at 1
+		res := aaron.Call(t, tc.tool, tc.args)
+		// Then it is refused as a 0, not read as absent
+		if !res.IsError || !strings.HasPrefix(res.Text, tc.want) {
+			t.Errorf("%s: %s = %+v\nwant %q…", name, tc.tool, res, tc.want)
+		}
+		// And previewing a write with the same arguments says the same
+		if tc.tool != "get_next_session" {
+			if pr := aaron.Preview(t, tc.tool, tc.args); !pr.IsError || pr.Text != res.Text {
+				t.Errorf("%s: preview_write = %+v\nwant the direct call's %q", name, pr, res.Text)
+			}
+		}
+	}
+}
+
+func TestA62_ZeroMeansTheDefaultWhereItAlwaysHas(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program and three workouts against Week 1 Day 1
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	for _, on := range []string{"2026-10-01", "2026-10-02", "2026-10-03"} {
+		aaron.RecordWorkout(t, hewntest.Week1Day1().On(on).Build())
+	}
+	week1 := map[string]any{"ordinal": 1}
+
+	for name, tc := range map[string]struct {
+		tool                 string
+		omitted, zero, other map[string]any // other is a value that gives a different answer
+	}{
+		"history": {"get_next_session",
+			map[string]any{"session": week1}, map[string]any{"session": week1, "history": 0}, map[string]any{"session": week1, "history": 1}},
+		"list_recent_workouts' limit": {"list_recent_workouts",
+			map[string]any{}, map[string]any{"limit": 0}, map[string]any{"limit": 1}},
+		"get_progression's limit": {"get_progression",
+			map[string]any{"name": "Pull Up"}, map[string]any{"name": "Pull Up", "limit": 0}, map[string]any{"name": "Pull Up", "limit": 1}},
+		"search_library's limit": {"search_library",
+			map[string]any{"query": "press"}, map[string]any{"query": "press", "limit": 0}, map[string]any{"query": "press", "limit": 1}},
+		"get_program's week": {"get_program",
+			map[string]any{}, map[string]any{"week": 0}, map[string]any{"week": 1}},
+	} {
+		// When they pass 0, and when they leave the field out
+		zero, omitted := aaron.Call(t, tc.tool, tc.zero), aaron.Call(t, tc.tool, tc.omitted)
+		// Then the answers are the same: 0 is the default, as it always was
+		if zero.IsError || string(zero.Structured) != string(omitted.Structured) {
+			t.Errorf("%s: 0 gives %.300s\nomitted gives %.300s", name, zero.Text, omitted.Text)
+		}
+		// And it is a real default: another value answers differently
+		if other := aaron.Call(t, tc.tool, tc.other); other.IsError || string(other.Structured) == string(omitted.Structured) {
+			t.Errorf("%s: %v answers as the default does: %.300s", name, tc.other, other.Text)
+		}
+	}
+
+	// And each of those fields' descriptions says that 0 or omitted means the default
+	tools := servedTools(t, aaron)
+	for tool, field := range map[string]string{"get_next_session": "history", "list_recent_workouts": "limit",
+		"get_progression": "limit", "search_library": "limit", "get_program": "week"} {
+		props, _ := tools[tool].InputSchema["properties"].(map[string]any)
+		f, _ := props[field].(map[string]any)
+		if d, _ := f["description"].(string); !strings.Contains(d, "0 or omitted: ") {
+			t.Errorf("%s.%s's description = %q, want it to say what 0 or omitted means", tool, field, d)
+		}
+	}
+}

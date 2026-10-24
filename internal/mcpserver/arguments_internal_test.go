@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -65,11 +66,80 @@ func FuzzExplainAgreesWithTheValidator(f *testing.F) {
 	})
 }
 
-func mustSchema[T any](f *testing.F) *jsonschema.Schema {
-	f.Helper()
+func mustSchema[T any](tb testing.TB) *jsonschema.Schema {
+	tb.Helper()
 	s, err := schemaFor[T]()
 	if err != nil {
-		f.Fatal(err)
+		tb.Fatal(err)
 	}
 	return s
+}
+
+// An explicit 0 in a field numbered from 1 is refused for what it is, after
+// the validator has accepted the arguments; a 0 that means the default, and
+// a field left out, pass (A62).
+func TestCheckRefusesAZeroWhereNumberingStartsAt1(t *testing.T) {
+	t.Parallel()
+	input := func(s *jsonschema.Schema, tool string) inputSchema {
+		r, err := s.Resolve(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inputSchema{tool: tool, resolved: r}
+	}
+	var (
+		workout = input(mustSchema[training.WorkoutIn](t), "record_workout")
+		next    = input(mustSchema[getNextSessionIn](t), "get_next_session")
+		program = input(mustSchema[getProgramIn](t), "get_program")
+		imports = input(mustSchema[importProgramIn](t), "import_program")
+	)
+	const (
+		ordinalHint = " Next: give the session's ordinal as get_program lists it, or its week and day"
+		weekDayHint = " Next: give the session's week and day as get_program lists them, or its ordinal"
+		slotHint    = " Next: give the slot's position as get_next_session lists it; an added performance has no slot"
+	)
+	tests := []struct {
+		name string
+		in   inputSchema
+		args string
+		want string // "" means accepted
+	}{
+		{"a session's ordinal", workout, `{"session":{"ordinal":0},"gym":"Home","performances":[]}`,
+			"invalid_input: session.ordinal: ordinals start at 1, not 0" + ordinalHint},
+		{"a slot", workout, `{"session":{"ordinal":1},"gym":"Home","performances":[{"slot":1,"status":"done"},{"slot":0,"status":"done"}]}`,
+			"invalid_input: performances[1].slot: slots start at 1, not 0" + slotHint},
+		{"an added performance's slot", workout, `{"gym":"Home","performances":[{"slot":0,"status":"added"}]}`,
+			"invalid_input: performances[0].slot: slots start at 1, not 0" + slotHint},
+		{"a session's week", next, `{"session":{"week":0,"day":1}}`,
+			"invalid_input: session.week: weeks start at 1, not 0" + weekDayHint},
+		{"a session's day", next, `{"session":{"week":1,"day":0}}`,
+			"invalid_input: session.day: days start at 1, not 0" + weekDayHint},
+		{"a resume point", imports, `{"markdown":"x","resume_at":{"ordinal":0}}`,
+			"invalid_input: resume_at.ordinal: ordinals start at 1, not 0" + ordinalHint},
+		{"a zero written as 0.0", next, `{"session":{"ordinal":0.0}}`,
+			"invalid_input: session.ordinal: ordinals start at 1, not 0" + ordinalHint},
+		{"the schema's refusal comes first", workout, `{"session":{"ordinal":0},"gym":5,"performances":[]}`,
+			"invalid_input: gym: must be a string, not 5"},
+
+		{"numbers from 1", workout, `{"session":{"week":1,"day":1},"gym":"Home","performances":[{"slot":1,"status":"done"}]}`, ""},
+		{"fields left out", workout, `{"gym":"Home","performances":[{"status":"added"}]}`, ""},
+		{"history 0 is the default", next, `{"history":0}`, ""},
+		{"week 0 is the overview", program, `{"week":0}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var args map[string]any
+			if err := json.Unmarshal([]byte(tt.args), &args); err != nil {
+				t.Fatal(err)
+			}
+			e := tt.in.check(args)
+			switch {
+			case tt.want == "" && e != nil:
+				t.Errorf("check(%s) = %v, want it accepted", tt.args, e)
+			case tt.want != "" && (e == nil || !strings.HasPrefix(e.Error(), tt.want)):
+				t.Errorf("check(%s)\n got %v\nwant %s", tt.args, e, tt.want)
+			}
+		})
+	}
 }

@@ -311,7 +311,7 @@ func (s *server) getWorkout(ctx context.Context, c call, in workoutIDIn) (traini
 
 // listRecentWorkoutsIn is list_recent_workouts' input.
 type listRecentWorkoutsIn struct {
-	Limit int `json:"limit,omitzero" jsonschema:"how many workouts to return, 1–20; default 5"`
+	Limit int `json:"limit,omitzero" jsonschema:"how many workouts to return, 1–20; 0 or omitted: 5"`
 }
 
 // listRecentWorkoutsOut is list_recent_workouts' output (design §7.4).

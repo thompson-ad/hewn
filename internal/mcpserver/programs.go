@@ -234,7 +234,7 @@ const (
 
 // getProgramIn is get_program's input.
 type getProgramIn struct {
-	Week                  int  `json:"week,omitzero" jsonschema:"a week to return in detail, with every slot's movement and prescription"`
+	Week                  int  `json:"week,omitzero" jsonschema:"a week to return in detail, with every slot's movement and prescription; 0 or omitted: none, the overview alone"`
 	IncludeSourceDocument bool `json:"include_source_document,omitzero" jsonschema:"also return the submitted markdown, byte for byte"`
 }
 

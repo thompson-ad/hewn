@@ -68,3 +68,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0043](0043-the-library-says-when-a-movement-needs-a-bench-or-a-rack.md) | The library says when a movement needs a bench or a rack |
 | [0044](0044-recaps-are-bounded-and-warn-on-unlikely-values.md) | Recaps are bounded and warn on unlikely values; added work needs no reason |
 | [0045](0045-a-failed-write-says-nothing-changed.md) | A failed write says nothing was changed, and the writes that are safe to repeat say so |
+| [0046](0046-inputs-mean-what-they-say.md) | Inputs mean what they say: a mode only with a body, and a 0 that numbers from 1 is not absent |

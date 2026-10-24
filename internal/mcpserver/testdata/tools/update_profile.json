@@ -17,7 +17,7 @@
         ]
       },
       "mode": {
-        "description": "replace sets the body to body; append adds body after the current body and a blank line",
+        "description": "replace sets the body to body; append adds body after the current body and a blank line; needed only with body",
         "enum": [
           "replace",
           "append"
@@ -37,9 +37,6 @@
         "type": "string"
       }
     },
-    "required": [
-      "mode"
-    ],
     "type": "object"
   },
   "name": "update_profile",
