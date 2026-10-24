@@ -1186,10 +1186,13 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 		t.Fatalf("stored one-off = %+v", storedOneOff)
 	}
 	secondThatDay := noProgram(oneOff(press("")))
-	secondThatDay.OneOffs = []WorkoutRef{{ID: "wo_earlier", PerformedOn: recapToday}, {ID: "wo_older", PerformedOn: "2026-10-01"}}
+	secondThatDay.OneOffs = []WorkoutRef{{ID: "wo_earlier", PerformedOn: recapToday, MovementIDs: []string{pressA.ID}},
+		{ID: "wo_older", PerformedOn: "2026-10-01", MovementIDs: []string{pressA.ID}}}
+	otherLiftThatDay := noProgram(oneOff(press("")))
+	otherLiftThatDay.OneOffs = []WorkoutRef{{ID: "wo_pullups", PerformedOn: recapToday, MovementIDs: []string{pullUp.ID}}}
 	manyThatDay := noProgram(oneOff(press("")))
 	for i := range 40 {
-		manyThatDay.OneOffs = append(manyThatDay.OneOffs, WorkoutRef{ID: fmt.Sprintf("wo_%02d", i), PerformedOn: recapToday})
+		manyThatDay.OneOffs = append(manyThatDay.OneOffs, WorkoutRef{ID: fmt.Sprintf("wo_%02d", i), PerformedOn: recapToday, MovementIDs: []string{pressA.ID}})
 	}
 	corrected := noProgram(oneOff(press(""), PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}}))
 	corrected.Replacing = &storedOneOff
@@ -1211,6 +1214,8 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 			{"a second one-off that day", secondThatDay,
 				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"},
 				[]string{"there is already a one-off workout on 2026-10-12 (wo_earlier); this may be a duplicate"}, 0},
+			{"a one-off of another movement that day is no duplicate", otherLiftThatDay,
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"}, nil, 0},
 			{"many one-offs that day warn once", manyThatDay,
 				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"},
 				[]string{"there are already 40 one-off workouts on 2026-10-12 (the latest wo_39); this may be a duplicate"}, 0},

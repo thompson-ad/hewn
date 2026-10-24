@@ -101,7 +101,7 @@ A one-off with **5,000 sets** in one performance previews fine, and so does one 
 
 **Fixed (#3), decision 0044:** a workout has at most 50 performances and a performance at most 50 sets, refused in the house wording in the preview and the commit. Covered by A55.
 
-**Fixed (F3):** the re-measure found one more list that could grow without bound. A preview listed every one-off already on its date, one warning each, so on a load-tested account with about 2,000 one-offs that day, a single preview carried about 1,270 warnings. The duplicate warning now comes once, counting the others and naming the latest; a session's duplicate warning works the same way. Covered by A47 and `TestPlanWorkoutOneOff`/`TestPlanWorkoutWarnings` rows.
+**Fixed (F3):** the re-measure found one more list that could grow without bound. A preview listed every one-off already on its date, one warning each, so on a load-tested account with about 2,000 one-offs that day, a single preview carried about 1,270 warnings. The duplicate warning now comes once, counting the others and naming the latest; a session's duplicate warning works the same way. Since F4 (decision 0060), a one-off counts as a possible duplicate only when it shares a movement with this one. Covered by A47 and `TestPlanWorkoutOneOff`/`TestPlanWorkoutWarnings` rows.
 
 ### 6. An empty workout commits
 
@@ -171,6 +171,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 **Fixed (S11), decision 0052, `list_movements`:** it takes an optional `limit`, 1–100, 50 when it is 0 or omitted, and returns the first `limit` in name order with `total` counting every match. On the reference program's 105 movements a call with no arguments returns 50. A query with no letters or digits is refused by `list_movements` and `search_library` alike, `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`, rather than matching everything. Covered by A71 and QA 9.10.
 
 **Fixed (S12), decision 0053, the manual:** it is the resource `hewn://manual` (`text/markdown`), listed and read with a cache hint of an hour. `get_next_session` takes an optional `known_manual_version`, and when it is the current version, `manual.text` is `""` and the field stays present. `manual.version` is the title's edition and the first 8 hex digits of the text's SHA-256, so it changes whenever the text does. The manual's opening names both places and says to pass the version back. Measured on a scratch server, a session read with no program went from 16,390 bytes to 611 with the version known (16,551 to 772 in 2026-07-28): the manual rode in it twice, in `structuredContent` and in the text copy of it. Covered by A72, A53 extended, and QA 9.11.
+
+**Follow-up (F4), decision 0060:** the QA judge found that a capped list needs a way past its cap. `list_movements` now takes an optional `offset`, so all of an account's movements can be read a page at a time (A78).
 
 ### 12. Smaller things
 

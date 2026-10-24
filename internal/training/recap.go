@@ -81,6 +81,7 @@ type WorkoutRef struct {
 	ID          string
 	Ordinal     int
 	PerformedOn string
+	MovementIDs []string // the movements it performed; loaded for one-offs only, for the duplicate warning
 }
 
 // ProgramSnapshot is a program as a recap needs it: its sessions with their
@@ -345,9 +346,18 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	var statusBefore SessionStatus
 	landedIn := 0
 	if oneOff {
+		// Another one-off is a possible duplicate only if it shares a movement
+		// with this one: two one-offs of different lifts on a day are just a day.
+		mine := map[string]bool{}
+		for _, p := range plan.Workout.Performances {
+			if p.Movement != nil && p.Movement.ID != "" {
+				mine[p.Movement.ID] = true
+			}
+		}
 		var same []string
 		for _, w := range r.OneOffs {
-			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) {
+			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) &&
+				slices.ContainsFunc(w.MovementIDs, func(id string) bool { return mine[id] }) {
 				same = append(same, w.ID)
 			}
 		}

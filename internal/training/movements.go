@@ -177,13 +177,17 @@ const (
 // first limit of them (0: DefaultMovementList) with how many match in all.
 // A movement's own name is not listed among its aliases. A query with no
 // words, or a limit outside 1–MaxMovementList, is invalid_input.
-func ListMovements(rows []MovementSummary, query string, limit int) (page []MovementSummary, total int, err *Error) {
+func ListMovements(rows []MovementSummary, query string, limit, offset int) (page []MovementSummary, total int, err *Error) {
 	if err := CheckQuery(query); err != nil {
 		return nil, 0, err
 	}
 	limit, err = Limit("limit", limit, DefaultMovementList, MaxMovementList)
 	if err != nil {
 		return nil, 0, err
+	}
+	if offset < 0 {
+		return nil, 0, Invalid("offset", fmt.Sprintf("must be 0 or more, not %d", offset)).
+			WithHint("give how many matches to skip: 0 for the first page, then how many have been shown")
 	}
 	out := []MovementSummary{}
 	for _, r := range rows {
@@ -194,7 +198,8 @@ func ListMovements(rows []MovementSummary, query string, limit int) (page []Move
 		out = append(out, r)
 	}
 	slices.SortStableFunc(out, func(a, b MovementSummary) int { return cmp.Compare(Key(a.Name), Key(b.Name)) })
-	return out[:min(limit, len(out))], len(out), nil
+	from := min(offset, len(out))
+	return out[from:min(from+limit, len(out))], len(out), nil
 }
 
 // otherNames is aliases without the ones that are name itself.

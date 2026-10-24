@@ -5,12 +5,16 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Lists the user's movements, the identities their history attaches to, in name order: each with its other names (aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose name or an alias has its words. Returns at most limit of them, and the total that match. Not for the movement library, which search_library covers.",
+  "description": "Lists the user's movements, the identities their history attaches to, in name order: each with its other names (aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose name or an alias has its words. Returns at most limit of them from offset, and the total that match. Not for the movement library, which search_library covers.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
       "limit": {
         "description": "how many movements to return, 1–100; 0 or omitted: 50",
+        "type": "integer"
+      },
+      "offset": {
+        "description": "how many of the matching movements to skip, to read the next page; 0 or omitted: none",
         "type": "integer"
       },
       "query": {

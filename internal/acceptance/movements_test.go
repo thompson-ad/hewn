@@ -495,6 +495,52 @@ func TestA71_ListMovementsReturnsAPageWithTheTotalAndAQueryNeedsAWord(t *testing
 	}
 }
 
+func TestA78_ListMovementsPagesPastItsLimitWithAnOffset(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program's 105 movements
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	var all movementList
+	aaron.Decode(t, "list_movements", map[string]any{"limit": 100}, &all)
+
+	// When they ask for the next page, from offset 100
+	var rest movementList
+	aaron.Decode(t, "list_movements", map[string]any{"limit": 100, "offset": 100}, &rest)
+	// Then the last 5 come back, in name order after the first 100, with the same total
+	if rest.Total != 105 || len(rest.Movements) != 5 {
+		t.Fatalf("offset 100: total %d, %d movements", rest.Total, len(rest.Movements))
+	}
+	seen := map[string]bool{}
+	for _, m := range append(all.Movements, rest.Movements...) {
+		if seen[m.ID] {
+			t.Errorf("%s (%s) is on both pages", m.Name, m.ID)
+		}
+		seen[m.ID] = true
+	}
+	if len(seen) != 105 {
+		t.Errorf("the two pages hold %d movements, want 105", len(seen))
+	}
+
+	// When the offset is 0, or past the end
+	var first, past movementList
+	aaron.Decode(t, "list_movements", map[string]any{"offset": 0}, &first)
+	aaron.Decode(t, "list_movements", map[string]any{"offset": 500}, &past)
+	// Then 0 is the first page, and past the end is an empty page that still says how many there are
+	if len(first.Movements) != 50 || first.Movements[0].ID != all.Movements[0].ID {
+		t.Errorf("offset 0: %d movements, first %+v", len(first.Movements), first.Movements[0])
+	}
+	if past.Total != 105 || len(past.Movements) != 0 {
+		t.Errorf("offset 500: total %d, %d movements", past.Total, len(past.Movements))
+	}
+
+	// When the offset is negative
+	r := aaron.Call(t, "list_movements", map[string]any{"offset": -1})
+	// Then it is refused, saying what it takes
+	if want := "invalid_input: offset: must be 0 or more, not -1 Next:"; !r.IsError || !strings.HasPrefix(r.Text, want) {
+		t.Errorf("offset -1 = %+v, want %s…", r, want)
+	}
+}
+
 type linkCommitted struct {
 	Mode   string `json:"mode"`
 	Record struct {
