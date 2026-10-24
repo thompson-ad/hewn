@@ -67,7 +67,10 @@ type recordWorkoutOut struct {
 // workout answers a session of the active program, or none (a one-off); an
 // update (replacing not nil) answers one of the program its workout already
 // belongs to, active or not, so correcting an old workout never moves it to a
-// new program, and a one-off's update loads no program.
+// new program. A recap with no session loads no program at all: a one-off
+// answers none and leaves the position alone, which the commit reads back
+// (echoWorkout), and a correction that drops its workout's session is
+// refused before any program is needed.
 func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now time.Time, replacing *training.StoredWorkout) (training.WorkoutPlan, error) {
 	profile, err := tx.Profile(userID)
 	if err != nil {
@@ -78,29 +81,12 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 		return training.WorkoutPlan{}, err
 	}
 	r := training.Recap{In: in, Movements: ms, Profile: profile, Replacing: replacing}
-	var (
-		program sqlite.Program
-		ok      bool
-	)
-	switch {
-	case replacing == nil:
-		program, ok, err = tx.ActiveProgram(userID)
-	case replacing.ProgramID != "":
-		program, err = tx.Program(userID, replacing.ProgramID)
-		ok = err == nil
-	}
-	if err != nil {
-		return training.WorkoutPlan{}, err
-	}
 	if in.Session == nil {
 		if r.OneOffs, err = tx.OneOffWorkouts(userID); err != nil {
 			return training.WorkoutPlan{}, err
 		}
-	}
-	if ok {
-		if r.Program, err = loadSnapshot(tx, userID, program); err != nil {
-			return training.WorkoutPlan{}, err
-		}
+	} else if r.Program, err = recapProgram(tx, userID, replacing); err != nil {
+		return training.WorkoutPlan{}, err
 	}
 	plan, perr := training.PlanWorkout(r, s.lib, now)
 	if perr != nil {
@@ -118,6 +104,28 @@ func (s *server) recap(tx *sqlite.Tx, userID string, in training.WorkoutIn, now 
 	}
 	plan.Warnings = append(plan.Warnings, training.OverHeaviest(plan.Workout, heaviest)...)
 	return plan, nil
+}
+
+// recapProgram loads the program a recap against a session answers: the
+// active one for a new workout, the workout's own for a correction; nil when
+// there is none.
+func recapProgram(tx *sqlite.Tx, userID string, replacing *training.StoredWorkout) (*training.ProgramSnapshot, error) {
+	var (
+		program sqlite.Program
+		ok      bool
+		err     error
+	)
+	switch {
+	case replacing == nil:
+		program, ok, err = tx.ActiveProgram(userID)
+	case replacing.ProgramID != "":
+		program, err = tx.Program(userID, replacing.ProgramID)
+		ok = err == nil
+	}
+	if err != nil || !ok {
+		return nil, err
+	}
+	return loadSnapshot(tx, userID, program)
 }
 
 // loadSnapshot loads a program as a recap needs it.

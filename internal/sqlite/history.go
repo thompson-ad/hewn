@@ -9,23 +9,36 @@ import (
 	"github.com/thompson-ad/hewn/internal/training"
 )
 
+// pastPerformancesCountQuery counts the user's performances of some
+// movements since a date. CROSS JOIN keeps performances the outer loop
+// (SQLite never reorders it), so the count reads the movements' own
+// performances through performances_by_movement rather than every workout
+// the user has by date: a slot movement with no history costs nothing,
+// however many one-offs were recorded (finding 12 of
+// docs/stress-test-2026-10-24.md). It is named so a test can read its plan.
+const pastPerformancesCountQuery = `SELECT count(*)
+	FROM performances p CROSS JOIN workouts w ON w.id = p.workout_id
+	WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?`
+
 // PastPerformances loads the user's performances of the given movements
 // done on or after since ("" for all), newest first: by the workout's date,
 // then by when it was recorded, then later in the workout first. A dropped
 // performance has no movement, so it never appears. A swapped one names the
 // slot's movement it replaced; any other has no prescribed movement (decision
-// 0031). It returns at most limit, and how many there are in all.
+// 0031). It returns at most limit, and how many there are in all. The newest
+// are found by walking the user's workouts newest first, which stops once it
+// has them; when there are none, nothing is walked.
 func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string, limit int) ([]training.PastPerformance, int, error) {
 	ids, err := json.Marshal(append([]string{}, movementIDs...))
 	if err != nil {
 		return nil, 0, err
 	}
 	var total int
-	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT count(*)
-		FROM performances p JOIN workouts w ON w.id = p.workout_id
-		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?`,
-		userID, string(ids), since).Scan(&total); err != nil {
+	if err := tx.tx.QueryRowContext(tx.ctx, pastPerformancesCountQuery, userID, string(ids), since).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count past performances: %w", err)
+	}
+	if total == 0 {
+		return []training.PastPerformance{}, 0, nil
 	}
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
 			p.status, m.id, m.name, pm.id, pm.name, p.reason, p.notes

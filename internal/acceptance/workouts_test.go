@@ -1636,3 +1636,63 @@ func TestA66_AnEarlyDateOrAnAssistedLoadThatCantBeWarns(t *testing.T) {
 		t.Errorf("one-off warnings = %q", oneOff.Warnings)
 	}
 }
+
+func TestA67_AOneOffCarriesThePositionItLeavesAlone(t *testing.T) {
+	t.Parallel()
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	positionNow := func(u *hewntest.User) position {
+		t.Helper()
+		var read sessionRead
+		u.Decode(t, "get_next_session", nil, &read)
+		if read.Position == nil {
+			t.Fatalf("session read has no position: %+v", read)
+		}
+		return *read.Position
+	}
+	oneOff := hewntest.Workout().Gym("City Gym").Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7)).Build()
+
+	for name, setUp := range map[string]func(u *hewntest.User){
+		// Given a user on the reference program with Week 1 Day 1 done and Day 2 skipped
+		"a weekly program": func(u *hewntest.User) {
+			u.ImportFixtureProgram(t)
+			u.RecordWorkout(t, hewntest.Week1Day1().Build())
+			if r := u.Call(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}); r.IsError {
+				t.Fatal(r.Text)
+			}
+		},
+		// Given a user on a rotation with Push done and Pull skipped in pass 1
+		"a rotation": func(u *hewntest.User) {
+			u.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+			u.RecordWorkout(t, hewntest.Workout().Ordinal(1).Done(1, hewntest.Sets(3, 8, 60)).Build())
+			if r := u.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 2}}); r.IsError {
+				t.Fatal(r.Text)
+			}
+		},
+	} {
+		u := srv.User(t, strings.ReplaceAll(name, " ", ""))
+		setUp(u)
+		before := positionNow(u)
+
+		// When they record a one-off (RecordWorkout checks the commit says what the preview did)
+		rec := u.RecordWorkout(t, oneOff)
+		c := committedWorkout(t, rec)
+
+		// Then the commit's position is the program's, unmoved, as the session read gives it
+		if diff := cmp.Diff(before, c.Position); diff != "" {
+			t.Errorf("%s: a one-off's position (-session read +commit):\n%s", name, diff)
+		}
+		if diff := cmp.Diff(before, positionNow(u)); diff != "" {
+			t.Errorf("%s: position after a one-off (-before +after):\n%s", name, diff)
+		}
+		// And so do a correction of the one-off and its delete
+		corrected := committedWorkout(t, u.UpdateWorkout(t, rec.ID, oneOff))
+		deleted := committedWorkout(t, u.DeleteWorkout(t, rec.ID))
+		if diff := cmp.Diff(before, corrected.Position); diff != "" {
+			t.Errorf("%s: a one-off's correction's position (-session read +commit):\n%s", name, diff)
+		}
+		if diff := cmp.Diff(before, deleted.Position); diff != "" {
+			t.Errorf("%s: a one-off's delete's position (-session read +commit):\n%s", name, diff)
+		}
+	}
+}
