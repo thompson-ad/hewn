@@ -2,7 +2,7 @@
 
 Status: active from 2026-10-24. This plan is scaffolding: it is retired with a decision record when the ledger is complete, as 0035 and 0042 retired theirs.
 
-**The goal.** Close every open item in `docs/stress-test-2026-10-24.md`: the open findings, the "smaller" and "later" items, the SDK and tool-definition sections, and the housekeeping. That's 16 slices in 5 phases, each slice shipped as its own PR, merged and deployed. An orchestrator session runs it with phase agents, an independent reviewer and a QA judge, without the owner in the loop.
+**The goal.** Close every open item in `docs/stress-test-2026-10-24.md`: the open findings, the "smaller" and "later" items, the SDK and tool-definition sections, and the housekeeping. That's 16 slices in 5 phases, each slice shipped as its own PR and merged. Production deploys are owner-pending (§2). An orchestrator session runs it with phase agents, an independent reviewer and a QA judge, without the owner in the loop.
 
 **Precedence.** Within this run's scope, this plan says *what* to build. `docs/ux-spec.md`, then `docs/system-design.md`, govern everything this plan doesn't change. Reality beats all three: if the pinned SDK, the toolchain or the server behaves differently from what's written here, build what works, record a divergence (`{ref, issue, what_i_did}`), and keep going. Any divergence that changes a shape gets a decision record. Never resolve a conflict silently.
 
@@ -30,17 +30,18 @@ Status: active from 2026-10-24. This plan is scaffolding: it is retired with a d
 
 | | |
 |---|---|
-| **Fine without asking** | Everything local; branches, commits, pushes, PRs; merging your own slice PR once its CI is green; every `make` target including `deploy`, `rollback`, `logs` and `smoke`. |
-| **Never** | SSH other than through `make deploy`, `make rollback` or `make logs`; `make provision` or `make user-add`; any MCP tool call against production (the owner's data is real); force-pushing; editing `internal/mcpserver/testdata/tools-baseline/` or weakening a guard test; touching PRs or branches you didn't open (e.g. `claude/frosty-mendeleev-ec0cf2`); changing `deploy/hewn.env` or any production configuration. |
+| **Fine without asking** | Everything local; branches, commits, pushes, PRs; merging your own slice PR once its CI is green; every local `make` target (`check`, `lint`, `smoke`, `golden`, `fuzz`, `run-dev`, `migrate`). |
+| **Deploys: owner-pending** | Production deploys are not available in this run: the session's permission check refused `make deploy` without the owner present. Never run `make deploy`, `make rollback` or anything that changes production, and never route around the refusal. Production stays on `589e8e4`; the owner deploys the final `main` once the run is done. |
+| **Never** | SSH of any kind, including `make deploy`, `make rollback` and `make logs`; `make provision` or `make user-add`; any MCP tool call against production (the owner's data is real); force-pushing; editing `internal/mcpserver/testdata/tools-baseline/` or weakening a guard test; touching PRs or branches you didn't open (e.g. `claude/frosty-mendeleev-ec0cf2`); changing `deploy/hewn.env` or any production configuration. |
 | **Secrets** | Never read, print, commit or pass on a command line `build/dev/token` or `~/.config/hewn/litestream.env`. Scripts read the token from its file. |
 | **The only questions** | None. Make the call the docs imply, and record it. Anything that needs the owner (a sign-in, a permission the session lacks, a production setting) is marked **owner-pending** in your report and never routed around. Then carry on with the next slice. |
-| **Stop rules** | `make check` or the PR's CI fails three times running on one slice: stop the phase and report. A deploy's health check fails: `make rollback SHA=<previous>`, stop, report. A change would need a guard test weakened: stop the slice, because the change is wrong. Past 90 minutes on one slice: finish it or report why. |
+| **Stop rules** | `make check` or the PR's CI fails three times running on one slice: stop the phase and report. A change would need a guard test weakened: stop the slice, because the change is wrong. Past 90 minutes on one slice: finish it or report why. |
 
 ## 3. Brief (every phase agent receives this, verbatim)
 
 You are a phase agent in Hewn's hardening run. Read `CLAUDE.md`, this plan in full, `docs/stress-test-2026-10-24.md`, and the parts of `docs/system-design.md` your slices touch. The `add-tool` skill (`.claude/skills/add-tool/SKILL.md`) is the procedure, and `.claude/rules/testing.md` is the test style. You work alone in `/Users/aaronthompson/code/hewn`; nobody else edits it while you run. For each of your slices, in ledger order:
 
-1. **Sync.** `git switch main && git pull --ff-only`. Check that `gh run list --branch main --limit 1` is green and that `curl -s https://app.hewn.me/up` answers the `origin/main` sha. If CI is red, fix that first. If the deployed sha lags, run `make deploy`.
+1. **Sync.** `git switch main && git pull --ff-only`. Check that `gh run list --branch main --limit 1` is green. If CI is red, fix that first.
 2. **Branch** `hardening/sNN-<slug>`.
 3. **Outer loop first, strictly.** Write the slice's acceptance scenarios: the next free `A` numbers, Given/When/Then, through `internal/hewntest`. Run them and copy the failing lines into your report as red-run evidence. A scenario that never ran red is a process breach: say so.
 4. **Inner loop, then wiring.** Table tests for the pure rule in `internal/training` (or `programdoc`), then the queries and the handler. No mocks.
@@ -57,7 +58,7 @@ You are a phase agent in Hewn's hardening run. Read `CLAUDE.md`, this plan in fu
    - Commit with the subject `<area>: <what changed> (Snn)`. The body says why, and ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
    - Push, and open a PR against `main` whose body covers what, why and tests, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
    - `gh pr checks <n> --watch`. When green, `gh pr merge <n> --squash --delete-branch --subject "<the commit subject> (#<n>)" --body-file <the commit body>`.
-8. **Deploy.** `git switch main && git pull --ff-only && make deploy`. Then confirm `curl -s https://app.hewn.me/up` answers the new sha.
+8. **Sync again.** `git switch main && git pull --ff-only`. Don't deploy (§2): production deploys are owner-pending in this run.
 
 Reality wins, out loud (§0). Return the report in §4 when your slices are done or a stop rule fires.
 
@@ -65,7 +66,7 @@ Reality wins, out loud (§0). Return the report in §4 when your slices are done
 
 ```
 phase:            P1 … P5
-slices_done:      [{slice, pr, merged_sha, deployed: true|false}]
+slices_done:      [{slice, pr, merged_sha}]
 red_runs:         [{slice, test, failing line}]
 make_check:       the command and the last lines of its result on the final main
 decisions_made:   [{number, title}]
@@ -193,13 +194,13 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 5. **Run-level done, each with the command and its result:**
    - The ledger is fully ticked.
    - `make check`, `make lint` and `make smoke` are green on the final `main`, and so is CI.
-   - `/up` answers the final sha.
+   - `/up` still answers `589e8e4`, with the deploy of the final sha left to the owner.
    - `git diff 589e8e4 -- internal/mcpserver/testdata/tools-baseline` is empty.
    - The review has no open medium or high finding.
    - The QA judge passes part 9.
    - The report has no open finding.
 
-**Owner-pending by design:** turning host confirmations on in production (S16); tagging the next version and freezing its contract baseline (`make baseline`); a production QA run with the owner's account.
+**Owner-pending by design:** deploying the final `main` (`make deploy`, then `curl -s https://app.hewn.me/up`); turning host confirmations on in production (S16); tagging the next version and freezing its contract baseline (`make baseline`); a production QA run with the owner's account.
 
 **Agents:** five phase agents, one after another in this checkout, then a reviewer, a fixer, an agent under test and a judge. Nine in all. Never more: if more work appears, the orchestrator does it.
 
