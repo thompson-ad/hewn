@@ -144,9 +144,9 @@ func TestCheckRefusesAZeroWhereNumberingStartsAt1(t *testing.T) {
 	}
 }
 
-// A string argument may not hold a C0 control character other than tab and
-// newline; a profile body (markdown) may also hold a carriage return, and a
-// program document, kept byte for byte, refuses only NUL (A63). The check
+// A string argument may not hold a C0 control character other than tab,
+// newline and carriage return, which text pasted from Windows has; a program
+// document, kept byte for byte, refuses only NUL (A63). The check
 // follows the schema, so preview_write's own arguments object is left to
 // the previewed tool's check, and the two say the same.
 func TestCheckRefusesControlCharacters(t *testing.T) {
@@ -180,7 +180,7 @@ func TestCheckRefusesControlCharacters(t *testing.T) {
 			refused("performances[0].sets[0].notes", "U+0002")},
 		{"a created name", workout, `{"gym":"Home","performances":[{"status":"added","movement":{"create":{"name":"Sled\u0000Push"}}}]}`,
 			refused("performances[0].movement.create.name", "U+0000")},
-		{"a carriage return in notes", workout, `{"gym":"Home","notes":"a\r\nb","performances":[]}`, refused("notes", "U+000D")},
+		{"a vertical tab in notes", workout, `{"gym":"Home","notes":"a\u000bb","performances":[]}`, refused("notes", "U+000B")},
 		{"the unit separator", workout, `{"gym":"Home","notes":"\u001f","performances":[]}`, refused("notes", "U+001F")},
 		{"NUL in a profile body", profile, `{"mode":"replace","body":"a\u0000"}`, refused("body", "U+0000")},
 		{"a bell in a profile body", profile, `{"mode":"replace","body":"a\u0007"}`, refused("body", "U+0007")},
@@ -189,6 +189,8 @@ func TestCheckRefusesControlCharacters(t *testing.T) {
 		{"a query", search, `{"query":"press\u0000"}`, refused("query", "U+0000")},
 
 		{"tabs and newlines", workout, `{"gym":"Home","notes":"a\tb\nc","performances":[]}`, ""},
+		{"a carriage return in notes", workout, `{"gym":"Home","notes":"a\r\nb","performances":[]}`, ""},
+		{"a carriage return in a gym", workout, `{"gym":"Home\r","performances":[]}`, ""},
 		{"a carriage return in a profile body", profile, `{"mode":"replace","body":"a\r\nb"}`, ""},
 		{"any control but NUL in a program document", imports, `{"markdown":"a\r\n\u0001\u001b\u007f"}`, ""},
 		{"DEL and C1 are not C0", workout, `{"gym":"Home","notes":"\u007f\u0085","performances":[]}`, ""},

@@ -34,6 +34,8 @@ var errorSeeds = []string{
 	"## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n## Day 5\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
 	"# Week 1\n## Day 1\n| # | Exercise | Load |\n|---|---|---|\n| 1 | A | 3 × 5 |\n## Day 2\n| Exercise |\n| A |\n",
 	"\uFEFF# Arms\n## Day 1\n| Exercise | Sets |\n|--|--|\n| <b>Pull Up</b> | 3 × 5 |\n| Curl \\| Hammer | 3 × 10 |\n\uFEFF## Day 2\n| Exercise | Sets \\|\n|--|--|\n| \\| | 1x1 \\|\n",
+	// Known inline tags in either case and with attributes, and angle brackets that are no tag (F2).
+	"## Day 1\n| Exercise | Sets |\n|--|--|\n| <A HREF=\"x\" target=_blank>Row</A><br /> | 3 × 5 |\n| DB Row <bench supported> | 3 × 10 |\n| Press <a little> | 1x1 |\n",
 }
 
 var prescriptionSeeds = []string{

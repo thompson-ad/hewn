@@ -162,7 +162,7 @@ func TestErrorMeta(t *testing.T) {
 		{"no field", nothingChanged(training.Invalid("", "give exactly one of id, name or create")),
 			map[string]any{"code": "invalid_input", "retryable": false, "changed": false}},
 		{"busy", nothingChanged(training.Busy()), map[string]any{"code": "busy", "retryable": true, "changed": false}},
-		{"rate_limited, on a read", training.RateLimited(10), map[string]any{"code": "rate_limited", "retryable": true}},
+		{"rate_limited, on a read", training.RateLimited(60, 10), map[string]any{"code": "rate_limited", "retryable": true}},
 		{"a panic's internal", training.Internal("req_1"), map[string]any{"code": "internal", "retryable": true}},
 		{"a message that only mentions it", training.Invalid("notes", "Nothing was changed. is not a field"),
 			map[string]any{"code": "invalid_input", "field": "notes", "retryable": false}},

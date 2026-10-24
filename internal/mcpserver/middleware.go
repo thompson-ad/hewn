@@ -233,7 +233,7 @@ func (s *server) rateLimit(next mcp.MethodHandler) mcp.MethodHandler {
 		if s.limits.allow(call.Extra.TokenInfo.UserID, time.Now()) {
 			return next(ctx, method, req)
 		}
-		e := training.RateLimited(s.cfg.RatePerSecond)
+		e := training.RateLimited(s.cfg.RateBurst, s.cfg.RatePerSecond)
 		if _, write := s.previews[call.Params.Name]; write {
 			e = nothingChanged(e)
 		}

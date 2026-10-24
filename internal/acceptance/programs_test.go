@@ -1140,25 +1140,28 @@ func TestA59_ARotationsResumePointGoesByOrdinal(t *testing.T) {
 
 func TestA60_ImportCellsAreReadAsWritten(t *testing.T) {
 	t.Parallel()
-	// Given a user and a document that starts with a byte-order mark, wraps a
-	// name in HTML tags, and escapes a pipe inside a name
+	// Given a user and a document that starts with a byte-order mark, wraps
+	// names in HTML tags in either case, escapes a pipe inside a name, and
+	// writes a note in angle brackets that is not a tag
 	srv := hewntest.Start(t)
 	aaron := srv.User(t, "Aaron")
 	md := "\uFEFF# Arms\n\n## Day 1\n\n| Exercise | Sets × Reps |\n|---|---|\n" +
-		"| <b>Pull Up</b> | 3 × 5–8 |\n| Curl \\| Hammer | 3 × 10–12 |\n"
+		"| <b>Pull Up</b> | 3 × 5–8 |\n| Curl \\| Hammer | 3 × 10–12 |\n" +
+		"| <STRONG>Deadlift</STRONG><br/> | 3 × 5 |\n| DB Row <bench supported> | 3 × 10 |\n"
 
 	// When they preview it
 	var pre importPreview
 	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
 
-	// Then the title is the document's, the tags are gone, and the escaped pipe is part of the name
+	// Then the title is the document's, the tags are gone, the escaped pipe is part of the name,
+	// and the bracketed note stays in its name as written, so it doesn't become a DB Row
 	if pre.Record.Title != "Arms" {
 		t.Errorf("title = %q, want Arms", pre.Record.Title)
 	}
-	if pre.Record.Slots != 2 || pre.Record.Resolved.LibraryNew != 1 {
-		t.Errorf("plan = %+v, want 2 slots and Pull Up from the library", pre.Record)
+	if pre.Record.Slots != 4 || pre.Record.Resolved.LibraryNew != 2 {
+		t.Errorf("plan = %+v, want 4 slots, and Pull Up and Deadlift from the library", pre.Record)
 	}
-	if diff := cmp.Diff([]string{"Curl | Hammer"}, pre.Record.Unlinked); diff != "" {
+	if diff := cmp.Diff([]string{"Curl | Hammer", "DB Row <bench supported>"}, pre.Record.Unlinked); diff != "" {
 		t.Errorf("unlinked (-want +got):\n%s", diff)
 	}
 

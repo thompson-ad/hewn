@@ -84,6 +84,20 @@ func TestCleanName(t *testing.T) {
 		{"[<i>DB Row</i>](https://x)", "DB Row"},
 		{"Curl <3", "Curl <3"},
 		{"a < b > c", "a < b > c"},
+		// Only the inline tags a pasted document carries go, in either case,
+		// with or without attributes; any other angle-bracketed text is kept.
+		{"<B>Pull Up</B>", "Pull Up"},
+		{`<a href="https://x/row" target=_blank>DB Row</a>`, "DB Row"},
+		{`<FONT color='red'>Deadlift</FONT>`, "Deadlift"},
+		{"<em>Curl</em><sup>1</sup><sub>a</sub><small>x</small><mark>y</mark><u>z</u>", "Curl 1 a x y z"},
+		{"<p><div>Row</div></p><strong>!</strong>", "Row !"},
+		{"Row<BR/>", "Row"},
+		{"DB Row <bench supported>", "DB Row <bench supported>"},
+		{"DB Row <bench>", "DB Row <bench>"},
+		{"Press <a little lighter>", "Press <a little lighter>"},
+		{"Squat <i>", "Squat"},
+		{"Squat <i think>", "Squat <i think>"},
+		{"Row <table>", "Row <table>"},
 		{"", ""},
 	}
 	for _, tt := range tests {

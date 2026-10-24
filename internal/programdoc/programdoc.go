@@ -132,9 +132,13 @@ var (
 	dayHeader    = regexp.MustCompile(`(?i)^#{1,4}\s*day\s+0*(\d+)\b\s*[—–:-]?\s*(.*)$`)
 	h1           = regexp.MustCompile(`^#\s+(.*)$`)
 	link         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	htmlTag      = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>`)
+	htmlTag      = regexp.MustCompile(`(?i)</?(?:a|b|i|u|em|strong|span|br|font|sup|sub|small|mark|p|div)` + htmlAttrs + `\s*/?>`)
 	prescription = regexp.MustCompile(`^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`)
 )
+
+// htmlAttrs is a tag's attributes, each name=value with the value quoted or
+// bare: "<a lot of weight>" has words, not attributes, so it is no tag.
+const htmlAttrs = `(?:\s+[a-z_:][-a-z0-9_:.]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=` + "`" + `]+))*`
 
 // ParsePrescription reads a cell like "3 × 8–10" or "2 × 30–45 s".
 func ParsePrescription(cell string) (Prescription, error) {
@@ -184,7 +188,10 @@ func digits(s string) string {
 }
 
 // cleanName turns a name cell into the name as written: links become their
-// text; HTML tags, *, _ and backticks go.
+// text; the inline HTML tags a pasted document carries (htmlTag), *, _ and
+// backticks go. Any other angle-bracketed text, such as "DB Row <bench
+// supported>", is part of the name, so it can't join another movement's
+// history by losing its words.
 func cleanName(cell string) string {
 	s := link.ReplaceAllString(cell, "$1")
 	s = htmlTag.ReplaceAllString(s, " ")
