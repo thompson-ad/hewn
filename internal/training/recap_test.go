@@ -649,12 +649,46 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 	}
 	const mistake = "; the value or its unit may be a mistake"
 
+	// The checks that need the program's import (decision 0049): a date before it, in the profile's timezone.
+	imported := func(at, date, timezone string) Recap {
+		return change(func(r *Recap) { r.Program.CreatedAt, r.In.PerformedOn, r.Profile.Timezone = at, date, timezone })
+	}
+	keptBeforeImport := replacing(day1(), stored(t, "wo_stored", "2026-10-01", day1(), nil))
+	keptBeforeImport.Program.CreatedAt = "2026-10-05T10:00:00Z"
+	oneOffBeforeImport := recap(WorkoutIn{Gym: "Home", PerformedOn: "2026-10-01",
+		Performances: []PerformanceIn{{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}}}})
+	oneOffBeforeImport.Program.CreatedAt = "2026-10-05T10:00:00Z"
+	// And the library's equipment: an assisted load on a movement that can't be assisted.
+	assisted := func(slot int) Recap {
+		return change(func(r *Recap) {
+			for i := range r.In.Performances[slot-1].Sets {
+				r.In.Performances[slot-1].Sets[i].Load = new(float64(-10))
+			}
+		})
+	}
+
 	tests := []struct {
 		name string
 		r    Recap
 		want []string
 	}{
 		{"a first workout", recap(day1()), nil},
+		{"a date before the program was imported", imported("2026-10-05T10:00:00Z", "2026-10-04", "UTC"),
+			[]string{"the workout is dated 2026-10-04, before this program was imported (2026-10-05)"}},
+		{"the day the program was imported", imported("2026-10-05T10:00:00Z", "2026-10-05", "UTC"), nil},
+		{"the import's local date", imported("2026-10-04T12:00:00Z", "2026-10-04", "Pacific/Auckland"),
+			[]string{"the workout is dated 2026-10-04, before this program was imported (2026-10-05)"}},
+		{"the import's date in UTC", imported("2026-10-04T12:00:00Z", "2026-10-04", "UTC"), nil},
+		{"a date more than a year back says only that", imported("2026-10-05T10:00:00Z", "1900-01-01", "UTC"),
+			[]string{"the workout is dated 1900-01-01, more than a year before today (2026-10-12); the date may be a mistake"}},
+		{"a correction that keeps a date before the import", keptBeforeImport, nil},
+		{"a one-off before the import", oneOffBeforeImport, nil},
+		{"an assisted pull-up", assisted(1), nil},
+		{"an assisted machine", assisted(4), nil},
+		{"an assisted dumbbell split squat", assisted(2),
+			[]string{"RFE DB Split Squat has an assisted (negative) load, but it isn't a bodyweight or machine movement"}},
+		{"an assisted unlinked movement", recap(plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: curlAlt.ID},
+			Sets: []SetIn{{Value: 10, Load: new(float64(-5))}}})), nil},
 		{"a repeat", repeat, []string{"Week 1 Day 1 already has a workout, so this one is a repeat"}},
 		{"a possible duplicate", duplicate, []string{
 			"Week 1 Day 1 already has a workout, so this one is a repeat",
@@ -1427,5 +1461,58 @@ func TestCheckUnchanged(t *testing.T) {
 				t.Errorf("error\n got %q\nwant %q", got, tt.wantErr)
 			}
 		})
+	}
+}
+
+// A load over 3× the movement's heaviest recorded load warns (decision
+// 0049); the heaviest is given per unit and compared in kg.
+func TestOverHeaviest(t *testing.T) {
+	t.Parallel()
+	kg, lb := KG, LB
+	perf := func(m *Movement, loads ...float64) StoredPerformance {
+		p := StoredPerformance{Status: Added, Movement: m}
+		for i, l := range loads {
+			p.Sets = append(p.Sets, SetOut{Position: i + 1, Side: None, Value: 5, Unit: Reps, Load: new(l), LoadUnit: &kg})
+		}
+		return p
+	}
+	inLB := func(p StoredPerformance) StoredPerformance {
+		for i := range p.Sets {
+			p.Sets[i].LoadUnit = &lb
+		}
+		return p
+	}
+	bench := &pressA
+	planned := &Movement{Name: "Sled Push", RepUnit: Reps, Laterality: Bilateral}
+	heaviest := map[string][]Load{pressA.ID: {{Value: 80, Unit: KG}}, pullUp.ID: {{Value: 80, Unit: KG}, {Value: 200, Unit: LB}}}
+	const over = " over 3× your heaviest recorded "
+	tests := []struct {
+		name  string
+		perfs []StoredPerformance
+		want  []string
+	}{
+		{"three times the heaviest", []StoredPerformance{perf(bench, 240)}, nil},
+		{"over three times", []StoredPerformance{perf(bench, 100, 240.5, 300)}, []string{"Paused Bench has a load of 240.5 kg," + over + "(80 kg); check the unit"}},
+		{"over three times, in lb", []StoredPerformance{inLB(perf(bench, 530))}, []string{"Paused Bench has a load of 530 lb," + over + "(80 kg); check the unit"}},
+		{"under three times, in lb", []StoredPerformance{inLB(perf(bench, 529))}, nil},
+		{"the heaviest in lb, heavier than in kg", []StoredPerformance{perf(&pullUp, 272), perf(&pullUp, 273)},
+			[]string{"Pull Up has a load of 273 kg," + over + "(200 lb); check the unit"}},
+		{"over the plausible limit warns for that alone", []StoredPerformance{perf(bench, 600)}, nil},
+		{"no load, no load above 0", []StoredPerformance{perf(bench, 0, -20), {Status: Added, Movement: bench, Sets: []SetOut{{Position: 1, Value: 5, Unit: Reps}}}}, nil},
+		{"no history", []StoredPerformance{perf(&chinUp, 400)}, nil},
+		{"a movement the write creates", []StoredPerformance{perf(planned, 400)}, nil},
+		{"a dropped slot", []StoredPerformance{{Slot: 1, Status: Dropped, Prescribed: bench, Reason: Time}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, OverHeaviest(StoredWorkout{Performances: tt.perfs}, heaviest)); diff != "" {
+				t.Errorf("warnings (-want +got):\n%s", diff)
+			}
+		})
+	}
+	if got, want := (StoredWorkout{Performances: []StoredPerformance{perf(bench, 1), perf(planned, 1), perf(&pullUp, 1), perf(bench, 2)}}).MovementIDs(),
+		[]string{pressA.ID, pullUp.ID}; !slices.Equal(got, want) {
+		t.Errorf("movement ids = %v, want %v", got, want)
 	}
 }

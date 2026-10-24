@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -83,6 +84,42 @@ func (tx *Tx) OneOffWorkouts(userID string) ([]training.WorkoutRef, error) {
 			return nil, err
 		}
 		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// HeaviestLoads finds, for each of the user's movements given, the heaviest
+// load above 0 recorded in each unit, leaving out workout except (a
+// correction's own; "" leaves out none). A recap warns about a load far
+// above it (decision 0049). Movements with no such load are absent.
+func (tx *Tx) HeaviestLoads(userID string, movementIDs []string, except string) (map[string][]training.Load, error) {
+	out := map[string][]training.Load{}
+	if len(movementIDs) == 0 {
+		return out, nil
+	}
+	ids, err := json.Marshal(movementIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.movement_id, s.load_unit, max(s.load)
+		FROM performances p JOIN workouts w ON w.id = p.workout_id JOIN sets s ON s.performance_id = p.id
+		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.id <> ? AND s.load > 0
+		GROUP BY p.movement_id, s.load_unit
+		ORDER BY p.movement_id, s.load_unit`, userID, string(ids), except)
+	if err != nil {
+		return nil, fmt.Errorf("heaviest loads: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			id, unit string
+			l        training.Load
+		)
+		if err := rows.Scan(&id, &unit, &l.Value); err != nil {
+			return nil, err
+		}
+		l.Unit = training.LoadUnit(unit)
+		out[id] = append(out[id], l)
 	}
 	return out, rows.Err()
 }
