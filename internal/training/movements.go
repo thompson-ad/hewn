@@ -49,7 +49,8 @@ func Limit(field string, n, def, maxN int) (int, *Error) {
 		return def, nil
 	}
 	if n < 1 || n > maxN {
-		return 0, Invalid(field, fmt.Sprintf("must be from 1 to %d, not %d", maxN, n))
+		return 0, Invalid(field, fmt.Sprintf("must be from 1 to %d, not %d", maxN, n)).
+			WithHint(fmt.Sprintf("give a number from 1 to %d, or 0 or leave it out for %d", maxN, def))
 	}
 	return n, nil
 }
@@ -104,7 +105,9 @@ func PlanProgression(q ProgressionQuery, ms Movements, lib *Library) (Progressio
 		}
 	}
 	if given != 1 {
-		return Progression{}, Invalid("", "give exactly one of movement_id, name or family")
+		return Progression{}, Invalid("", "give exactly one of movement_id, name or family").
+			WithHint("movement_id or name for one of your movements, as list_movements shows them, " +
+				"or family for a library family, as search_library shows them")
 	}
 	limit, err := Limit("limit", q.Limit, DefaultProgression, MaxProgression)
 	if err != nil {
@@ -112,7 +115,8 @@ func PlanProgression(q ProgressionQuery, ms Movements, lib *Library) (Progressio
 	}
 	if q.Since != "" {
 		if d, perr := time.Parse(time.DateOnly, q.Since); perr != nil || d.Format(time.DateOnly) != q.Since {
-			return Progression{}, Invalid("since", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(q.Since)))
+			return Progression{}, Invalid("since", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(q.Since))).
+				WithHint("write it as YYYY-MM-DD, such as 2026-10-01")
 		}
 	}
 	p := Progression{Scope: ScopeMovement, Limit: limit, Since: q.Since}

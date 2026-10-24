@@ -254,11 +254,13 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		performedOn = today
 	}
 	if d, perr := time.Parse(time.DateOnly, performedOn); perr != nil || d.Format(time.DateOnly) != performedOn {
-		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(performedOn)))
+		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(performedOn))).
+			WithHint(fmt.Sprintf("write it as YYYY-MM-DD, such as today's %s, or leave it out for today", today))
 	}
 	if performedOn > today && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
 		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is in the future: today is %s in %s", performedOn, today, r.Profile.Timezone)).
-			WithHint("use the date the workout was done, today or earlier")
+			WithHint(fmt.Sprintf("give the date it was done; if that is today where the user is, the profile's timezone (%s) is behind, "+
+				"and update_profile sets it", r.Profile.Timezone))
 	}
 
 	// 3. Gym.
@@ -267,7 +269,8 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		return WorkoutPlan{}, Invalid("gym", "the gym is required").WithHint("ask the user where they trained")
 	}
 	if n := utf8.RuneCountInString(gym); n > MaxGym {
-		return WorkoutPlan{}, Invalid("gym", fmt.Sprintf("the gym is %d characters; the limit is %d", n, MaxGym))
+		return WorkoutPlan{}, Invalid("gym", fmt.Sprintf("the gym is %d characters; the limit is %d", n, MaxGym)).
+			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxGym))
 	}
 
 	// 7. Notes (checked here so every input error is found before the performances').
@@ -484,7 +487,7 @@ func (r Recap) checkProgramID(oneOff bool) *Error {
 		return nil
 	}
 	if err := CheckID(KindProgram, id); err != nil {
-		return err.At("program_id")
+		return err.At("program_id").WithHint("pass the preview's record.program_id, or omit program_id")
 	}
 	switch {
 	case oneOff:
@@ -844,7 +847,8 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 				WithHint("give slot: the slot's position in the session")
 		}
 		if in.Slot < 1 || in.Slot > len(p.slots) {
-			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("there is no slot %d: the session has slots 1–%d", in.Slot, len(p.slots)))
+			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("there is no slot %d: the session has slots 1–%d", in.Slot, len(p.slots))).
+				WithHint("give the slot's position as get_next_session lists it; an added performance has no slot")
 		}
 		if j, dup := p.seen[in.Slot]; dup {
 			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("slot %d already has a performance (performances[%d])", in.Slot, j)).
@@ -1035,11 +1039,13 @@ func normaliseSet(in SetIn, m Movement, units LoadUnit) (SetOut, *Error) {
 	switch unit {
 	case Seconds:
 		if in.Value < 0 || in.Value > MaxSeconds {
-			return SetOut{}, Invalid("value", fmt.Sprintf("seconds run from 0 to %d, not %s", MaxSeconds, number(in.Value)))
+			return SetOut{}, Invalid("value", fmt.Sprintf("seconds run from 0 to %d, not %s", MaxSeconds, number(in.Value))).
+				WithHint(fmt.Sprintf("give the seconds the set lasted, at most %d", MaxSeconds))
 		}
 	case Reps:
 		if in.Value < 0 || in.Value > MaxReps || in.Value != math.Trunc(in.Value) {
-			return SetOut{}, Invalid("value", fmt.Sprintf("reps are whole numbers from 0 to %d, not %s", MaxReps, number(in.Value)))
+			return SetOut{}, Invalid("value", fmt.Sprintf("reps are whole numbers from 0 to %d, not %s", MaxReps, number(in.Value))).
+				WithHint("give the reps done in the set, a whole number; a part rep goes in the set's notes")
 		}
 	}
 
@@ -1084,7 +1090,8 @@ func normaliseSet(in SetIn, m Movement, units LoadUnit) (SetOut, *Error) {
 func note(s string) (string, *Error) {
 	s = strings.TrimSpace(s)
 	if n := utf8.RuneCountInString(s); n > MaxNote {
-		return "", Invalid("", fmt.Sprintf("the note is %d characters; the limit is %d", n, MaxNote))
+		return "", Invalid("", fmt.Sprintf("the note is %d characters; the limit is %d", n, MaxNote)).
+			WithHint(fmt.Sprintf("keep each note to %d characters; the workout, each performance and each set have a note of their own", MaxNote))
 	}
 	return s, nil
 }

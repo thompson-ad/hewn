@@ -372,12 +372,9 @@ type recentPerformanceOut struct {
 }
 
 func (s *server) listRecentWorkouts(ctx context.Context, c call, in listRecentWorkoutsIn) (listRecentWorkoutsOut, error) {
-	limit := in.Limit
-	if limit == 0 {
-		limit = 5
-	}
-	if limit < 1 || limit > 20 {
-		return listRecentWorkoutsOut{}, training.Invalid("limit", "must be from 1 to 20")
+	limit, lerr := training.Limit("limit", in.Limit, 5, 20)
+	if lerr != nil {
+		return listRecentWorkoutsOut{}, lerr
 	}
 	out := listRecentWorkoutsOut{Workouts: []recentWorkout{}}
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) error {

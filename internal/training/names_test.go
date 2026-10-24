@@ -123,16 +123,17 @@ func TestResolveID(t *testing.T) {
 	if err != nil || got.Status != ResolvedID || got.Movement.ID != id {
 		t.Errorf("Resolve({id}) = %+v, %v", got, err)
 	}
+	const oneOfHint = " Next: {id} for one of your movements, {name} as the user says it, or {create: {…}} for a new one"
 	tests := []struct {
 		name string
 		ref  MovementRef
 		want string
 	}{
 		{"another user's or unknown", MovementRef{ID: NewID(KindMovement)}, "not_found: id: you have no movement with that id Next: list_movements shows your movements and their ids"},
-		{"wrong kind", MovementRef{ID: NewID(KindWorkout)}, "invalid_input: id: expected a movement id (mov_…), got wo_…"},
-		{"none of the three", MovementRef{}, "invalid_input: give exactly one of id, name or create"},
-		{"two of the three", MovementRef{ID: id, Name: "Row"}, "invalid_input: give exactly one of id, name or create"},
-		{"blank name", MovementRef{Name: "  "}, "invalid_input: name: the name is empty"},
+		{"wrong kind", MovementRef{ID: NewID(KindWorkout)}, "invalid_input: id: expected a movement id (mov_…), got wo_… Next: list_movements shows your movements and their ids"},
+		{"none of the three", MovementRef{}, "invalid_input: give exactly one of id, name or create" + oneOfHint},
+		{"two of the three", MovementRef{ID: id, Name: "Row"}, "invalid_input: give exactly one of id, name or create" + oneOfHint},
+		{"blank name", MovementRef{Name: "  "}, "invalid_input: name: the name is empty Next: give the movement's name as the user says it, or its {id}"},
 	}
 	for _, tt := range tests {
 		if _, err := Resolve(tt.ref, ms, lib, CreateDefaults{}); err == nil || err.Error() != tt.want {
@@ -209,9 +210,9 @@ func TestResolveCreateErrors(t *testing.T) {
 		{"bad laterality", MovementCreate{Name: "X", RepUnit: Reps, Laterality: "sideways"}, CreateDefaults{},
 			`invalid_input: create.laterality: "sideways" is not bilateral, unilateral or alternating`},
 		{"name too long", MovementCreate{Name: strings.Repeat("é", MaxName+1), RepUnit: Reps, Laterality: Bilateral}, CreateDefaults{},
-			`invalid_input: create.name: the name is 201 characters; the limit is 200`},
+			`invalid_input: create.name: the name is 201 characters; the limit is 200 Next: shorten it to 200 characters or fewer`},
 		{"linked name too long", MovementCreate{LibraryID: "side-plank", Name: strings.Repeat("x", MaxName+1)}, CreateDefaults{},
-			`invalid_input: create.name: the name is 201 characters; the limit is 200`},
+			`invalid_input: create.name: the name is 201 characters; the limit is 200 Next: shorten it to 200 characters or fewer`},
 		{"name already taken", MovementCreate{Name: "paused squat", RepUnit: Reps, Laterality: Bilateral}, CreateDefaults{},
 			`conflict: create.name: "paused squat" already names your movement Paused Squat (mov_squat) Next: pass {id: "mov_squat"} to use it, or choose another name`},
 		{"linked name already taken", MovementCreate{LibraryID: "side-plank", Name: "TnG Bench"}, CreateDefaults{},

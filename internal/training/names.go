@@ -128,7 +128,8 @@ func Resolve(ref MovementRef, ms Movements, lib *Library, defaults CreateDefault
 		}
 	}
 	if given != 1 {
-		return Resolution{}, Invalid("", "give exactly one of id, name or create")
+		return Resolution{}, Invalid("", "give exactly one of id, name or create").
+			WithHint("{id} for one of your movements, {name} as the user says it, or {create: {…}} for a new one")
 	}
 	switch {
 	case ref.ID != "":
@@ -151,7 +152,7 @@ func Resolve(ref MovementRef, ms Movements, lib *Library, defaults CreateDefault
 func resolveName(name string, ms Movements, lib *Library) (Resolution, *Error) {
 	key := Key(name)
 	if key == "" {
-		return Resolution{}, Invalid("name", "the name is empty")
+		return Resolution{}, Invalid("name", "the name is empty").WithHint("give the movement's name as the user says it, or its {id}")
 	}
 	if id, ok := ms.Aliases[key]; ok {
 		if m, ok := ms.byID(id); ok {
@@ -177,7 +178,8 @@ func resolveName(name string, ms Movements, lib *Library) (Resolution, *Error) {
 
 func resolveCreate(c MovementCreate, ms Movements, lib *Library, defaults CreateDefaults) (Resolution, *Error) {
 	if n := utf8.RuneCountInString(strings.TrimSpace(c.Name)); n > MaxName {
-		return Resolution{}, Invalid("create.name", fmt.Sprintf("the name is %d characters; the limit is %d", n, MaxName))
+		return Resolution{}, Invalid("create.name", fmt.Sprintf("the name is %d characters; the limit is %d", n, MaxName)).
+			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxName))
 	}
 	var r Resolution
 	if c.LibraryID != "" {

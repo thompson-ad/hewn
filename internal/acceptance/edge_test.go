@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -381,6 +382,165 @@ func TestA73_ProtocolAnswersSayWhatToDo(t *testing.T) {
 	}
 	if r := srv.Post(t, token, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}`, nil); r.Status != 200 {
 		t.Errorf("a small call after: status %d, %.300s", r.Status, r.Body)
+	}
+}
+
+// errorMeta is a tool error's _meta["me.hewn/error"]; nil when there is none.
+func errorMeta(t *testing.T, r hewntest.Result) map[string]any {
+	t.Helper()
+	if len(r.Meta) == 0 {
+		return nil
+	}
+	var m map[string]map[string]any
+	if err := json.Unmarshal(r.Meta, &m); err != nil {
+		t.Fatalf("decode _meta %s: %v", r.Meta, err)
+	}
+	return m["me.hewn/error"]
+}
+
+func TestA74_EveryToolErrorSaysInItsMetaWhatKindItIs(t *testing.T) {
+	t.Parallel()
+	// Given a server whose writes wait 50 ms for the writer, with a tool that panics,
+	// a user with a program, another user's workout, and someone who was never enabled
+	srv := hewntest.Start(t, hewntest.WithWriteWait(50*time.Millisecond), hewntest.WithPanicTool())
+	aaron, bea := srv.User(t, "Aaron"), srv.User(t, "Bea")
+	aaron.ImportFixtureProgram(t)
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).Build()
+	beas := bea.RecordWorkout(t, oneOff)
+	stranger := srv.Stranger(t, "user_nobody")
+	future := maps.Clone(oneOff)
+	future["performed_on"] = "2999-01-01"
+	wrongType := maps.Clone(oneOff)
+	wrongType["gym"] = 5
+
+	// When calls fail in each way a call can
+	type kind = map[string]any
+	cases := []struct {
+		name string
+		res  hewntest.Result
+		want kind
+	}{
+		{"a read its rules refuse", aaron.Call(t, "get_workout", map[string]any{"workout_id": beas.ID}),
+			kind{"code": "not_found", "field": "workout_id", "retryable": false}},
+		{"a read its schema refuses", aaron.Call(t, "get_next_session", map[string]any{"history": "two"}),
+			kind{"code": "invalid_input", "field": "history", "retryable": false}},
+		{"a write its rules refuse", aaron.Call(t, "record_workout", future),
+			kind{"code": "invalid_input", "field": "performed_on", "retryable": false, "changed": false}},
+		{"a write its schema refuses", aaron.Call(t, "record_workout", wrongType),
+			kind{"code": "invalid_input", "field": "gym", "retryable": false, "changed": false}},
+		{"the preview of a refused write", aaron.Preview(t, "record_workout", future),
+			kind{"code": "invalid_input", "field": "performed_on", "retryable": false, "changed": false}},
+		{"preview_write refusing its own tool", aaron.Call(t, "preview_write", map[string]any{"tool": "get_workout", "arguments": map[string]any{}}),
+			kind{"code": "invalid_input", "field": "tool", "retryable": false}},
+		{"a read by someone not enabled", stranger.Call(t, "get_profile", nil),
+			kind{"code": "forbidden", "retryable": false}},
+		{"a write by someone not enabled", stranger.Call(t, "record_workout", oneOff),
+			kind{"code": "forbidden", "retryable": false, "changed": false}},
+		{"a panic, which may come after a commit", aaron.Call(t, "test_panic", nil),
+			kind{"code": "internal", "retryable": true}},
+	}
+	// And a write while another holds the writer
+	release := srv.HoldWriter(t)
+	cases = append(cases, struct {
+		name string
+		res  hewntest.Result
+		want kind
+	}{"a write the writer is too busy for", aaron.Call(t, "record_workout", oneOff),
+		kind{"code": "busy", "retryable": true, "changed": false}})
+	release()
+
+	for _, tc := range cases {
+		// Then each is a tool error whose _meta says what kind it is: its code and field, whether the
+		// same call may simply be sent again, and, for a write, that nothing was changed
+		got := errorMeta(t, tc.res)
+		if !tc.res.IsError {
+			t.Errorf("%s: not an error: %.200s", tc.name, tc.res.Structured)
+			continue
+		}
+		if diff := cmp.Diff(tc.want, got); diff != "" {
+			t.Errorf("%s: %s\n_meta[me.hewn/error] (-want +got):\n%s", tc.name, tc.res.Text, diff)
+		}
+		// And it says what the text says
+		if !strings.HasPrefix(tc.res.Text, fmt.Sprint(tc.want["code"], ": ")) ||
+			strings.Contains(tc.res.Text, "Nothing was changed.") != (tc.want["changed"] == false) {
+			t.Errorf("%s: the text %q disagrees with %v", tc.name, tc.res.Text, tc.want)
+		}
+	}
+
+	// When an account is over its rate, on a server that lets it make one call and regain almost none
+	limited := hewntest.Start(t, hewntest.WithRateLimit(1, 0.001)).User(t, "Cy")
+	limited.Call(t, "get_profile", nil)
+	// Then a read and a write are refused as worth sending again later, the write saying nothing changed
+	for res, want := range map[*hewntest.Result]kind{
+		new(limited.Call(t, "get_profile", nil)):       {"code": "rate_limited", "retryable": true},
+		new(limited.Call(t, "record_workout", oneOff)): {"code": "rate_limited", "retryable": true, "changed": false},
+	} {
+		if diff := cmp.Diff(want, errorMeta(t, *res)); diff != "" || !res.IsError {
+			t.Errorf("%s\n_meta[me.hewn/error] (-want +got):\n%s", res.Text, diff)
+		}
+	}
+
+	// And a call that succeeds has no error in its _meta
+	if r := aaron.Call(t, "get_profile", nil); r.IsError || errorMeta(t, r) != nil {
+		t.Errorf("get_profile = %+v, want no me.hewn/error", r)
+	}
+}
+
+func TestA75_AnErrorSaysWhatWillWork(t *testing.T) {
+	t.Parallel()
+	// Given a user, on 2026-10-24 in UTC, with a week of two sessions: pull-ups and a side plank held per side, then deadlifts
+	noon := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	aaron := hewntest.Start(t, hewntest.WithClock(func() time.Time { return noon })).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).
+		Day(1, "Pull").Slot("Pull Up", "3 × 5").Slot("Side Plank", "2 × 30 s").
+		Day(2, "Hinge").Slot("Deadlift", "3 × 5").Markdown()})
+	day1 := func() *hewntest.WorkoutBuilder {
+		return hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 5, 0)).Done(2, hewntest.Holds(2, 30).PerSide())
+	}
+	pullUp := movementNamed(t, aaron, "Pull Up")
+
+	// When calls are refused for the reasons an agent most often meets
+	for _, tc := range []struct {
+		name, tool string
+		args       map[string]any
+		want       string // the whole error, its hint naming what will work
+	}{
+		{"reps out of range", "record_workout", hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(1, 1001, 0)).Done(2, hewntest.Holds(2, 30).PerSide()).Build(),
+			"invalid_input: performances[0].sets[0].value: reps are whole numbers from 0 to 1000, not 1001. Nothing was changed. " +
+				"Next: give the reps done in the set, a whole number; a part rep goes in the set's notes"},
+		{"seconds out of range", "record_workout", hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 5, 0)).Done(2, hewntest.Holds(1, 8000).PerSide()).Build(),
+			"invalid_input: performances[1].sets[0].value: seconds run from 0 to 7200, not 8000. Nothing was changed. " +
+				"Next: give the seconds the set lasted, at most 7200"},
+		{"a slot the session doesn't have", "record_workout", day1().Done(9, hewntest.Sets(1, 5, 0)).Build(),
+			"invalid_input: performances[2].slot: there is no slot 9: the session has slots 1–2. Nothing was changed. " +
+				"Next: give the slot's position as get_next_session lists it; an added performance has no slot"},
+		{"a date that isn't one", "record_workout", day1().On("24 Oct").Build(),
+			`invalid_input: performed_on: "24 Oct" is not a date in the form YYYY-MM-DD. Nothing was changed. ` +
+				"Next: write it as YYYY-MM-DD, such as today's 2026-10-24, or leave it out for today"},
+		{"a since that isn't a date", "get_progression", map[string]any{"name": "Pull Up", "since": "3 Oct"},
+			`invalid_input: since: "3 Oct" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as 2026-10-01`},
+		{"a resume_at the document doesn't have", "import_program", map[string]any{
+			"markdown":  hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5").Day(2, "").Slot("Deadlift", "3 × 5").Markdown(),
+			"resume_at": map[string]any{"week": 9, "day": 1}},
+			"invalid_input: resume_at: there is no Week 9 Day 1 in this document. Nothing was changed. " +
+				"Next: give a session the document has, from Week 1 Day 1 to Week 1 Day 2"},
+		{"unskipping a session that isn't skipped", "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}, "skipped": false},
+			"not_found: session: Week 1 Day 2 is not skipped. Nothing was changed. " +
+				"Next: only a skipped session can be unskipped; get_program shows each session's status"},
+		{"none of movement_id, name or family", "get_progression", map[string]any{},
+			"invalid_input: give exactly one of movement_id, name or family " +
+				"Next: movement_id or name for one of your movements, as list_movements shows them, or family for a library family, as search_library shows them"},
+		{"both an id and a name", "record_workout", hewntest.Workout().Did(hewntest.Movement().ID(pullUp.ID).Name("Pull Up"), hewntest.Reps(0, 8)).Build(),
+			"invalid_input: performances[0].movement: give exactly one of id, name or create. Nothing was changed. " +
+				"Next: {id} for one of your movements, {name} as the user says it, or {create: {…}} for a new one"},
+		{"a future date, which the profile's timezone decides", "record_workout", day1().On("2026-10-25").Build(),
+			"invalid_input: performed_on: 2026-10-25 is in the future: today is 2026-10-24 in UTC. Nothing was changed. " +
+				"Next: give the date it was done; if that is today where the user is, the profile's timezone (UTC) is behind, and update_profile sets it"},
+	} {
+		// Then each says what will work, and none tells the agent to change what the user said happened
+		if r := aaron.Call(t, tc.tool, tc.args); !r.IsError || r.Text != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, r.Text, tc.want)
+		}
 	}
 }
 

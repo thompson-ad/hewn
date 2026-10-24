@@ -305,7 +305,7 @@ type previousProgram struct {
 
 func (s *server) getProgram(ctx context.Context, c call, in getProgramIn) (getProgramOut, error) {
 	if in.Week < 0 {
-		return getProgramOut{}, training.Invalid("week", "must be at least 1")
+		return getProgramOut{}, training.Invalid("week", "must be at least 1").WithHint("give a week from 1, or 0 or leave it out for the overview")
 	}
 	out := getProgramOut{Status: noActiveProgram, Weeks: []programWeekOut{}, PreviousPrograms: []previousProgram{}}
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) error {
@@ -395,11 +395,11 @@ func weekDetail(tx *sqlite.Tx, userID string, p sqlite.Program, week int, weeks 
 		}
 	}
 	if w == nil {
-		err := training.NotFound("week", fmt.Sprintf("the program has no Week %d (it has %d weeks)", week, len(weeks)))
+		hint := fmt.Sprintf("give a week from 1 to %d, or leave week out for the overview", len(weeks))
 		if p.Repeats {
-			err = err.WithHint("a rotation has no weeks; get_next_session with a session's ordinal reads its slots")
+			hint = "a rotation has no weeks; get_next_session with a session's ordinal reads its slots"
 		}
-		return nil, err
+		return nil, training.NotFound("week", fmt.Sprintf("the program has no Week %d (it has %d weeks)", week, len(weeks))).WithHint(hint)
 	}
 	slots, err := tx.WeekSlots(userID, p.ID, week)
 	if err != nil {

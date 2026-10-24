@@ -77,3 +77,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0052](0052-movement-lists-are-capped-and-a-query-needs-a-word.md) | A list of the user's movements is capped, and a query needs a word |
 | [0053](0053-the-manual-is-a-resource-and-its-version-follows-its-text.md) | The manual is a resource, and its version follows its text |
 | [0054](0054-protocol-answers-say-what-to-do.md) | Protocol answers say what to do: cache hints, unknown tools and oversized bodies |
+| [0055](0055-an-errors-meta-says-what-kind-it-is-and-its-hint-what-will-work.md) | An error's `_meta` says what kind it is, and its hint says what will work |

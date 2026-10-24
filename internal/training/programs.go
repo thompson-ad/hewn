@@ -178,7 +178,8 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	imp := ProgramImport{Source: req.Source, Repeats: req.Draft.Repeats, LibraryVersion: lib.Version(), Weeks: req.Draft.Weeks, Replaces: ""}
 	title := strings.TrimSpace(req.Title)
 	if n := utf8.RuneCountInString(title); n > MaxTitle {
-		return ProgramImport{}, Invalid("title", fmt.Sprintf("the title is %d characters; the limit is %d", n, MaxTitle))
+		return ProgramImport{}, Invalid("title", fmt.Sprintf("the title is %d characters; the limit is %d", n, MaxTitle)).
+			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxTitle))
 	}
 	if title == "" {
 		if n := utf8.RuneCountInString(strings.TrimSpace(req.Draft.Title)); n > MaxTitle {
@@ -188,7 +189,8 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	}
 	imp.Title = cmp.Or(title, strings.TrimSpace(req.Draft.Title), "Untitled program")
 	if len(req.Draft.Sessions) == 0 {
-		return ProgramImport{}, Invalid("markdown", "the document has no sessions")
+		return ProgramImport{}, Invalid("markdown", "the document has no sessions").
+			WithHint(`start each session with a day header such as "## Day 1 — Pull", then a table with Exercise and Sets × Reps columns`)
 	}
 
 	// The distinct names, in order of first appearance.
@@ -217,10 +219,12 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		field := fmt.Sprintf("resolutions[%d]", i)
 		k := Key(r.Name)
 		if byKey[k] == nil {
-			return ProgramImport{}, Invalid(field+".name", fmt.Sprintf("%q is not an exercise name in the document", r.Name))
+			return ProgramImport{}, Invalid(field+".name", fmt.Sprintf("%q is not an exercise name in the document", r.Name)).
+				WithHint("name it as the document writes it; the import preview lists the names that would become unlinked movements")
 		}
 		if j, dup := resolutionFor[k]; dup {
-			return ProgramImport{}, Invalid(field+".name", fmt.Sprintf("%q is already resolved by resolutions[%d]", r.Name, j))
+			return ProgramImport{}, Invalid(field+".name", fmt.Sprintf("%q is already resolved by resolutions[%d]", r.Name, j)).
+				WithHint("give each name one resolution")
 		}
 		resolutionFor[k] = i
 	}
@@ -338,11 +342,12 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		found, err := FindSession(states, *req.ResumeAt)
 		if err != nil {
 			if err.Code == CodeNotFound {
-				e := Invalid("resume_at", strings.Replace(err.Message, "this program", "this document", 1))
+				hint := fmt.Sprintf("give a session the document has, from %s to %s",
+					SessionLabel(states[0].SessionOut), SessionLabel(states[len(states)-1].SessionOut))
 				if req.Draft.Repeats && req.ResumeAt.Ordinal == 0 {
-					e = e.WithHint(rotationOrdinalHint(req.Draft.Sessions, req.ResumeAt.Day))
+					hint = rotationOrdinalHint(req.Draft.Sessions, req.ResumeAt.Day)
 				}
-				return ProgramImport{}, e
+				return ProgramImport{}, Invalid("resume_at", strings.Replace(err.Message, "this program", "this document", 1)).WithHint(hint)
 			}
 			return ProgramImport{}, err.Under("resume_at")
 		}
@@ -601,7 +606,8 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 	}
 	reason = strings.TrimSpace(reason)
 	if n := utf8.RuneCountInString(reason); n > MaxReason {
-		return SkipPlan{}, Invalid("reason", fmt.Sprintf("the reason is %d characters; the limit is %d", n, MaxReason))
+		return SkipPlan{}, Invalid("reason", fmt.Sprintf("the reason is %d characters; the limit is %d", n, MaxReason)).
+			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxReason))
 	}
 	s, err := FindSession(active.Sessions, ref)
 	if err != nil {
@@ -624,7 +630,8 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 			if r, err := FindSession(active.Sessions, SessionRef{Ordinal: active.ResumeOrdinal}); err == nil {
 				resume = r.SessionOut
 			}
-			return SkipPlan{}, Conflict("session", fmt.Sprintf("%s is before the resume point (%s), so it already counts as complete", label, SessionLabel(resume)))
+			return SkipPlan{}, Conflict("session", fmt.Sprintf("%s is before the resume point (%s), so it already counts as complete", label, SessionLabel(resume))).
+				WithHint("nothing needs skipping: the position has moved past it")
 		case status == StatusSkipped && active.Repeats:
 			return SkipPlan{}, Conflict("session", label+" is already skipped this pass").WithHint("pass skipped: false to unskip it")
 		case status == StatusSkipped:
@@ -657,7 +664,8 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 			}
 			after.Events = slices.DeleteFunc(after.Events, func(x RotationEvent) bool { return x.Skip && slices.Contains(p.SkipIDs, x.ID) })
 		} else if !s.Skipped {
-			return SkipPlan{}, NotFound("session", label+" is not skipped")
+			return SkipPlan{}, NotFound("session", label+" is not skipped").
+				WithHint("only a skipped session can be unskipped; get_program shows each session's status")
 		}
 		p.Effects = []string{"Unskips " + label}
 	}

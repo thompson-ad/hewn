@@ -44,8 +44,8 @@ func TestLimit(t *testing.T) {
 		{0, 10, ""},
 		{1, 1, ""},
 		{100, 100, ""},
-		{101, 0, "invalid_input: limit: must be from 1 to 100, not 101"},
-		{-3, 0, "invalid_input: limit: must be from 1 to 100, not -3"},
+		{101, 0, "invalid_input: limit: must be from 1 to 100, not 101 Next: give a number from 1 to 100, or 0 or leave it out for 10"},
+		{-3, 0, "invalid_input: limit: must be from 1 to 100, not -3 Next: give a number from 1 to 100, or 0 or leave it out for 10"},
 	}
 	for _, tt := range tests {
 		got, err := Limit("limit", tt.n, 10, 100)
@@ -173,14 +173,14 @@ func TestPlanProgression(t *testing.T) {
 		q    ProgressionQuery
 		want string
 	}{
-		{"none", ProgressionQuery{}, "invalid_input: give exactly one of movement_id, name or family"},
-		{"two", ProgressionQuery{Name: "bench", Family: "chest_press_flat"}, "invalid_input: give exactly one of movement_id, name or family"},
-		{"wrong kind", ProgressionQuery{MovementID: NewID(KindWorkout)}, "invalid_input: movement_id: expected a movement id (mov_…), got wo_…"},
+		{"none", ProgressionQuery{}, "invalid_input: give exactly one of movement_id, name or family Next: movement_id or name for one of your movements, as list_movements shows them, or family for a library family, as search_library shows them"},
+		{"two", ProgressionQuery{Name: "bench", Family: "chest_press_flat"}, "invalid_input: give exactly one of movement_id, name or family Next: movement_id or name for one of your movements, as list_movements shows them, or family for a library family, as search_library shows them"},
+		{"wrong kind", ProgressionQuery{MovementID: NewID(KindWorkout)}, "invalid_input: movement_id: expected a movement id (mov_…), got wo_… Next: list_movements shows your movements and their ids"},
 		{"not the user's", ProgressionQuery{MovementID: NewID(KindMovement)}, "not_found: movement_id: you have no movement with that id Next: list_movements shows your movements and their ids"},
 		{"unknown name", ProgressionQuery{Name: "Flat DB Bench"}, `not_found: name: "Flat DB Bench" is not a name of any of your movements Next: list_movements shows your movements and their aliases`},
 		{"unknown family", ProgressionQuery{Family: "bench"}, `invalid_input: family: "bench" is not a library family Next: search_library shows each entry's family`},
-		{"limit", ProgressionQuery{Family: "pull_up", Limit: 101}, "invalid_input: limit: must be from 1 to 100, not 101"},
-		{"since", ProgressionQuery{Family: "pull_up", Since: "2026-13-01"}, `invalid_input: since: "2026-13-01" is not a date in the form YYYY-MM-DD`},
+		{"limit", ProgressionQuery{Family: "pull_up", Limit: 101}, "invalid_input: limit: must be from 1 to 100, not 101 Next: give a number from 1 to 100, or 0 or leave it out for 10"},
+		{"since", ProgressionQuery{Family: "pull_up", Since: "2026-13-01"}, `invalid_input: since: "2026-13-01" is not a date in the form YYYY-MM-DD Next: write it as YYYY-MM-DD, such as 2026-10-01`},
 	}
 	for _, tt := range errs {
 		if _, err := PlanProgression(tt.q, ms, lib); err == nil || err.Error() != tt.want {
@@ -240,7 +240,7 @@ func TestListMovements(t *testing.T) {
 		{name: "a limit takes the first in name order", limit: 2, want: []string{"Bench flat bench", "Bench Dip "}, total: 4},
 		{name: "and the total counts every match", query: "bench", limit: 1, want: []string{"Bench flat bench"}, total: 2},
 		{name: "a limit over the matches", limit: 100, want: []string{"Bench flat bench", "Bench Dip ", "Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
-		{name: "a limit over 100", limit: 101, err: "invalid_input: limit: must be from 1 to 100, not 101"},
+		{name: "a limit over 100", limit: 101, err: "invalid_input: limit: must be from 1 to 100, not 101 Next: give a number from 1 to 100, or 0 or leave it out for 50"},
 		{name: "a query with no words", query: "💪", err: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`},
 	}
 	for _, tt := range tests {
@@ -341,7 +341,7 @@ func TestPlanLink(t *testing.T) {
 	}{
 		{"unknown entry", hold.ID, new("no-such-entry"), `invalid_input: library_id: there is no library entry "no-such-entry" Next: search_library finds entries and their ids`},
 		{"empty entry", hold.ID, new(""), "invalid_input: library_id: give a library entry id, or null to unlink"},
-		{"wrong kind", NewID(KindWorkout), nil, "invalid_input: movement_id: expected a movement id (mov_…), got wo_…"},
+		{"wrong kind", NewID(KindWorkout), nil, "invalid_input: movement_id: expected a movement id (mov_…), got wo_… Next: list_movements shows your movements and their ids"},
 		{"not the user's", NewID(KindMovement), nil, "not_found: movement_id: you have no movement with that id Next: list_movements shows your movements and their ids"},
 	}
 	for _, tt := range errs {
