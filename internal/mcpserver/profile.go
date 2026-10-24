@@ -54,24 +54,20 @@ func (s *server) previewProfile(ctx context.Context, c call, in training.Profile
 	return preview{Record: p.Profile, Effects: p.Effects, Warnings: p.Warnings}, nil
 }
 
-func (s *server) updateProfile(ctx context.Context, c call, in training.ProfileUpdate) (training.Committed[training.Profile], error) {
-	var out training.Committed[training.Profile]
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		p, err := s.planProfile(tx, c, in)
-		if err != nil {
-			return err
-		}
-		if err := tx.SaveProfile(c.userID, p.Profile); err != nil {
-			return err
-		}
-		stored, err := tx.Profile(c.userID)
-		if err != nil {
-			return err
-		}
-		out = training.Commit(stored, p.Effects, p.Warnings)
-		return nil
-	})
-	return out, err
+func (s *server) updateProfile(tx *sqlite.Tx, c call, in training.ProfileUpdate) (training.Committed[training.Profile], error) {
+	var none training.Committed[training.Profile]
+	p, err := s.planProfile(tx, c, in)
+	if err != nil {
+		return none, err
+	}
+	if err := tx.SaveProfile(c.userID, p.Profile); err != nil {
+		return none, err
+	}
+	stored, err := tx.Profile(c.userID)
+	if err != nil {
+		return none, err
+	}
+	return training.Commit(stored, p.Effects, p.Warnings), nil
 }
 
 func (s *server) getProfile(ctx context.Context, c call, _ getProfileIn) (training.Profile, error) {

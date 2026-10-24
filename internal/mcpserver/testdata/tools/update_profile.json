@@ -16,6 +16,10 @@
           "string"
         ]
       },
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "mode": {
         "description": "replace sets the body to body; append adds body after the current body and a blank line; needed only with body",
         "enum": [

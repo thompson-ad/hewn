@@ -247,8 +247,8 @@ func TestRowCountsSkipsInternalTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts["users"] != 1 || counts["profiles"] != 1 || len(counts) != 14 {
-		t.Errorf("counts = %v, want 14 tables with one user and one profile", counts)
+	if counts["users"] != 1 || counts["profiles"] != 1 || len(counts) != 15 {
+		t.Errorf("counts = %v, want 15 tables with one user and one profile", counts)
 	}
 }
 

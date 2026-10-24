@@ -131,30 +131,25 @@ func (s *server) previewImport(ctx context.Context, c call, in importProgramIn) 
 	return preview{Record: imp.Plan, Effects: imp.Effects, Warnings: imp.Warnings}, nil
 }
 
-func (s *server) importProgram(ctx context.Context, c call, in importProgramIn) (importProgramOut, error) {
-	var out importProgramOut
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		imp, err := s.planImport(tx, c.userID, in)
-		if err != nil {
-			return err
-		}
-		saved, err := tx.SaveImport(c.userID, imp, training.Timestamp(c.now))
-		if err != nil {
-			return err
-		}
-		linked, unlinked := imp.MovementsCreated()
-		out = importProgramOut{
-			Committed: training.Commit(importRecord{
-				ImportPlan:       imp.Plan,
-				Program:          importedProgram{ID: saved.ProgramID, Title: imp.Title, LibraryVersion: imp.LibraryVersion},
-				MovementsCreated: movementsCreated{Linked: linked, Unlinked: unlinked},
-				AliasesAdded:     len(imp.Aliases),
-			}, imp.Effects, imp.Warnings),
-			Position: imp.Position(),
-		}
-		return nil
-	})
-	return out, err
+func (s *server) importProgram(tx *sqlite.Tx, c call, in importProgramIn) (importProgramOut, error) {
+	imp, err := s.planImport(tx, c.userID, in)
+	if err != nil {
+		return importProgramOut{}, err
+	}
+	saved, err := tx.SaveImport(c.userID, imp, training.Timestamp(c.now))
+	if err != nil {
+		return importProgramOut{}, err
+	}
+	linked, unlinked := imp.MovementsCreated()
+	return importProgramOut{
+		Committed: training.Commit(importRecord{
+			ImportPlan:       imp.Plan,
+			Program:          importedProgram{ID: saved.ProgramID, Title: imp.Title, LibraryVersion: imp.LibraryVersion},
+			MovementsCreated: movementsCreated{Linked: linked, Unlinked: unlinked},
+			AliasesAdded:     len(imp.Aliases),
+		}, imp.Effects, imp.Warnings),
+		Position: imp.Position(),
+	}, nil
 }
 
 // documentError lists a document's errors, each with its line.
@@ -472,37 +467,32 @@ func (s *server) previewSkip(ctx context.Context, c call, in skipSessionIn) (pre
 	return preview{Record: p.Record, Effects: p.Effects}, nil
 }
 
-func (s *server) skipSession(ctx context.Context, c call, in skipSessionIn) (skipSessionOut, error) {
-	var out skipSessionOut
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		p, err := s.planSkip(tx, c, in)
-		if err != nil {
-			return err
-		}
-		switch {
-		case p.Repeats && p.Skip:
-			err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
-		case p.Repeats:
-			for _, id := range p.SkipIDs {
-				if err = tx.RotationUnskip(c.userID, id); err != nil {
-					break
-				}
+func (s *server) skipSession(tx *sqlite.Tx, c call, in skipSessionIn) (skipSessionOut, error) {
+	p, err := s.planSkip(tx, c, in)
+	if err != nil {
+		return skipSessionOut{}, err
+	}
+	switch {
+	case p.Repeats && p.Skip:
+		err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
+	case p.Repeats:
+		for _, id := range p.SkipIDs {
+			if err = tx.RotationUnskip(c.userID, id); err != nil {
+				break
 			}
-		case p.Skip:
-			err = tx.Skip(c.userID, p.ProgramID, p.Ordinal, p.Reason, training.Timestamp(c.now))
-		default:
-			err = tx.Unskip(c.userID, p.ProgramID, p.Ordinal)
 		}
-		if err != nil {
-			return err
-		}
-		// The position is read back as stored, as the workout writes' echo is.
-		pos, err := currentPosition(tx, c.userID)
-		if err != nil {
-			return err
-		}
-		out = skipSessionOut{Committed: training.Commit(p.Record, p.Effects, nil), Position: pos}
-		return nil
-	})
-	return out, err
+	case p.Skip:
+		err = tx.Skip(c.userID, p.ProgramID, p.Ordinal, p.Reason, training.Timestamp(c.now))
+	default:
+		err = tx.Unskip(c.userID, p.ProgramID, p.Ordinal)
+	}
+	if err != nil {
+		return skipSessionOut{}, err
+	}
+	// The position is read back as stored, as the workout writes' echo is.
+	pos, err := currentPosition(tx, c.userID)
+	if err != nil {
+		return skipSessionOut{}, err
+	}
+	return skipSessionOut{Committed: training.Commit(p.Record, p.Effects, nil), Position: pos}, nil
 }

@@ -168,6 +168,7 @@ hewn/
 │   │   ├── recap.go                     recap normalisation (§5.5) — the hot spot: the deepest tables live here
 │   │   ├── profile.go                   replace/append, units, timezone (§5.6)
 │   │   ├── next.go                      session-read assembly (§7.4)
+│   │   ├── idempotency.go               a write's idempotency key: its form, the arguments' hash, replay or conflict, the 7-day lifetime (§6)
 │   │   └── movements.go                 progression, link rules (§5.6)
 │   ├── programdoc/                      canonical markdown → Document, line-numbered problems (§5.2); golden + fuzz tests
 │   ├── sqlite/                          the only database/sql user
@@ -175,6 +176,7 @@ hewn/
 │   │   ├── migrate.go, migrations/      user_version migrator, pre-migration snapshots, 0001_init.sql (the whole §4 schema), CHECKSUMS
 │   │   ├── shared.go                    loaders several features use (user, profile, the user's movements)
 │   │   ├── programs.go, workouts.go, profile.go, movements.go
+│   │   ├── idempotency.go               idempotency keys: read, store, purge by age
 │   │   ├── history.go                   last performances, progression
 │   │   └── sqlitetest/                  migrated template copied per test (sync.OnceValues + VACUUM INTO); seeders for sqlite's own tests only
 │   ├── authn/                           AuthKit verifier (golang-jwt + keyfunc) → *auth.TokenInfo; dev-token guard (§9)
@@ -185,7 +187,7 @@ hewn/
 │   │   ├── middleware.go                HTTP request log; MCP receiving middleware: recover, log, rate limit
 │   │   ├── arguments.go                 checkArguments: the input-schema check in Hewn's words, before the SDK's (decision 0037)
 │   │   ├── tool.go                      addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering);
-│   │   │                                addWriteTool, the preview_write registry and dispatcher (§6)
+│   │   │                                addWriteTool, keyedWrite (the write's transaction and its idempotency key), the preview_write registry and dispatcher (§6)
 │   │   ├── manual.go, manual.md         embedded manual (§8), served as the server's instructions and the resource hewn://manual, with its version
 │   │   ├── landing.go, landing.html     the landing page at `/` (§10.2): what Hewn is, how to connect; no scripts, no user data
 │   │   ├── profile.go                   get_profile, update_profile
@@ -411,9 +413,22 @@ CREATE TABLE rotation_skips (
   FOREIGN KEY (program_id, ordinal) REFERENCES sessions(program_id, ordinal)
 ) STRICT;
 CREATE INDEX rotation_skips_by_session ON rotation_skips(program_id, ordinal);
+
+-- 0004_idempotency_keys.sql: a write sent with an idempotency_key stores its result here, in its own
+-- transaction (§6, decision 0056). Rows are not small (a result is the write's whole JSON), so not WITHOUT ROWID.
+CREATE TABLE idempotency_keys (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,   -- a key is the user's own; removing a user removes their keys
+  key         TEXT NOT NULL,                   -- 1–100 of [A-Za-z0-9_-], validated in Go
+  tool        TEXT NOT NULL,                   -- the write tool the key was first used with
+  args_sha256 TEXT NOT NULL CHECK (length(args_sha256) = 64),   -- hex SHA-256 of that call's arguments, the key left out
+  result      TEXT NOT NULL,                   -- that call's structured result, as JSON
+  created_at  TEXT NOT NULL CHECK (created_at GLOB '…Z'),
+  PRIMARY KEY (user_id, key)
+) STRICT;
+CREATE INDEX idempotency_keys_by_age ON idempotency_keys(user_id, created_at);   -- the purge: keys over 7 days old
 ```
 
-An older binary boots on both: it never reads `repeats` or `rotation_skips`, and treats a rotation as a fixed list. A skip it writes for a rotation goes to `session_skips`, which the rotation rule doesn't read, so after rolling forward that skip has no effect and must be made again.
+An older binary boots on all three: it never reads `repeats`, `rotation_skips` or `idempotency_keys`, and treats a rotation as a fixed list. A skip it writes for a rotation goes to `session_skips`, which the rotation rule doesn't read, so after rolling forward that skip has no effect and must be made again. It refuses an `idempotency_key` argument as a field its tools don't have, and its `hewn user remove` takes the user's keys with the user (the cascade). This was proved for `0004` with `589e8e4`, the binary in production when it was written: built from that commit, it booted on a database the new binary had migrated and written keyed calls to (warning that the schema is ahead, and carrying on), imported, recorded, corrected the profile, deleted and skipped, and the new binary then replayed the keys it had stored before.
 
 (`'…Z'` abbreviates the RFC3339 GLOB given in the conventions. Write it in full in the DDL.)
 
@@ -608,11 +623,12 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
 - **`preview_write`** — Read.
   - In: `{tool: <one of the 7 write tool names>, arguments: object}`. `arguments` holds exactly what the write tool would receive.
   - Steps: check `arguments` against the target tool's inferred input schema, as `checkArguments` does before a direct call, so a refusal reads the same either way; decode into the tool's `In`; run the tool's pure normalisation on a read snapshot (`db.Read`).
-  - Out: `{mode: "preview", tool, record, effects, warnings}`.
+  - Out: `{mode: "preview", tool, record, effects, warnings, idempotency_key}`. `idempotency_key` is fresh with every preview (`ik_` and 26 characters, as an id is) and stores nothing (decision 0056).
   - **Never writes.** Planned movement creations are only described.
-- **Write tools** take the same arguments. A recap against a session adds one: the preview's `record.program_id` as `program_id`, which stores nothing new and refuses the commit if another program became active since the preview (decision 0047). A correction or a delete binds to the version the agent fetched with `expected_updated_at` instead, passed to the preview and the commit alike (decision 0048). Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
+- **Write tools** take the same arguments, and every one also takes an optional `idempotency_key`, which the commit adds from the preview (decision 0056). A recap against a session adds one more: the preview's `record.program_id` as `program_id`, which stores nothing new and refuses the commit if another program became active since the preview (decision 0047). A correction or a delete binds to the version the agent fetched with `expected_updated_at` instead, passed to the preview and the commit alike (decision 0048). Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
 - **No token.** The agent calls the write tool with the arguments it previewed after the user says yes. The manual says so, every write tool's description says so, and the echo closes the loop.
-- **Retries.** A write that times out may have committed. Before retrying, the agent reads (`list_recent_workouts`, `get_program`, `list_movements`) and only then re-sends. The manual says so. A write that returns an error committed nothing, and the error says so (§7.2), so it needs no read. One that is `busy` waited 5 s for the writer behind other writes and never ran; the same call can go again after a few seconds (decision 0050). `update_workout`, `delete_workout` and `link_movement` are idempotent, and their annotations say so, so a host may re-send them (A58). Roadmap step 4 adds an optional idempotency key or confirm token if this ever bites, as an **optional** field.
+- **Idempotency keys** (decision 0056, which amends 0004). A write sent with an `idempotency_key` runs as any write does, and stores its structured result under the key in the same transaction (`idempotency_keys`, §4). The same key sent again with the same arguments, the key left out (a SHA-256 of the arguments as sent, in key order), returns that stored result with one warning added, `this replays the result of the call made at <created_at> with idempotency_key <key>; nothing new was changed`, and writes nothing. It does so before the write's rules run, so a replay is the stored result even where the call itself would now be refused: a correction whose `expected_updated_at` the first call moved on, a delete of the workout it deleted, a recap whose program is no longer active. The same key with other arguments is `conflict: idempotency_key: already used at <created_at> for different arguments. Nothing was changed. Next: preview again for a new key`, and with another write tool `… for record_workout`. A write that fails rolls back, so it spends no key. A key is 1–100 letters, digits, `_` or `-` (`training.CheckIdempotencyKey`, in the commit and the preview alike), and the user's own. Every write first deletes the user's keys created more than 7 days before it (`training.KeyLifetime`), so after that the same key writes again. `addWriteTool` adds `idempotency_key` to every write's input schema and runs the commit in `keyedWrite`, which owns the transaction; no write's `In` type carries it.
+- **Retries.** A write sent with its preview's key whose result is lost can be sent again with the same key and arguments without a read: if the first landed, the replay returns its result. A write sent without a key that times out may have committed. Before retrying, the agent reads (`list_recent_workouts`, `get_program`, `list_movements`) and only then re-sends. The manual says both. A write that returns an error committed nothing, and the error says so (§7.2), so it needs no read. One that is `busy` waited 5 s for the writer behind other writes and never ran; the same call can go again after a few seconds (decision 0050). `update_workout`, `delete_workout` and `link_movement` are idempotent, and their annotations say so, so a host may re-send them (A58).
 - **Later**: MCP elicitation, when hosts support it, lets a write tool ask the host to confirm. That replaces nothing here; it adds a path.
 
 ---
@@ -715,7 +731,8 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 **Edge**
 
-- **`preview_write`** — Read (§6). In: `{tool: "import_program" | "skip_session" | "record_workout" | "update_workout" | "delete_workout" | "link_movement" | "update_profile", arguments: object}`. Out: `{mode: "preview", tool, record: object, effects, warnings}`.
+- **`preview_write`** — Read (§6). In: `{tool: "import_program" | "skip_session" | "record_workout" | "update_workout" | "delete_workout" | "link_movement" | "update_profile", arguments: object}`. Out: `{mode: "preview", tool, record: object, effects, warnings, idempotency_key}`.
+- **Every write tool** also takes `idempotency_key?: string` (1–100 letters, digits, `_` or `-`; §6, decision 0056). The inputs below leave it out.
 
 **Programs**
 
@@ -805,17 +822,19 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
-- When you commit a recap against a session, add the preview's record.program_id as program_id. It is the
-  one argument you add after a preview: it stores nothing new, and if another program became active since,
-  the write is refused instead of landing there, so preview again.
+- When you commit, add the preview's idempotency_key as idempotency_key, and for a recap against a session
+  the preview's record.program_id as program_id. They are the only arguments you add after a preview, and
+  they store nothing new. If another program became active since, the recap is refused instead of landing
+  there, so preview again. Each preview has a new key.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
   update_workout replaces the whole record. Pass the fetched updated_at as expected_updated_at, to
   update_workout and delete_workout alike: if the workout has changed since, the write is refused, so fetch
   it again and preview again.
-- If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
-  get_program, list_movements) before sending it again. A write whose error says nothing was changed did
-  not land.
+- If a write sent with its preview's idempotency_key times out or its result never comes back, send it again
+  with the same key and arguments: if the first one landed you get its result, and nothing is written twice.
+  A write sent without a key may have landed: check (list_recent_workouts, get_program, list_movements)
+  before sending it again. A write whose error says nothing was changed did not land.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.
@@ -1220,6 +1239,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A73 | §7.1, §10.2 | `tools/list`, `resources/list` and a 2026-07-28 `server/discover` carry `ttlMs` 3,600,000 and `cacheScope` public. A call to `log_workout` is JSON-RPC −32602 `unknown tool "log_workout"; Hewn's tools are …`, every served tool in name order, and a 100-character name is cut to 40. A body over 2 MB is 413, `application/json`, with `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"the request is over 2 MB. A program document may be 1,000,000 bytes: …"}}`; nothing is stored, and the next call answers. |
 | A74 | §7.2 | Every tool error carries `_meta["me.hewn/error"]` with its code, its field when it has one, `retryable`, and `changed: false` exactly when the text says nothing was changed: a read's rules (`not_found` on `workout_id`) and schema refusals, a write's rules and schema refusals, a refused write's preview, `preview_write`'s refusal of its own `tool`, `forbidden` on a read and on a write, a panic (`internal`, retryable, no `changed`), `busy` (retryable, unchanged), and `rate_limited` on a read and a write (retryable). A call that succeeds has none. |
 | A75 | §7.2 | The errors an agent meets most end with a hint naming what will work: reps and seconds out of range, a slot the session doesn't have, a date that isn't one (`performed_on` with today's date as the example, `since`), a `resume_at` the document doesn't have (its first and last sessions), unskipping a session that isn't skipped, `give exactly one of …` for a progression and a movement ref, and a future date, whose hint names the profile's timezone and `update_profile` rather than an earlier date. |
+| A76 | §2.4, §7 | Every write tool's preview returns a fresh `idempotency_key` (`ik_` and 26 characters), and previewing with the key added still previews. Every write, committed with its preview's key and sent again with the same key and arguments a minute later, changes nothing a user reads and no row, and returns the first call's result with one warning added: `this replays the result of the call made at <ts> with idempotency_key <key>; nothing new was changed`. The same key with other arguments, or with another write tool, is `conflict: idempotency_key: already used at <ts> for …`, with `_meta` naming the field, and nothing is stored; another user's same key records. A write refused with a key spends none. A replay is the stored result even when the call would now be refused (a stale `expected_updated_at`, a deleted workout). A key is kept 7 days and then purged as writes happen, so the same call writes again. A key with a space, or over 100 characters, is `invalid_input` in the call and the preview alike; 100 is taken. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

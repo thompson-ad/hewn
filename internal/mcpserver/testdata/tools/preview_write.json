@@ -48,6 +48,10 @@
           "array"
         ]
       },
+      "idempotency_key": {
+        "description": "a fresh key, new with each preview, that the write tool takes as idempotency_key; nothing is stored with it until a write is sent with it",
+        "type": "string"
+      },
       "mode": {
         "description": "always preview: nothing was written",
         "type": "string"
@@ -77,7 +81,8 @@
       "tool",
       "record",
       "effects",
-      "warnings"
+      "warnings",
+      "idempotency_key"
     ],
     "type": "object"
   },

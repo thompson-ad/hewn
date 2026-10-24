@@ -222,7 +222,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S12 The manual on demand | P4 | ✓ | `hewn://manual` (`text/markdown`, an hour's public cache hint); `get_next_session.known_manual_version` empties `manual.text`; `manual.version` is the edition and 8 hex of the text's SHA-256, computed at start; the opening names both places; A72, A53 and A46 extended; decision 0053; QA 9.11. |
 | S13 Protocol answers an agent can use | P4 | ✓ | `SetCacheable`: an hour, public, on `tools/list`, `resources/list` and `server/discover`; an unknown tool stays −32602 and names Hewn's tools (`checkArguments`); a body over 2 MB is 413 with a JSON-RPC error body (`limitBody`, inside the bearer check); A73; decision 0054; no QA row (neither can come from a chat). |
 | S14 Errors a host can read | P4 | ✓ | `_meta["me.hewn/error"]` `{code, field?, retryable, changed?}` on every `isError` result (`toolError`, and `describeErrors` from `GetError()`); `Code.Retryable`; 36 hintless error sites given a hint, the future date's naming the timezone; `TestEveryErrorSaysWhatWillWork` guards it; A74, A75, A57 extended; decision 0055; QA 9.12. |
-| S15 Idempotency keys | P5 | | |
+| S15 Idempotency keys | P5 | ✓ | Optional `idempotency_key` on every write (added by `addWriteTool`), a fresh `ik_` key with every preview; `keyedWrite` owns the transaction: purge past 7 days, replay the stored result for the same tool and arguments (before the rules, so a stale `expected_updated_at` replays), `conflict` for others; migration `0004` `idempotency_keys`, and `589e8e4` boots on it; A76; decision 0056; QA 9.2 and 9.13. |
 | S16 The host can confirm a write | P5 | | |
 | Review, fixes, QA, re-measure | orchestrator | | |
 | Retire this plan | orchestrator | | |

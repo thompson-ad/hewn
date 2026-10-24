@@ -116,6 +116,11 @@ type Committed[T any] struct {
 	Warnings []string `json:"warnings" jsonschema:"things worth telling the user; none of them stopped the write"`
 }
 
+// Warn adds a warning to c: a replayed result says it is one (decision 0056).
+func (c *Committed[T]) Warn(w string) {
+	c.Warnings = append(c.Warnings, w)
+}
+
 // Commit is a Committed with non-nil lists.
 func Commit[T any](record T, effects, warnings []string) Committed[T] {
 	return Committed[T]{Mode: "committed", Record: record, Effects: nonNil(effects), Warnings: nonNil(warnings)}
