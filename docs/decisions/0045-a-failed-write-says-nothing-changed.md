@@ -1,4 +1,4 @@
-# 0044 — A failed write says nothing was changed, and the writes that are safe to repeat say so
+# 0045 — A failed write says nothing was changed, and the writes that are safe to repeat say so
 
 - **Status:** accepted
 - **Date:** 2026-10-24
