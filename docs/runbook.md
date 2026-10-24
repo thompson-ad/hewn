@@ -185,7 +185,7 @@ claude mcp add --transport http hewn-dev http://127.0.0.1:8080/mcp --header "Aut
 
 Then run `docs/qa-script.md` against it before a risky deploy. The dev token works only when `HEWN_ENV=development`; `serve` refuses to start with a dev token in production.
 
-To run the script with an agent under test and an independent judge instead of by hand, follow the `agent-qa` skill (`.claude/skills/agent-qa/SKILL.md`). It calls the server through `scripts/qa-tool.sh`, which reads the token from `build/dev/token` and never prints it.
+To run the script with an agent under test and an independent judge instead of by hand, follow the `agent-qa` skill (`.claude/skills/agent-qa/SKILL.md`). It calls the server through `scripts/qa-tool.sh`, which reads the token from `build/dev/token` and never prints it. Part 9 of the script runs the agent behind `scripts/chaos-proxy.mjs`, which can drop a committed write's response. `scripts/load.mjs` sends raw JSON-RPC calls and load bursts to a scratch database; the skill says when to use it.
 
 ## Smoke test
 

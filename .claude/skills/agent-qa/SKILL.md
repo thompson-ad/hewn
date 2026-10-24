@@ -17,6 +17,12 @@ Three roles: you run the server and play the user; the agent under test sees onl
 
 `scripts/qa-tool.sh <tool> '<json>'` is one `tools/call`. A string value `"@file:<path>"` becomes that file's contents. It prints `structuredContent`, or `TOOL ERROR` and the text, and appends `{seq, time, tool, args, exit, result}` to `$HEWN_QA_DIR/tool-calls.jsonl`. Dry run: `HEWN_QA_DIR=… scripts/qa-tool.sh get_profile`.
 
+## Under failure, and probes the inspector can't send
+
+- **The chaos proxy** (`scripts/chaos-proxy.mjs`, for part 9). Start it in the background with `node scripts/chaos-proxy.mjs`: it listens on `127.0.0.1:8090` and forwards to the server on `8080`. Give the agent under test `HEWN_QA_URL=http://127.0.0.1:8090/mcp` in its command line, so every call it makes goes through the proxy. Before you send a line, write that step's mode to `build/dev/chaos-mode` (`CHAOS_FLAG` names another file): `pass`; `drop-after:<tool>`, where the next call of that tool reaches the server (a write commits), then the connection closes with no response and the mode resets to `pass`, so the agent's call prints `NO RESULT … fetch failed`; or `down`, a 502 for every request. The agent never sees the mode file. The proxy logs one line per request (mode, status, method, tool) and never a header or a body. It forwards the caller's `Authorization` header and never reads the token.
+- **What the inspector can't do.** `qa-tool.sh` goes through the MCP Inspector CLI 2.9.0, which coerces top-level arguments to the schema's types (`{"history": "two"}` arrives as `null`; a nested `"slot": "1"` arrives as sent), can't pass an argument over about 1 MB (argv `E2BIG`), and makes four requests (`initialize`, `notifications/initialized`, a `GET`, `tools/list`) before each `tools/call`. That's right for an agent's conversation and wrong for a probe of types, sizes or load.
+- **The raw client** (`scripts/load.mjs`) speaks JSON-RPC straight to the server with the token from `build/dev/token`, which it never prints. `node scripts/load.mjs call <tool> '<json>'` sends one call with the arguments as given (any JSON value; `"@file:<path>"` values are expanded inside the client, so size isn't limited by argv), in either era (`HEWN_QA_ERA=modern` adds the 2026-07-28 headers and `_meta`). `node scripts/load.mjs [read write import mixed abort sustained]` runs concurrency bursts and prints n, p50, p95 and max per tool and per outcome (`ok`, an error code such as `busy`, `rpc -32602`, `http 502`, `fetch error`). Its writes are real, so point it at a database of its own, never the QA run's. It refuses a URL that isn't loopback. For a probe of your own (a malformed body, other headers), `import { rpc } from "./scripts/load.mjs"`.
+
 ## The agent under test
 
 An Agent-tool subagent (general-purpose), started with a prompt that says, in substance:
@@ -45,4 +51,4 @@ A separate Agent-tool subagent, given `docs/qa-script.md`, `host-context.md`, `t
 
 ## After
 
-Add a row to *Record of a run* in `docs/qa-script.md`: date, sha, where and how, who ran it, parts 0–7, notes. A fail is fixed in the manual or a description: describe, don't instruct (decision 0015), with a decision record if the rule changed. Then re-run the failed steps with a fresh agent and record that run too. Stop the server and leave the run directory out of the repo.
+Add a row to *Record of a run* in `docs/qa-script.md`: date, sha, where and how, who ran it, parts 0–7 and 9, notes. A fail is fixed in the manual or a description: describe, don't instruct (decision 0015), with a decision record if the rule changed. Then re-run the failed steps with a fresh agent and record that run too. Stop the server and the proxy, and leave the run directory out of the repo.

@@ -203,7 +203,7 @@ hewn/
 ├── testdata/programs/30-training-weeks/       index.md + week-01…30.md: the reference program
 ├── Makefile, .golangci.yml, .gitignore        `make check` is the definition of done
 ├── deploy/hewn.service, Caddyfile, litestream.yml, hewn.env   (§10.4)
-├── scripts/provision.sh, deploy.sh, remote.sh, smoke.sh, qa-tool.sh
+├── scripts/provision.sh, deploy.sh, remote.sh, smoke.sh, qa-tool.sh, chaos-proxy.mjs, load.mjs
 ├── .github/workflows/ci.yml
 ├── README.md
 └── docs/
@@ -1089,7 +1089,7 @@ dbs:
 
 **CI** (`.github/workflows/ci.yml`; push to main, pull requests, weekly; `permissions: contents: read`): one job on `ubuntu-24.04`: `actions/setup-go` with `go-version-file: go.mod`, `make check`, `golangci/golangci-lint-action` pinned to v2.14.0, `shellcheck scripts/*.sh`, `systemd-analyze verify deploy/hewn.service` (with stub executables at `/opt/hewn/current/hewn` and `/usr/bin/litestream`), `make smoke`.
 
-**Local agent QA** (runbook): `make run-dev` starts the server on `127.0.0.1:8080` with `HEWN_ENV=development` and a printed dev token. Add it to Claude Code as an HTTP MCP server with header `Authorization: Bearer <dev token>` and run `docs/qa-script.md` against it before any deploy. This is how agent-level behaviour is checked without touching the droplet.
+**Local agent QA** (runbook): `make run-dev` starts the server on `127.0.0.1:8080` with `HEWN_ENV=development` and a printed dev token. Add it to Claude Code as an HTTP MCP server with header `Authorization: Bearer <dev token>` and run `docs/qa-script.md` against it before any deploy. This is how agent-level behaviour is checked without touching the droplet. Under failure: `scripts/chaos-proxy.mjs` sits in front of it on `127.0.0.1:8090` and, by a mode file, passes, drops a call's response after the server has answered it, or answers 502 (the script's part 9); `scripts/load.mjs` is a raw JSON-RPC client for what the MCP Inspector can't send (top-level type errors, arguments over about 1 MB, the 2026-07-28 headers) and for load bursts reported as p50/p95/max per tool and outcome.
 
 **Monitoring**: an external uptime check on `https://app.hewn.me/up`, set up by the owner.
 
