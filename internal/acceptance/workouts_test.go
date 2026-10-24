@@ -265,6 +265,33 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 	}
 }
 
+func TestA17_AddedWorkAgainstASessionNeedsNoReason(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When their recap of Week 1 Day 1 says only that they also threw in some calf raises
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().
+		Did(hewntest.Movement().Name("Seated Calf Raise"), hewntest.Sets(3, 15, 40)).Build())
+	c := committedWorkout(t, rec)
+
+	// Then the added work is stored with no reason, as a one-off's is, and the effects give none
+	if p := c.Record.Performances[6]; p.Status != "added" || p.Slot != nil || p.Reason != nil || p.Movement == nil || p.Movement.Name != "Seated Calf Raise" {
+		t.Errorf("added performance = %+v", p)
+	}
+	wantEffects := []string{
+		"Records Week 1 Day 1 on " + c.Record.PerformedOn + " at Home",
+		"Completes Week 1 Day 1",
+		"Adds Seated Calf Raise",
+		"Creates movement Seated Calf Raise (linked to library seated-calf-raise)",
+		"Next session becomes Week 1 Day 2",
+	}
+	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" || len(c.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, c.Warnings)
+	}
+}
+
 func TestA18_AMissingSlotIsInvalidAndNamed(t *testing.T) {
 	t.Parallel()
 	// Given a user at the start of the reference program
@@ -1238,5 +1265,91 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, updated.Effects); diff != "" {
 		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+}
+
+func TestA55_ARecapHasAtLeastOnePerformanceAndIsNotRunaway(t *testing.T) {
+	t.Parallel()
+	// Given a user on the reference program with a one-off recorded
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	plank := hewntest.Movement().Name("Plank")
+	oneOff := aaron.RecordWorkout(t, hewntest.Workout().Did(plank, hewntest.Holds(2, 60)).Build())
+	before := srv.RowCounts(t)
+
+	// When a recap has no performances, or a runaway one has thousands of sets or performances
+	// (a session's recap with none is refused for its missing slots, as A18 says)
+	const empty = "invalid_input: performances: a workout needs at least one performance"
+	null := hewntest.Workout().Build()
+	null["performances"] = nil
+	runaway := hewntest.Workout()
+	for range 2000 {
+		runaway.Did(plank, hewntest.Holds(1, 60))
+	}
+	emptyUpdate := hewntest.Workout().Build()
+	emptyUpdate["workout_id"] = oneOff.ID
+	for name, tc := range map[string]struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		"a one-off with no performances":           {"record_workout", hewntest.Workout().Build(), empty},
+		"a one-off with null performances":         {"record_workout", null, empty},
+		"a session's recap with no performances":   {"record_workout", hewntest.Workout().Session(1, 1).Build(), "invalid_input: performances: Week 1 Day 1 has 6 slots missing from the recap"},
+		"a correction that empties a one-off":      {"update_workout", emptyUpdate, empty},
+		"5,000 sets in one performance":            {"record_workout", hewntest.Workout().Did(plank, hewntest.Holds(5000, 60)).Build(), "invalid_input: performances[0].sets: the performance has 5000 sets; the limit is 50"},
+		"2,000 performances in one workout":        {"record_workout", runaway.Build(), "invalid_input: performances: the workout has 2000 performances; the limit is 50"},
+		"a session's recap with 51 sets in a slot": {"record_workout", hewntest.Week1Day1().Done(3, hewntest.Sets(51, 6, 80)).Build(), "invalid_input: performances[2].sets: the performance has 51 sets; the limit is 50"},
+	} {
+		// Then preview and commit both refuse it, naming the field
+		for _, res := range []hewntest.Result{aaron.Preview(t, tc.tool, tc.args), aaron.Call(t, tc.tool, tc.args)} {
+			if !res.IsError || !strings.HasPrefix(res.Text, tc.want) {
+				t.Errorf("%s: error %v, %.300s; want %s", name, res.IsError, res.Text, tc.want)
+			}
+		}
+	}
+	// And nothing is stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused recaps changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA56_UnlikelyValuesWarnAndAreStoredAsGiven(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program on 24 October 2026, with units in kg
+	clk := &clock{t: time.Date(2026, 10, 24, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When a recap of Week 1 Day 1 is dated 1900-01-01, benches 1e300 kg and weighs in at 1000 kg
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().On("1900-01-01").
+		Done(3, hewntest.Sets(3, 6, 1e300)).Bodyweight(1000).Build()))
+
+	// Then preview and commit warn about each, and the workout is stored as given
+	want := []string{
+		"the workout is dated 1900-01-01, more than a year before today (2026-10-24); the date may be a mistake",
+		"Flat BB Bench Press has a load over 500 kg; the value or its unit may be a mistake",
+		"bodyweight 1000 kg is outside 30–300 kg; the value or its unit may be a mistake",
+	}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if l := c.Record.Performances[2].Sets[0].Load; c.Record.PerformedOn != "1900-01-01" || l == nil || *l != 1e300 || c.Record.Bodyweight == nil || c.Record.Bodyweight.Value != 1000 {
+		t.Errorf("stored %s, bench load %v, bodyweight %+v", c.Record.PerformedOn, l, c.Record.Bodyweight)
+	}
+
+	// When a one-off today has a 1200 lb deadlift and a 50 lb bodyweight
+	c = committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Name("Deadlift"), hewntest.Reps(1200, 5).With("load_unit", "lb")).Bodyweight(50, "lb").Build()))
+
+	// Then the warnings give the limits in pounds
+	want = []string{
+		"Deadlift has loads in lb, but the profile's units are kg",
+		"Deadlift has a load over 1100 lb; the value or its unit may be a mistake",
+		"bodyweight 50 lb is outside 66–660 lb; the value or its unit may be a mistake",
+	}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 }
