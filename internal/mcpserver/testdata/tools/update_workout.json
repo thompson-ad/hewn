@@ -202,6 +202,10 @@
         "description": "the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future",
         "type": "string"
       },
+      "program_id": {
+        "description": "the program the session belongs to (prg_…), as a preview's record.program_id shows it: the active program, or in update_workout the workout's own; a recap naming another is refused; absent for a one-off",
+        "type": "string"
+      },
       "session": {
         "additionalProperties": false,
         "description": "the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session",

@@ -12,6 +12,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
+- When you commit a recap against a session, add the preview's record.program_id as program_id. It is the
+  one argument you add after a preview: it stores nothing new, and if another program became active since,
+  the write is refused instead of landing there, so preview again.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
   update_workout replaces the whole record.

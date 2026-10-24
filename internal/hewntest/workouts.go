@@ -73,6 +73,13 @@ func (b *WorkoutBuilder) Ordinal(n int) *WorkoutBuilder {
 	return b
 }
 
+// ProgramID names the program the recap's session belongs to, as a
+// preview's record.program_id gives it.
+func (b *WorkoutBuilder) ProgramID(id string) *WorkoutBuilder {
+	b.args["program_id"] = id
+	return b
+}
+
 // On sets performed_on.
 func (b *WorkoutBuilder) On(date string) *WorkoutBuilder {
 	b.args["performed_on"] = date
