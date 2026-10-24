@@ -24,7 +24,7 @@ type getProgressionIn struct {
 	MovementID string `json:"movement_id,omitzero" jsonschema:"one of the user's movement ids (mov_…); give this, name or family"`
 	Name       string `json:"name,omitzero" jsonschema:"a name or alias of one of the user's movements; give this, movement_id or family"`
 	Family     string `json:"family,omitzero" jsonschema:"a library family: every movement of the user's linked to an entry in it; give this, movement_id or name"`
-	Limit      int    `json:"limit,omitzero" jsonschema:"how many performances to return, 1–100; default 10"`
+	Limit      int    `json:"limit,omitzero" jsonschema:"how many performances to return, 1–100; 0 or omitted: 10"`
 	Since      string `json:"since,omitzero" jsonschema:"only performances done on or after this local date, YYYY-MM-DD"`
 }
 

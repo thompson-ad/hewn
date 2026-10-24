@@ -580,7 +580,7 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
   - Linking to an entry already linked by another of the user's movements is allowed with a warning (*two movements now share this entry; names matching it will be ambiguous*).
 - **`skip_session(session, skipped=true, reason?)`**: active program only. With `skipped=true`, a session that has a workout is `conflict`; a `before_resume` or already-skipped session is `conflict`. With `skipped=false`, the skip is removed; none → `not_found`. The effects are `Skips <session>[ (<reason>)]` or `Unskips <session>`, then the next session only when it changes, as for the other writes (decision 0034).
   - **In a rotation** the skip is a `rotation_skips` row dated today and counts for the current pass only (§5.4). A session done or skipped in the current pass is `conflict`. With `skipped=false`, every skip of the session in the current pass is removed, or, while the current pass is still empty, the skip of it that finished the last pass, which returns the rotation to that pass (`Returns to pass N: …`); none → `not_found`, with a hint saying which skips can be removed. The skip's position is read back after the write.
-- **`update_profile(mode, body?, units?, timezone?)`**: `replace` sets body to the input (required, may be empty); `append` sets body to trimmed old + `\n\n` + trimmed input. `units` ∈ {kg, lb}; `timezone` must be accepted by `time.LoadLocation`.
+- **`update_profile(mode?, body?, units?, timezone?)`**: `replace` sets body to the input (required, may be empty); `append` sets body to trimmed old + `\n\n` + trimmed input. `units` ∈ {kg, lb}; `timezone` must be accepted by `time.LoadLocation`. `mode` is needed only with a body: without one, only the units and timezone change. A body without a mode is `invalid_input: mode: give replace or append with a body`, and a call with nothing to change is `invalid_input` on `arguments` (A61, decision 0046).
 
 ### 5.7 Dates, units, bodyweight
 
@@ -641,6 +641,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 - **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. A call whose arguments the input schema refuses gets the same shape, naming the field and what it takes, e.g. `invalid_input: history: must be an integer, not the string "two" Next: give an integer: how many last performances…` (decision 0037). Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `internal` (message includes a request id that is also logged). Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
   Every error a write tool returns ends its message with `Nothing was changed.`, before any hint: `invalid_input: performed_on: 2999-01-01 is in the future: today is 2026-10-24 in UTC. Nothing was changed. Next: use the date the workout was done, today or earlier`. That covers the commit (`render`, from the tool's kind), a refusal by its schema (`checkArguments`), and its preview (`preview_write` says what the write would, as decision 0037 requires). It is always true, because a commit's error comes from before or inside its one `db.Write`, which then rolls back, and a preview never writes. So an agent never has to read back to see whether a failed write landed. A panic's `internal` error doesn't carry it, because the recovery middleware also catches a panic after the commit (in shaping the output). A read's errors don't carry it, and neither does `preview_write`'s refusal of its own `tool` (A57, decision 0045).
 - **JSON tags**: every optional input is tagged `omitzero` (otherwise the SDK marks it required). Optional outputs that may be absent use `omitzero`. Outputs always present but possibly null are pointers without omit, and their enum schemas include `null`.
+- **Zero is not absent where numbering starts at 1.** An `omitzero` integer reads 0 as left out, so the argument check refuses an explicit 0 in a `SessionRef`'s `ordinal`, `week` or `day`, wherever one appears (`session`, `resume_at`), and in a performance's `slot`, once the schema has accepted the call: `invalid_input: performances[0].slot: slots start at 1, not 0 Next: give the slot's position as get_next_session lists it; an added performance has no slot`. The call and its preview say the same. Where 0 has always meant the default (`history`, every `limit`, `get_program`'s `week`), it still does, which is the contract-safe reading, and each of those fields' descriptions says `0 or omitted: …` (A62, decision 0046).
 - **Annotations** come from the tool's Kind and, for a write, its `idempotent` flag. Every tool has a `Title`:
 
   | Kind | ToolAnnotations |
@@ -660,7 +661,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 
 ```ts
 type ID = string; type LocalDate = string                       // "YYYY-MM-DD"
-type SessionRef = { ordinal?: number, week?: number, day?: number }   // give ordinal, or week + day; both forms together is invalid_input
+type SessionRef = { ordinal?: number, week?: number, day?: number }   // give ordinal, or week + day; both forms together is invalid_input; each from 1, and an explicit 0 is invalid_input
 type SessionOut = { ordinal: number, week: number | null, day: number | null, title: string | null }
 type MeasureUnit = "reps" | "seconds"; type LoadUnit = "kg" | "lb"; type Side = "left" | "right" | "none"
 type Laterality = "bilateral" | "unilateral" | "alternating"; type Status = "done" | "swapped" | "dropped" | "added"
@@ -711,7 +712,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
   - Out: `Committed<ImportPlan & {program: {id, title, library_version}, movements_created: {linked, unlinked}, aliases_added}> & {position}`
   - Preview `record` is the `ImportPlan`. There is no slot listing in either.
 - **`get_program`** — Read.
-  - In: `{week?: number, include_source_document?: boolean}`
+  - In: `{week?: number (0 or omitted: the overview alone), include_source_document?: boolean}`
   - Out:
     ```ts
     { status: "ok" | "no_active_program",
@@ -733,7 +734,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 - **`update_workout`** — WriteDestructive. In: `WorkoutIn & {workout_id}`. Out: as `record_workout`. A one-off stays a one-off, and a workout against a session keeps one (§5.5).
 - **`delete_workout`** — WriteDestructive. In: `{workout_id}`. Out: `Committed<WorkoutOut> & {position}`.
 - **`get_workout`** — Read. In: `{workout_id}`. Out: `WorkoutOut`.
-- **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (default 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
+- **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (0 or omitted: 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
 
 **Session read and history**
 
@@ -741,7 +742,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
   > Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.
 
-  - In: `{session?: SessionRef, history?: 1..5 (default 2)}`
+  - In: `{session?: SessionRef, history?: 1..5 (0 or omitted: 2)}`
   - Out:
     ```ts
     { status: "ok" | "no_active_program" | "program_complete",
@@ -753,18 +754,18 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
     ```
   - `last_performances` holds the slot movement's history across any program and one-offs (`session: null`), newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
   - A rotation is never `program_complete`. Its session's `completed` is for the current pass.
-- **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (default 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
+- **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (0 or omitted: 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
 
 **Movements and library**
 
 - **`list_movements`** — Read. In: `{query?}`. Out: `{total, movements: [{id, name, aliases, laterality, rep_unit, library: LibraryBrief | null, performance_count, last_performed_on: LocalDate | null}]}`.
-- **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (default 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`.
+- **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (0 or omitted: 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`.
 - **`link_movement`** — Write. In: `{movement_id, library_id: string | null}`. Out: `Committed<MovementBrief & {aliases}>`.
 
 **Profile**
 
 - **`get_profile`** — Read. In: `{}`. Out: `Profile`.
-- **`update_profile`** — WriteDestructive. Its description notes that the profile holds standing rules only and is kept condensed; the manual carries the rule. In: `{mode: "replace" | "append", body?, units?, timezone?}`. Out: `Committed<Profile>`.
+- **`update_profile`** — WriteDestructive. Its description notes that the profile holds standing rules only and is kept condensed; the manual carries the rule. In: `{mode?: "replace" | "append" (needed with body), body?, units?, timezone?}`. Out: `Committed<Profile>`.
 
 ---
 
@@ -1181,6 +1182,8 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A58 | §2.4 | `idempotentHint` is true on exactly `update_workout`, `delete_workout` and `link_movement`. Each one, sent again with the same arguments, changes nothing a user reads (apart from a correction's `updated_at` and performance ids), and the repeated delete says the workout may have been deleted. `record_workout`, `import_program` and `update_profile` write again. `skip_session`, in a one-day rotation, skips again in the next pass. |
 | A59 | §5.1 | An import whose week numbers skip, or whose day numbers skip within a week or a rotation, warns in the preview and the commit (`weeks 2–4 are missing`, `Week 5 has no Day 1 or Day 2`, with the line) and still imports. A day whose only table was ignored is `invalid_input` saying which table and why (`no prescription column …`). `resume_at` by week and day on a rotation is `invalid_input` whose hint gives the session's ordinal. |
 | A60 | §5.1 | A byte-order mark before the title, HTML tags around a name and an escaped `\|` inside one are read as written: the document's title, the name without its tags, and one cell `Curl \| Hammer`. The source is still kept byte for byte, mark and all. |
+| A61 | §5.6 | `update_profile` without `mode` changes only the units or timezone, in the preview and the commit, and leaves the body. A body without a mode is `invalid_input: mode: give replace or append with a body`; nothing to change is `invalid_input` on `arguments`. |
+| A62 | §7.2 | An explicit 0 where numbering starts at 1 (`performances[].slot`; a `session`'s or `resume_at`'s `ordinal`, `week` or `day`) is `invalid_input` saying it starts at 1, not 0, through the call and `preview_write` alike. A 0 in `history`, a `limit` or `get_program`'s `week` answers as the field left out does, and each of those fields' descriptions says `0 or omitted: …`. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

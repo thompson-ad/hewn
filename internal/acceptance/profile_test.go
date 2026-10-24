@@ -190,3 +190,57 @@ func TestA21_TodayIsTheProfileTimezonesDate(t *testing.T) {
 		t.Errorf("the 14th = %+v", res)
 	}
 }
+
+func TestA61_UpdateProfileNeedsAModeOnlyWithABody(t *testing.T) {
+	t.Parallel()
+	// Given a user whose profile has a body
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	body := "## Gyms\n- Home: rack, barbell."
+	aaron.Decode(t, "update_profile", map[string]any{"mode": "replace", "body": body}, &profileCommitted{})
+
+	// When they preview, then commit, a change of timezone alone, with no mode
+	tz := map[string]any{"timezone": "Pacific/Pago_Pago"}
+	var pre importPreview
+	decode(t, aaron.Preview(t, "update_profile", tz), &pre)
+	var set profileCommitted
+	decode(t, aaron.Call(t, "update_profile", tz), &set)
+
+	// Then the timezone changes and the body stays, and both say only that
+	want := []string{"Sets timezone to Pacific/Pago_Pago (was UTC)"}
+	if diff := cmp.Diff(want, pre.Effects); diff != "" {
+		t.Errorf("preview effects (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, set.Effects); diff != "" {
+		t.Errorf("commit effects (-want +got):\n%s", diff)
+	}
+	if set.Record.Timezone != "Pacific/Pago_Pago" || set.Record.Body != body {
+		t.Errorf("record = %+v, want the new timezone and the same body", set.Record)
+	}
+
+	// When they send a body without a mode, or nothing at all
+	var before profileOut
+	aaron.Decode(t, "get_profile", nil, &before)
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"a body without a mode": {map[string]any{"body": "- Knees: no deep lunges."},
+			"invalid_input: mode: give replace or append with a body. Nothing was changed. Next: "},
+		"nothing to change": {map[string]any{},
+			"invalid_input: arguments: there is nothing to change. Nothing was changed. Next: give body with mode replace or append, or units or timezone"},
+	} {
+		for _, res := range []hewntest.Result{aaron.Preview(t, "update_profile", tc.args), aaron.Call(t, "update_profile", tc.args)} {
+			// Then it is invalid, previewed or not
+			if !res.IsError || !strings.HasPrefix(res.Text, tc.want) {
+				t.Errorf("%s: %+v, want %s", name, res, tc.want)
+			}
+		}
+	}
+	// And the profile is unchanged
+	var after profileOut
+	aaron.Decode(t, "get_profile", nil, &after)
+	if diff := cmp.Diff(before, after); diff != "" {
+		t.Errorf("profile changed (-before +after):\n%s", diff)
+	}
+}

@@ -191,7 +191,7 @@ type SetOut struct {
 
 // PerformanceIn is one movement done, swapped, dropped or added in a recap.
 type PerformanceIn struct {
-	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session; required unless added, absent when added"`
+	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session, from 1; required unless added, absent when added"`
 	Status   PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped for another movement, dropped, or added with no slot"`
 	Movement *MovementRef      `json:"movement,omitzero" jsonschema:"the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped"`
 	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped or dropped; optional for added work; absent when done"`

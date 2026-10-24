@@ -45,7 +45,7 @@
         "type": "string"
       },
       "limit": {
-        "description": "how many entries to return, 1–50; default 20",
+        "description": "how many entries to return, 1–50; 0 or omitted: 20",
         "type": "integer"
       },
       "movement_pattern": {

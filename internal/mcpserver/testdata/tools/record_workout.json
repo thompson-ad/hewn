@@ -174,7 +174,7 @@
               ]
             },
             "slot": {
-              "description": "the slot's position in the session; required unless added, absent when added",
+              "description": "the slot's position in the session, from 1; required unless added, absent when added",
               "type": "integer"
             },
             "status": {
@@ -207,7 +207,7 @@
         "description": "the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session",
         "properties": {
           "day": {
-            "description": "the session's day within its week; give with week",
+            "description": "the session's day within its week, from 1; give with week",
             "type": "integer"
           },
           "ordinal": {
@@ -215,7 +215,7 @@
             "type": "integer"
           },
           "week": {
-            "description": "the session's week; give with day",
+            "description": "the session's week, from 1; give with day",
             "type": "integer"
           }
         },

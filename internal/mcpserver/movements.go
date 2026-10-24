@@ -83,7 +83,7 @@ type searchLibraryIn struct {
 	MovementPattern    string               `json:"movement_pattern,omitzero" jsonschema:"a movement pattern, such as hinge or vertical_pull"`
 	UsesEquipment      training.Equipment   `json:"uses_equipment,omitzero" jsonschema:"only entries that use this equipment"`
 	AvailableEquipment []training.Equipment `json:"available_equipment,omitzero" jsonschema:"the equipment a gym has: only entries that need nothing else (bodyweight is always available)"`
-	Limit              int                  `json:"limit,omitzero" jsonschema:"how many entries to return, 1–50; default 20"`
+	Limit              int                  `json:"limit,omitzero" jsonschema:"how many entries to return, 1–50; 0 or omitted: 20"`
 }
 
 // searchLibraryOut is search_library's output (design §7.4).

@@ -12,8 +12,8 @@ import (
 // (design §7.3). Outputs never return one; they return SessionOut.
 type SessionRef struct {
 	Ordinal int `json:"ordinal,omitzero" jsonschema:"the session's position in program order, from 1; give this, or week and day"`
-	Week    int `json:"week,omitzero" jsonschema:"the session's week; give with day"`
-	Day     int `json:"day,omitzero" jsonschema:"the session's day within its week; give with week"`
+	Week    int `json:"week,omitzero" jsonschema:"the session's week, from 1; give with day"`
+	Day     int `json:"day,omitzero" jsonschema:"the session's day within its week, from 1; give with week"`
 }
 
 // Check validates the ref's form: an ordinal alone, or a week and a day

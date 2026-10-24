@@ -76,12 +76,63 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 func (in inputSchema) check(args map[string]any) *training.Error {
 	err := in.resolved.Validate(args)
 	if err == nil {
-		return nil
+		return zero(in.resolved.Schema(), args, at{owner: in.tool})
 	}
 	if e := explain(in.resolved.Schema(), args, at{owner: in.tool}); e != nil {
 		return e
 	}
 	return training.Invalid("arguments", err.Error()).WithHint("check them against the tool's input schema")
+}
+
+// zero finds an explicit 0 in a field numbered from 1, which the handler
+// would read as left out (the field is omitzero): a session reference's
+// ordinal, week or day, wherever one appears, and a performance's slot. A
+// 0 that means a default (history, a limit, get_program's week) is not
+// one of these, and passes. The schema can't say this without a keyword
+// explain doesn't know, so it runs after the validator has accepted the
+// arguments (design §7.2).
+func zero(s *jsonschema.Schema, v any, a at) *training.Error {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			p := s.Properties[name]
+			if p == nil {
+				continue
+			}
+			if n, ok := v[name].(float64); ok && n == 0 {
+				if numbers, hint := fromOne(s, name); numbers != "" {
+					return a.field(name, "").invalid(numbers+" start at 1, not 0", hint)
+				}
+			}
+			if e := zero(p, v[name], a.field(name, p.Description)); e != nil {
+				return e
+			}
+		}
+	case []any:
+		if s.Items != nil {
+			for i, item := range v {
+				if e := zero(s.Items, item, a.item(i, "")); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// fromOne says whether field name of an object with schema s is numbered
+// from 1: what it numbers, and the hint; "" if it isn't.
+func fromOne(s *jsonschema.Schema, name string) (numbers, hint string) {
+	sessionRef := slices.Equal(slices.Sorted(maps.Keys(s.Properties)), []string{"day", "ordinal", "week"})
+	switch {
+	case sessionRef && name == "ordinal":
+		return "ordinals", "give the session's ordinal as get_program lists it, or its week and day"
+	case sessionRef && (name == "week" || name == "day"):
+		return name + "s", "give the session's week and day as get_program lists them, or its ordinal"
+	case name == "slot":
+		return "slots", "give the slot's position as get_next_session lists it; an added performance has no slot"
+	}
+	return "", ""
 }
 
 // at is where explain is in the arguments.

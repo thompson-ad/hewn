@@ -10,7 +10,7 @@
     "additionalProperties": false,
     "properties": {
       "history": {
-        "description": "how many last performances to return per slot, 1–5; default 2",
+        "description": "how many last performances to return per slot, 1–5; 0 or omitted: 2",
         "type": "integer"
       },
       "session": {
@@ -18,7 +18,7 @@
         "description": "a session to read instead of the next one, by ordinal or by week and day",
         "properties": {
           "day": {
-            "description": "the session's day within its week; give with week",
+            "description": "the session's day within its week, from 1; give with week",
             "type": "integer"
           },
           "ordinal": {
@@ -26,7 +26,7 @@
             "type": "integer"
           },
           "week": {
-            "description": "the session's week; give with day",
+            "description": "the session's week, from 1; give with day",
             "type": "integer"
           }
         },

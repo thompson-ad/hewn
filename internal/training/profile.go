@@ -26,7 +26,7 @@ var ProfileModes = []ProfileMode{ProfileReplace, ProfileAppend}
 
 // ProfileUpdate is update_profile's input (design §5.6, §7.4).
 type ProfileUpdate struct {
-	Mode     ProfileMode `json:"mode" jsonschema:"replace sets the body to body; append adds body after the current body and a blank line"`
+	Mode     ProfileMode `json:"mode,omitzero" jsonschema:"replace sets the body to body; append adds body after the current body and a blank line; needed only with body"`
 	Body     *string     `json:"body,omitzero" jsonschema:"markdown: the whole new body for replace (required, may be empty), or the text to add for append"`
 	Units    LoadUnit    `json:"units,omitzero" jsonschema:"the default unit for loads and bodyweight; unchanged when omitted"`
 	Timezone string      `json:"timezone,omitzero" jsonschema:"an IANA time zone name such as Europe/London; unchanged when omitted"`
@@ -43,12 +43,22 @@ type ProfilePlan struct {
 // PlanProfile applies u to the current profile at now (design §5.6): replace
 // sets the body to the input exactly; append sets it to the trimmed old body,
 // a blank line, and the trimmed input. Units must be kg or lb and the
-// timezone a name time.LoadLocation accepts. Error fields are the tool's
-// input names.
+// timezone a name time.LoadLocation accepts. Without a mode only the units
+// and timezone change, so a mode is needed only with a body. Error fields
+// are the tool's input names.
 func PlanProfile(current Profile, u ProfileUpdate, now time.Time) (ProfilePlan, *Error) {
 	p := ProfilePlan{Profile: current}
 	p.Profile.UpdatedAt = Timestamp(now)
 	switch u.Mode {
+	case "":
+		if u.Body != nil {
+			return ProfilePlan{}, Invalid("mode", "give replace or append with a body").
+				WithHint("replace sets the whole body to body; append adds body after it")
+		}
+		if u.Units == "" && u.Timezone == "" {
+			return ProfilePlan{}, Invalid("arguments", "there is nothing to change").
+				WithHint("give body with mode replace or append, or units or timezone")
+		}
 	case ProfileReplace:
 		if u.Body == nil {
 			return ProfilePlan{}, Invalid("body", "replace needs the whole new body (it may be empty)").

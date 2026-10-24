@@ -119,6 +119,8 @@ Warnings are Hewn's channel for this and cost nothing to ignore.
 
 **Fixed in part (#3), decision 0044:** a reason is optional for added work everywhere, as in a one-off. Covered by A17. `update_profile`'s `mode` is S03 of the hardening run.
 
+**Fixed (S03), decision 0046:** `update_profile`'s `mode` is optional and needed only with a body; without one, only the units and timezone change. A body without a mode is `invalid_input: mode: give replace or append with a body`. Covered by A61.
+
 ### 9. Zero is read as "absent"
 
 Because of `omitzero`, a 0 is indistinguishable from an absent field, which gives misleading errors and silent defaults:
@@ -129,6 +131,8 @@ Because of `omitzero`, a 0 is indistinguishable from an absent field, which give
 - `history: 0` and `limit: 0` use the defaults.
 
 In each case the agent did give the field, and is told it didn't. **Fix:** pointer fields with `omitzero`, so 0 is seen and refused: `slot: 0 is not a slot: slots start at 1`.
+
+**Fixed (S03), decision 0046:** an explicit 0 where numbering starts at 1 (`performances[].slot`; a `session`'s or `resume_at`'s `ordinal`, `week` or `day`) is refused for what it is, `slots start at 1, not 0`, by the argument check, so the call and its preview say the same. Pointer fields would have retyped the inputs, which the contract guard refuses. Where 0 has always meant the default (`history`, every `limit`, `get_program`'s `week`), it still does, and each field's description says `0 or omitted: …`. Covered by A62.
 
 ### 10. Import gaps that look like truncation
 
