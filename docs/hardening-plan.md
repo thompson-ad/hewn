@@ -208,7 +208,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 
 | Slice | Phase | Done | Note |
 |---|---|---|---|
-| S01 Harness for chaos | P1 | | |
+| S01 Harness for chaos | P1 | ✓ | `scripts/chaos-proxy.mjs` and `scripts/load.mjs`; the agent-qa skill documents them; QA part 9 (9.1–9.3, the dropped write); findings 5–8 marked for #3. |
 | S02 Import gaps and messages | P1 | | |
 | S03 Inputs that mean what they say | P1 | | |
 | S04 No control characters | P1 | | |

@@ -87,11 +87,15 @@ A one-off with **5,000 sets** in one performance previews fine, and so does one 
 
 **Fix:** cap sets per performance (for example 50) and performances per workout (for example 50), in the house style: `the performance has 5000 sets; the limit is 50`.
 
+**Fixed (#3), decision 0044:** a workout has at most 50 performances and a performance at most 50 sets, refused in the house wording in the preview and the commit. Covered by A55.
+
 ### 6. An empty workout commits
 
 `record_workout {gym: "Home", performances: []}`, or `performances: null` (the schema allows `null`), commits a one-off with nothing in it. I did this by accident during the run, and it is still in the scratch database.
 
 **Fix:** `invalid_input: performances: a workout needs at least one performance`.
+
+**Fixed (#3), decision 0044:** a recap with `performances: []` or `null`, and a correction that empties a one-off, is refused with that message in the preview and the commit. Covered by A55.
 
 ### 7. No plausibility warnings
 
@@ -105,11 +109,15 @@ Warnings are Hewn's channel for this and cost nothing to ignore.
 - a date before the program was imported, or more than a year ago
 - negative load on a movement whose library equipment includes no `bodyweight`, `band` or `machine`
 
+**Fixed in part (#3), decision 0044:** a load over 500 kg (1100 lb), a bodyweight outside 30–300 kg (66–660 lb) and a date more than a year back warn, and the workout is stored as given. Covered by A56. The three checks that need more data (3× the movement's best, a date before the import, a negative load on a movement that can't be assisted) are S07 of the hardening run.
+
 ### 8. The tool contract forces the agent to invent data
 
 **Added work against a session needs a `reason`.** The user said "also threw in hanging leg raises", the agent sent `reason: "preference"`, and nobody had said that. One-offs already make the reason optional. **Fix:** make it optional for added work everywhere.
 
 **`update_profile` requires `mode`, even to change only the timezone.** The agent sent `{mode: "append", body: null, timezone: …}`. **Fix:** make `mode` optional when `body` is absent.
+
+**Fixed in part (#3), decision 0044:** a reason is optional for added work everywhere, as in a one-off. Covered by A17. `update_profile`'s `mode` is S03 of the hardening run.
 
 ### 9. Zero is read as "absent"
 
@@ -202,6 +210,8 @@ Describe-don't-instruct (decision 0015) still holds. These are facts a descripti
 - **A single inspector call does `initialize`, `notifications/initialized`, `GET` (405) and `tools/list` before the `tools/call`.** That's 4 requests and about 30 KB of tool definitions per call, which matters if `qa-tool.sh` is ever used for load.
 - **The inspector can't send a large argument**, because of the argv limit (`E2BIG` above about 1 MB). Size tests need the raw client.
 - The chaos proxy (drop-after-commit, 502 mode) was the most useful single tool. A `--chaos` mode in `qa-tool.sh`, or a `scripts/chaos-proxy`, would let `docs/qa-script.md` test retry-after-timeout for real instead of by prose.
+
+**Fixed (S01):** the harness is in the repo. `scripts/chaos-proxy.mjs` passes, drops a call's response after the server has answered it (`drop-after:<tool>`, once), or answers 502 (`down`), by a mode file read on every request. `scripts/load.mjs` is the raw JSON-RPC client: one call sent as given, in either era, with `@file:` values for sizes past argv, and the read, write, import, mixed, abort and sustained bursts with p50/p95/max per tool and outcome. `load.mjs` reads the token from `build/dev/token` and never prints it; the proxy forwards the caller's `Authorization` header and never reads the token. The `agent-qa` skill documents the proxy with `HEWN_QA_URL`, the inspector's coercion and argv limits, and when to use the raw client. `docs/qa-script.md` part 9 tests the dropped write for real.
 
 ## Suggested order
 
