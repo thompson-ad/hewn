@@ -29,6 +29,11 @@
 // structuredContent (exit 0), TOOL ERROR and the text (exit 1), or what came
 // back instead of a result (exit 2).
 //
+// Every call is the dev account's, and the server limits an account to 60
+// calls at once and 10 a second (decision 0051), so at the defaults most of
+// a burst is rate_limited. For load numbers, start the server with
+// HEWN_RATE_BURST and HEWN_RATE_PER_SECOND raised (say 1000000).
+//
 // Every write is real: point it at a scratch database. The URL must be a
 // loopback address. Environment: HEWN_QA_URL (default
 // http://127.0.0.1:8080/mcp), HEWN_QA_ERA (legacy or modern; default legacy),

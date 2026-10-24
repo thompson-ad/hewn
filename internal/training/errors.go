@@ -5,8 +5,8 @@ import "strings"
 // Code classifies an Error. The set is design §7.2's: a code is added there
 // first, and never removed. invalid_input, not_found, conflict,
 // no_active_program and forbidden are about the call, which needs changing
-// before it is sent again; busy says only to wait and send it again
-// unchanged; internal names a request id (decision 0050).
+// before it is sent again; busy and rate_limited say only to wait and send
+// it again unchanged (decisions 0050, 0051); internal names a request id.
 type Code string
 
 // The error codes an agent can see.
@@ -17,6 +17,7 @@ const (
 	CodeNoActiveProgram Code = "no_active_program"
 	CodeForbidden       Code = "forbidden"
 	CodeBusy            Code = "busy"
+	CodeRateLimited     Code = "rate_limited"
 	CodeInternal        Code = "internal"
 )
 
@@ -86,6 +87,14 @@ func Forbidden(message string) *Error {
 // same call can be sent again unchanged.
 func Busy() *Error {
 	return &Error{Code: CodeBusy, Message: "the server is busy with other writes", Hint: "retry in a few seconds"}
+}
+
+// RateLimited is the error of a tool call over its account's rate, which
+// regains perSecond calls each second (decision 0051). The call never ran,
+// so it can be sent again unchanged once the account has waited.
+func RateLimited(perSecond float64) *Error {
+	return &Error{Code: CodeRateLimited, Message: "too many calls from this account (over " + number(perSecond) + " a second)",
+		Hint: "wait a few seconds, then retry"}
 }
 
 // Internal is an internal error carrying the request id that is also logged.

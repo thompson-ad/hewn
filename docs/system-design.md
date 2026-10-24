@@ -182,7 +182,7 @@ hewn/
 │   ├── mcpserver/
 │   │   ├── server.go                    Config; New(cfg, db, lib, verifier, now, log) http.Handler
 │   │   ├── routes.go                    every route (§10.2)
-│   │   ├── middleware.go                HTTP request log; MCP receiving middleware: recover, log
+│   │   ├── middleware.go                HTTP request log; MCP receiving middleware: recover, log, rate limit
 │   │   ├── arguments.go                 checkArguments: the input-schema check in Hewn's words, before the SDK's (decision 0037)
 │   │   ├── tool.go                      addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering);
 │   │   │                                addWriteTool, the preview_write registry and dispatcher (§6)
@@ -624,7 +624,7 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
 ```go
 srv := mcp.NewServer(&mcp.Implementation{Name: "hewn", Version: version},
 	&mcp.ServerOptions{Instructions: manualText, Logger: log})
-srv.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.checkArguments) // first = outermost
+srv.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.rateLimit, s.checkArguments) // first = outermost
 mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 	&mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 2 << 20, PropagateRequestCancellation: true,
 		DisableLocalhostProtection: !cfg.LocalhostProtection}) // off in production behind Caddy (§2, decision 0018)
@@ -634,13 +634,14 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 
 - One shared server serves every request.
 - Recovery turns a panic into an `internal` tool error with a request id, logged with its stack. The server keeps serving.
+- `rateLimit` refuses a `tools/call` over its account's rate before any work: a token bucket per token subject, `Config.RateBurst` calls at once (60) regaining `Config.RatePerSecond` a second (10). The refusal is `rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry`, with `Nothing was changed.` for a write (decision 0051).
 - `checkArguments` validates a `tools/call`'s arguments against the tool's resolved input schema before the SDK does, and answers a refusal with an `invalid_input` tool error naming the field (decision 0037).
 
 ### 7.2 Conventions
 
 - **Tool order**: `tools/list` is served sorted by name. A per-tool contract snapshot (name, title, annotations, description, input and output schemas) is checked against `internal/mcpserver/testdata/tools/<name>.json`. Regenerate with `HEWN_UPDATE_GOLDEN=1` (`make golden`).
 - **Results**: typed `Out` structs. The SDK fills `structuredContent` and the JSON text block; a test asserts `content[0].text` decodes to `structuredContent`.
-- **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. A call whose arguments the input schema refuses gets the same shape, naming the field and what it takes, e.g. `invalid_input: history: must be an integer, not the string "two" Next: give an integer: how many last performances…` (decision 0037). Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `busy` (a write that couldn't have the writer within `Config.WriteWait`, 5 s by default: `busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds`; the same call may be sent again unchanged, decision 0050), `internal` (message includes a request id that is also logged). A code is added here first and never removed. Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
+- **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. A call whose arguments the input schema refuses gets the same shape, naming the field and what it takes, e.g. `invalid_input: history: must be an integer, not the string "two" Next: give an integer: how many last performances…` (decision 0037). Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `busy` (a write that couldn't have the writer within `Config.WriteWait`, 5 s by default: `busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds`; the same call may be sent again unchanged, decision 0050), `rate_limited` (a call over its account's rate, §7.1; sent again unchanged once the account has waited, decision 0051), `internal` (message includes a request id that is also logged). A code is added here first and never removed. The request log has one more, `cancelled`, for a call whose client gave up: its request's context ended, so it is logged at info as `request cancelled by the client`, never as an error or `internal` (decision 0051). Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
   Every error a write tool returns ends its message with `Nothing was changed.`, before any hint: `invalid_input: performed_on: 2999-01-01 is in the future: today is 2026-10-24 in UTC. Nothing was changed. Next: use the date the workout was done, today or earlier`. That covers the commit (`render`, from the tool's kind), a refusal by its schema (`checkArguments`), and its preview (`preview_write` says what the write would, as decision 0037 requires). It is always true, because a commit's error comes from before or inside its one `db.Write`, which then rolls back, and a preview never writes. So an agent never has to read back to see whether a failed write landed. A panic's `internal` error doesn't carry it, because the recovery middleware also catches a panic after the commit (in shaping the output). A read's errors don't carry it, and neither does `preview_write`'s refusal of its own `tool` (A57, decision 0045).
 - **JSON tags**: every optional input is tagged `omitzero` (otherwise the SDK marks it required). Optional outputs that may be absent use `omitzero`. Outputs always present but possibly null are pointers without omit, and their enum schemas include `null`.
 - **Zero is not absent where numbering starts at 1.** An `omitzero` integer reads 0 as left out, so the argument check refuses an explicit 0 in a `SessionRef`'s `ordinal`, `week` or `day`, wherever one appears (`session`, `resume_at`), and in a performance's `slot`, once the schema has accepted the call: `invalid_input: performances[0].slot: slots start at 1, not 0 Next: give the slot's position as get_next_session lists it; an added performance has no slot`. The call and its preview say the same. Where 0 has always meant the default (`history`, every `limit`, `get_program`'s `week`), it still does, which is the contract-safe reading, and each of those fields' descriptions says `0 or omitted: …` (A62, decision 0046).
@@ -925,6 +926,7 @@ Read through an injected `getenv`, defaults from `cmp.Or`. Invalid configuration
 | `OAUTH_JWKS_URL` | `$OAUTH_ISSUER/oauth2/jwks` | |
 | `HEWN_DEV_TOKEN`, `HEWN_DEV_SUBJECT` | — | development only |
 | `HEWN_LOG_LEVEL` | `info` | |
+| `HEWN_RATE_BURST`, `HEWN_RATE_PER_SECOND` | 60, 10 | The per-account rate limit (§7.1, decision 0051): calls at once (a whole number, at least 1) and regained a second (above 0). Unset in production; a load run raises both. |
 
 ### 10.2 HTTP (`routes.go`)
 
@@ -936,7 +938,7 @@ Read through an injected `getenv`, defaults from `cmp.Or`. Invalid configuration
 | `GET /{$}` | none | 200 `text/html`: the embedded `landing.html`, rendered once at startup with the MCP URL (decision 0020). What Hewn is, how to add the connector in Claude and ChatGPT, the MCP URL, a link to the repo. No scripts, no user data; cached for an hour. It is documentation at the front door, not a UI (decision 0014). |
 
 - `http.Server` timeouts: ReadHeader 10s, Read 30s, Write 30s, Idle 120s.
-- The request log is `slog` JSON: method, path, status, duration, user id, tool, code and request id.
+- The request log is `slog` JSON: method, path, status, duration, user id, tool, code and request id. A call the client cancelled is coded `cancelled` and logged at info, never as an error (decision 0051).
 
 ### 10.3 SQLite
 
@@ -1202,6 +1204,8 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A66 | §5.3 | A load over 3× the movement's heaviest recorded load warns, naming it, and 3× exactly doesn't; a correction isn't compared with the load it corrects. A workout against a session dated before its program was imported warns, and a one-off doesn't. A negative load on the bench press warns that it can't be assisted, and on a pull-up it doesn't. Each in the preview and the commit, and the workout is stored as given. |
 | A67 | §5.3, §6 | A one-off's commit, and its correction's and delete's, carries the active program's position exactly as the session read gives it, unmoved, in a weekly program (a session done, one skipped) and in a rotation; the commit says what the preview did. A one-off loads no program to plan it (§5.5 step 1). |
 | A68 | §2.4, §7.2 | While another write holds the writer past `Config.WriteWait`, a one-off, a session's recap, a skip and a profile change are each `busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds`, logged with code `busy`, never `internal`; their previews still answer, and no row changes. Once the writer is free, the same call commits. |
+| A69 | §7.1 | An account that has made its burst of calls is refused, `rate_limited: too many calls from this account (over 2 a second) Next: wait a few seconds, then retry` for a read and a preview, with `Nothing was changed.` before `Next:` for a write; nothing is stored, the request line is coded `rate_limited`, `tools/list` still answers, and another account isn't limited. After waiting, its calls answer again. |
+| A70 | §10.2 | A write whose client gives up while it waits for the writer is logged at info as `request cancelled by the client` with its tool and request id, its request line is coded `cancelled`, nothing is logged at ERROR, and nothing is stored. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

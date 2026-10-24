@@ -87,6 +87,8 @@ Zero errors, but the writer is a queue with no deadline. Inside `BEGIN IMMEDIATE
 
 **Fixed (S09), decision 0050:** a write waits at most 5 s for the writer (`Config.WriteWait`), then fails with a new code: `busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds`. Only the queue is bounded. A write that has the writer runs to its commit under the request's context. On the same scratch shape, 200 workers for 15 s: before, `record_workout` waited up to 14,242 ms (p95 5,665 ms). After, 114 writes were `busy` at 5.0–5.1 s, and the 1,532 that committed waited at most 5,059 ms (p95 4,018 ms). Covered by A68.
 
+**Fixed (S10), decision 0051:** each account's tool calls are rate-limited by a token bucket in a receiving middleware: 60 at once, regaining 10 a second (`Config.RateBurst`, `Config.RatePerSecond`; `HEWN_RATE_BURST` and `HEWN_RATE_PER_SECOND` for a load run). Over it: `rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry`, with `Nothing was changed.` for a write. On the scratch shape, a 60-worker `sustained` run at the defaults had about 160 of its calls answered and the rest refused in 5 ms at p50. With the limit raised, at 60 and at 200 workers, no call waited more than 5,051 ms, and what the queue couldn't take in 5 s was `busy`. Covered by A69 and QA 9.9.
+
 ### 5. Payloads have no size caps
 
 A one-off with **5,000 sets** in one performance previews fine, and so does one with **2,000 performances**. The second lists 2,000 `Adds Pull Up` effects. The schema caps program slots at 20 sets, but recaps have no cap. A runaway agent loop could store this, and the result then rides along in every session read's `last_performances`.
@@ -170,6 +172,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 - **`tools/list` goes out with `ttlMs: 0`** in 2026-07-28, so hosts re-fetch about 30 KB of definitions each time.
 
 **Fixed (S04), the NUL byte:** the argument check refuses a C0 control character other than tab and newline in every string argument, in the call and the preview: `invalid_input: notes: contains a control character (U+0000) Next: remove it`. A profile body may also hold a carriage return, and a program document refuses only NUL, since it is kept byte for byte. Covered by A63.
+
+**Fixed (S10), cancellations, decision 0051:** a call whose request was cancelled by its client is logged at info as `request cancelled by the client`, with its tool and request id, and its request line is coded `cancelled`, never `internal`. Covered by A70.
 
 **Fixed (S08), cost growing with history:** it wasn't `PastPerformances`' sort. A plan read with `EXPLAIN QUERY PLAN` showed the session states' last-date subquery walking every workout the user has by date for each session, and a movement's performance count doing the same, so a slot movement with no history cost more than one with 600 performances. The session states now join workouts by session, and the count starts from the movement's own performances, reading nothing more when there are none (1.3 ms to 0.02 ms per slot; 0.68 ms to 0.62 ms for 600 performances). `TestHotQueriesReadOnlyWhatTheyNeed` pins both plans. No index: neither `workouts(user_id, performed_on, created_at, id)` nor `performances(movement_id, workout_id)` made `BenchmarkPastPerformances` twice as fast (1.04×, and slower). `get_next_session` on 600 one-offs went from 30.3 ms to 3.6 ms (2.4 ms with no history), and a one-off commit from 43.7 ms to 4.3 ms.
 

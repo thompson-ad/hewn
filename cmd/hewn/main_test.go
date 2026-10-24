@@ -75,12 +75,32 @@ func TestLoadConfigDerivesFromIssuer(t *testing.T) {
 	}
 }
 
+// The rate limit is left to the server's defaults unless both are given, as
+// a scratch server measuring load does (decision 0051).
+func TestLoadConfigReadsTheRateLimit(t *testing.T) {
+	t.Parallel()
+	c, err := loadConfig(env("HEWN_RATE_BURST", "1000", "HEWN_RATE_PER_SECOND", "2.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RateBurst != 1000 || c.RatePerSecond != 2.5 {
+		t.Errorf("rate limit = %d, %v", c.RateBurst, c.RatePerSecond)
+	}
+}
+
 func TestLoadConfigRejects(t *testing.T) {
 	t.Parallel()
 	tests := map[string]func(string) string{
-		"unknown env":   env("HEWN_ENV", "staging"),
-		"bad log level": env("HEWN_LOG_LEVEL", "loud"),
-		"blank db path": env("HEWN_DB_PATH", "  "),
+		"unknown env":              env("HEWN_ENV", "staging"),
+		"bad log level":            env("HEWN_LOG_LEVEL", "loud"),
+		"blank db path":            env("HEWN_DB_PATH", "  "),
+		"a burst that isn't one":   env("HEWN_RATE_BURST", "lots"),
+		"a fractional burst":       env("HEWN_RATE_BURST", "1.5"),
+		"a burst below one":        env("HEWN_RATE_BURST", "0"),
+		"a rate that isn't one":    env("HEWN_RATE_PER_SECOND", "fast"),
+		"a rate of zero":           env("HEWN_RATE_PER_SECOND", "0"),
+		"a negative rate":          env("HEWN_RATE_PER_SECOND", "-1"),
+		"a rate that isn't finite": env("HEWN_RATE_PER_SECOND", "Inf"),
 	}
 	for name, getenv := range tests {
 		t.Run(name, func(t *testing.T) {

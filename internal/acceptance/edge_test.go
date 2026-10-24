@@ -599,3 +599,109 @@ func TestA68_AWriteThatCantHaveTheWriterInTimeIsBusy(t *testing.T) {
 		t.Errorf("the one-off sent again = %s", r.Text)
 	}
 }
+
+// requestLine waits up to 5 s for the request log line of a call to tool
+// (it is written after the response is sent) and returns it; nil if none came.
+func requestLine(srv *hewntest.Server, tool string) map[string]any {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		sc := bufio.NewScanner(strings.NewReader(srv.Logs()))
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc.Scan() {
+			var line map[string]any
+			if json.Unmarshal(sc.Bytes(), &line) == nil && line["msg"] == "request" && line["tool"] == tool {
+				return line
+			}
+		}
+	}
+	return nil
+}
+
+func TestA69_AnAccountOverItsRateIsRefusedUntilItWaits(t *testing.T) {
+	t.Parallel()
+	// Given a server that lets each account make 3 tool calls at once and regain 2 a second
+	srv := hewntest.Start(t, hewntest.WithRateLimit(3, 2))
+	aaron, bea := srv.User(t, "Aaron"), srv.User(t, "Bea")
+	before := srv.RowCounts(t)
+
+	// When Aaron makes three calls in a row
+	for range 3 {
+		if r := aaron.Call(t, "get_profile", nil); r.IsError {
+			t.Fatalf("a call within the burst = %s", r.Text)
+		}
+	}
+	// Then his next read is refused, saying what the limit is and to wait
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).Build()
+	const read = "rate_limited: too many calls from this account (over 2 a second) Next: wait a few seconds, then retry"
+	if r := aaron.Call(t, "get_next_session", nil); !r.IsError || r.Text != read {
+		t.Errorf("a read over the limit = %+v", r)
+	}
+	// And so is a preview, which is a call like any other
+	if r := aaron.Preview(t, "record_workout", oneOff); !r.IsError || r.Text != read {
+		t.Errorf("a preview over the limit = %+v", r)
+	}
+	// And a write, saying nothing was changed
+	const write = "rate_limited: too many calls from this account (over 2 a second). Nothing was changed. Next: wait a few seconds, then retry"
+	if r := aaron.Call(t, "record_workout", oneOff); !r.IsError || r.Text != write {
+		t.Errorf("a write over the limit = %+v", r)
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused calls changed row counts (-before +after):\n%s", diff)
+	}
+	// And the tool list still answers: only tool calls are limited
+	if tools := aaron.Tools(t); len(tools) == 0 {
+		t.Error("no tools listed")
+	}
+	// And Bea, another account, isn't limited by his calls
+	if r := bea.Call(t, "get_profile", nil); r.IsError {
+		t.Errorf("another account's call = %s", r.Text)
+	}
+	// And the request log codes the refusals rate_limited
+	if line := requestLine(srv, "record_workout"); line == nil || line["code"] != "rate_limited" {
+		t.Errorf("the refused write's request line = %v", line)
+	}
+
+	// When Aaron waits a second
+	time.Sleep(time.Second)
+	// Then his calls answer again
+	if r := aaron.Call(t, "get_next_session", nil); r.IsError {
+		t.Errorf("a call after waiting = %s", r.Text)
+	}
+}
+
+func TestA70_AClientsCancellationIsNotAServerFailure(t *testing.T) {
+	t.Parallel()
+	// Given a server whose writer another write holds
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	release := srv.HoldWriter(t)
+	before := srv.RowCounts(t)
+
+	// When Aaron's one-off waits for the writer and he gives up after 200 ms
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).Build()
+	if err := aaron.CallAndCancel(t, "record_workout", oneOff, 200*time.Millisecond); err == nil {
+		t.Fatal("the call answered while the writer was held")
+	}
+	// Then the server answers the call it was cancelled in, before the writer is free
+	line := requestLine(srv, "record_workout")
+	release()
+	if line == nil {
+		t.Fatalf("no request line for the cancelled call in:\n%s", srv.Logs())
+	}
+	// And the request line is coded cancelled, not internal
+	if line["code"] != "cancelled" {
+		t.Errorf("the cancelled call's request line = %v", line)
+	}
+	// And it is logged at info as the client's doing, with no ERROR line
+	logs := srv.Logs()
+	if got := logLine(t, logs, "request cancelled by the client"); got["level"] != "INFO" || got["tool"] != "record_workout" || got["request_id"] != line["request_id"] {
+		t.Errorf("cancellation log line = %v", got)
+	}
+	if strings.Contains(logs, `"level":"ERROR"`) {
+		t.Errorf("a cancellation logged an error:\n%s", logs)
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("the cancelled write changed row counts (-before +after):\n%s", diff)
+	}
+}

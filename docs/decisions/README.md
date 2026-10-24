@@ -73,3 +73,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0048](0048-a-correction-names-the-version-it-corrects.md) | A correction or a delete may name the version it was made from |
 | [0049](0049-a-recap-warns-on-what-needs-more-data.md) | A recap also warns on a load far over the movement's heaviest, a date before its program, and an assisted load that can't be |
 | [0050](0050-a-busy-writer-says-so.md) | A write that can't have the writer within 5 s is busy |
+| [0051](0051-calls-are-rate-limited-and-cancellations-are-quiet.md) | Each account's tool calls are rate-limited, and a client's cancellation is not a server failure |

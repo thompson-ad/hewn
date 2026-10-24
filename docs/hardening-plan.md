@@ -217,7 +217,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S07 The plausibility checks 0044 left out | P2 | ✓ | Warnings for a load over 3× the movement's heaviest (one indexed query after planning, a correction's own workout left out), a date before the program's import (from the snapshot), and an assisted load on a movement the library says can't be; A66; decision 0049; QA 9.8. |
 | S08 Writes and history reads cost what they need | P3 | ✓ | A recap without a session loads no program; the session states join workouts by session and a movement's count starts from its own performances (plans pinned by `TestHotQueriesReadOnlyWhatTheyNeed`, benchmarks on 600 one-offs); no index (none reached 2×); A67. |
 | S09 A busy writer says so | P3 | ✓ | `busy` after `Config.WriteWait` (5 s) for the writer, through `sqlite.DB.WriteWithin`; the transaction runs under the request; A68 (the harness holds the writer); decision 0050; QA folded into S10's row. |
-| S10 Rate limit and quiet cancellations | P3 | | |
+| S10 Rate limit and quiet cancellations | P3 | ✓ | A token bucket per subject on `tools/call` (60 at once, 10 a second; `HEWN_RATE_BURST`/`HEWN_RATE_PER_SECOND` for load runs), `rate_limited`; a client's cancellation logged at info, coded `cancelled`; A69, A70; decision 0051; QA 9.9 (covers `busy` too). |
 | S11 Lists that fit | P4 | | |
 | S12 The manual on demand | P4 | | |
 | S13 Protocol answers an agent can use | P4 | | |
