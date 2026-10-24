@@ -90,17 +90,26 @@ func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
 	return out, rows.Err()
 }
 
+// programSessionsQuery is ProgramSessions' query, named so a test can read
+// its plan. Each session's workouts are joined by the session, through
+// workouts_by_session, and counted with their last date in one pass. A
+// subquery for the last date alone would let SQLite walk every workout the
+// user has by date, one-offs included, for each session (finding 12 of
+// docs/stress-test-2026-10-24.md).
+const programSessionsQuery = `SELECT s.ordinal, s.week, s.day, s.title,
+		(SELECT count(*) FROM slots sl WHERE sl.program_id = s.program_id AND sl.ordinal = s.ordinal),
+		count(w.id), max(w.performed_on),
+		EXISTS (SELECT 1 FROM session_skips k WHERE k.program_id = s.program_id AND k.ordinal = s.ordinal)
+	FROM sessions s JOIN programs p ON p.id = s.program_id
+	LEFT JOIN workouts w ON w.program_id = s.program_id AND w.ordinal = s.ordinal AND w.user_id = p.user_id
+	WHERE p.user_id = ? AND s.program_id = ?
+	GROUP BY s.ordinal
+	ORDER BY s.ordinal`
+
 // ProgramSessions loads a program's sessions in order, each with its slot
 // count, the user's workouts against it, and whether it is skipped.
 func (tx *Tx) ProgramSessions(userID, programID string) ([]ProgramSession, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT s.ordinal, s.week, s.day, s.title,
-			(SELECT count(*) FROM slots sl WHERE sl.program_id = s.program_id AND sl.ordinal = s.ordinal),
-			(SELECT count(*) FROM workouts w WHERE w.user_id = p.user_id AND w.program_id = s.program_id AND w.ordinal = s.ordinal),
-			(SELECT max(w.performed_on) FROM workouts w WHERE w.user_id = p.user_id AND w.program_id = s.program_id AND w.ordinal = s.ordinal),
-			EXISTS (SELECT 1 FROM session_skips k WHERE k.program_id = s.program_id AND k.ordinal = s.ordinal)
-		FROM sessions s JOIN programs p ON p.id = s.program_id
-		WHERE p.user_id = ? AND s.program_id = ?
-		ORDER BY s.ordinal`, userID, programID)
+	rows, err := tx.tx.QueryContext(tx.ctx, programSessionsQuery, userID, programID)
 	if err != nil {
 		return nil, fmt.Errorf("program sessions: %w", err)
 	}

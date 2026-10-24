@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -117,5 +118,96 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// longHistory is the shape the stress test grew (docs/stress-test-2026-10-24.md,
+// finding 12): a 90-session program of six slots each, and 600 one-off
+// workouts of Pull Up, one of the slots' movements, on 600 days. It returns
+// the user, the program and the six movements, Pull Up first.
+func longHistory(tb testing.TB) (db *sqlite.DB, userID, programID string, movements []string) {
+	tb.Helper()
+	db = sqlitetest.Open(tb)
+	u := sqlitetest.SeedUser(tb, db, "sub_long", "Long")
+	names := []string{"Pull Up", "Flat BB Bench Press", "Back Squat", "Romanian Deadlift", "Dumbbell Row", "Plank"}
+	imp := training.ProgramImport{Title: "Long", Source: "# Week 1\n", ResumeOrdinal: 1, LibraryVersion: "1.0.0+test"}
+	for _, n := range names {
+		imp.Create = append(imp.Create, training.Movement{Name: n, RepUnit: training.Reps, Laterality: training.Bilateral})
+	}
+	for w := 1; w <= 30; w++ {
+		imp.Weeks = append(imp.Weeks, training.DraftWeek{Number: w})
+	}
+	for o := 1; o <= 90; o++ {
+		s := training.PlannedSession{Ordinal: o, Week: (o-1)/3 + 1, Day: (o-1)%3 + 1}
+		for i, n := range names {
+			s.Slots = append(s.Slots, training.PlannedSlot{Position: i + 1, DocumentName: n,
+				Prescription: training.Prescription{Sets: 3, Min: 5, Max: 8, Unit: training.Reps}, Target: training.MovementTarget{New: i}})
+		}
+		imp.Sessions = append(imp.Sessions, s)
+	}
+	err := db.Write(tb.Context(), func(tx *sqlite.Tx) error {
+		saved, err := tx.SaveImport(u.ID, imp, sqlitetest.SeedTime)
+		if err != nil {
+			return err
+		}
+		programID, movements = saved.ProgramID, saved.Created
+		m := training.Movement{ID: movements[0], Name: "Pull Up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		day := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+		for i := range 600 {
+			w := training.StoredWorkout{PerformedOn: day.AddDate(0, 0, i).Format(time.DateOnly), Gym: "Home",
+				Performances: []training.StoredPerformance{{Status: training.Added, Movement: &m,
+					Sets: []training.SetOut{{Position: 1, Side: training.None, Value: 5, Unit: training.Reps, Load: new(0.0), LoadUnit: new(training.KG)}}}}}
+			if _, err := tx.SaveWorkout(u.ID, training.WorkoutPlan{Workout: w, Targets: []training.MovementTarget{{ID: m.ID, New: -1}}}, sqlitetest.SeedTime); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return db, u.ID, programID, movements
+}
+
+// BenchmarkPastPerformances reads a movement's newest two performances, as
+// get_next_session does for each slot: Pull Up's out of its 600, and Back
+// Squat's, which has none of its own among the user's 600 workouts.
+func BenchmarkPastPerformances(b *testing.B) {
+	db, userID, _, movements := longHistory(b)
+	for _, bm := range []struct {
+		name     string
+		movement string
+		want     int
+	}{{"600 of its own", movements[0], 600}, {"none of its own", movements[2], 0}} {
+		b.Run(bm.name, func(b *testing.B) {
+			err := db.Read(b.Context(), func(tx *sqlite.Tx) error {
+				for b.Loop() {
+					if past, total, err := tx.PastPerformances(userID, []string{bm.movement}, "", 2); err != nil || len(past) != min(2, bm.want) || total != bm.want {
+						b.Fatalf("past performances = %d of %d, %v", len(past), total, err)
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+		})
+	}
+}
+
+// BenchmarkProgramSessions reads the 90 sessions' states with 600 one-offs
+// recorded, as every session read and every recap does.
+func BenchmarkProgramSessions(b *testing.B) {
+	db, userID, programID, _ := longHistory(b)
+	err := db.Read(b.Context(), func(tx *sqlite.Tx) error {
+		for b.Loop() {
+			if sessions, err := tx.ProgramSessions(userID, programID); err != nil || len(sessions) != 90 {
+				b.Fatalf("program sessions = %d, %v", len(sessions), err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
 	}
 }

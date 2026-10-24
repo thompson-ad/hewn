@@ -83,6 +83,8 @@ Zero errors, but the writer is a queue with no deadline. Inside `BEGIN IMMEDIATE
 - Give the writer wait a deadline, for example 5 s through `context.WithTimeout` around `db.Write`. On timeout return a distinct code: `busy: the server is busy and nothing was stored. Next: retry in a few seconds`.
 - Add a per-subject rate limit in receiving middleware. The 2026-07-28 tools spec says servers MUST rate-limit tool invocations, and the SDK has no built-in limiter. Answer with the same retryable `isError` shape.
 
+**Fixed (S08), the snapshot and the cost under it:** a recap without a session loads no program, in the preview or the commit, and its echo still reads the position it left alone (A67). The larger cost was underneath: the session states every session read, every recap and every echo makes walked all the user's workouts by date, one-offs included, for each of the program's 90 sessions. They now join a session's workouts by the session (18.2 ms to 0.32 ms with 600 one-offs, `BenchmarkProgramSessions`). On a copy of the stress test's shape (the 30-week program, 600 Pull Up one-offs), one sequential one-off commit went from 43.7 ms to 4.3 ms and its preview from 25.4 ms to 3.6 ms; the sustained run (60 workers, 15 s) from 67 to 465 requests a second, with `record_workout` at p50 2,879 → 392 ms, p95 11,050 → 1,701 ms and max 14,882 → 4,823 ms. The writer still queues with no deadline; that is S09's.
+
 ### 5. Payloads have no size caps
 
 A one-off with **5,000 sets** in one performance previews fine, and so does one with **2,000 performances**. The second lists 2,000 `Adds Pull Up` effects. The schema caps program slots at 20 sets, but recaps have no cap. A runaway agent loop could store this, and the result then rides along in every session read's `last_performances`.
@@ -166,6 +168,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 - **`tools/list` goes out with `ttlMs: 0`** in 2026-07-28, so hosts re-fetch about 30 KB of definitions each time.
 
 **Fixed (S04), the NUL byte:** the argument check refuses a C0 control character other than tab and newline in every string argument, in the call and the preview: `invalid_input: notes: contains a control character (U+0000) Next: remove it`. A profile body may also hold a carriage return, and a program document refuses only NUL, since it is kept byte for byte. Covered by A63.
+
+**Fixed (S08), cost growing with history:** it wasn't `PastPerformances`' sort. A plan read with `EXPLAIN QUERY PLAN` showed the session states' last-date subquery walking every workout the user has by date for each session, and a movement's performance count doing the same, so a slot movement with no history cost more than one with 600 performances. The session states now join workouts by session, and the count starts from the movement's own performances, reading nothing more when there are none (1.3 ms to 0.02 ms per slot; 0.68 ms to 0.62 ms for 600 performances). `TestHotQueriesReadOnlyWhatTheyNeed` pins both plans. No index: neither `workouts(user_id, performed_on, created_at, id)` nor `performances(movement_id, workout_id)` made `BenchmarkPastPerformances` twice as fast (1.04×, and slower). `get_next_session` on 600 one-offs went from 30.3 ms to 3.6 ms (2.4 ms with no history), and a one-off commit from 43.7 ms to 4.3 ms.
 
 ---
 

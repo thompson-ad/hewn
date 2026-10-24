@@ -96,7 +96,7 @@ type ProgramSnapshot struct {
 // Recap is everything a workout is normalised from (design §5.5).
 type Recap struct {
 	In        WorkoutIn
-	Program   *ProgramSnapshot // the active program (or, for an update, the workout's own); nil when there is none
+	Program   *ProgramSnapshot // the active program (or, for an update, the workout's own); nil when there is none, and may be nil for a one-off, which needs none
 	Movements Movements
 	Profile   Profile
 	Replacing *StoredWorkout // update_workout: the stored workout this recap replaces, with its session; nil for a new one
@@ -185,7 +185,7 @@ type WorkoutPlan struct {
 	Targets  []MovementTarget // per performance, the performed movement; {New: -1} with no ID when dropped
 	Effects  []string
 	Warnings []string
-	Position Position // the program's position afterwards
+	Position Position // the program's position afterwards; zero when the recap had no program
 }
 
 // Today is the current local date in timezone (design §5.7). An unknown
