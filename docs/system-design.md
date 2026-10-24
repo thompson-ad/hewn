@@ -546,7 +546,7 @@ Dates only order events; elapsed time still moves nothing. A backdated workout l
 The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 1. **Session**: when given, it must be in the active program; otherwise `no_active_program` or `not_found`. When absent, the workout is a **one-off**, with or without an active program: every performance must be `added` (otherwise `invalid_input` on `performances[i].status`, saying a one-off has no slots), a reason is optional, and position does not move.
-2. **Date**: `performed_on` defaults to today in the profile's timezone (in `update_workout`, to the workout's stored date: decision 0029); must be on or before today.
+2. **Date**: `performed_on` defaults to today in the profile's timezone (in `update_workout`, to the workout's stored date: decision 0029); must be on or before today, except that a correction may keep the date its workout already has, which can be after today once the profile's timezone moves west.
 3. **Gym**: required, non-empty after trimming.
 4. **Performances**, in input order (`position` = index + 1):
 
@@ -1139,7 +1139,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A23 | §5.3 | An inline `{create}` movement exists only after the commit; the preview describes it and creates nothing. A `{name}` that would create a movement under a name the user already has is `conflict` in the preview and the commit. |
 | A24 | §2.4 | `preview_write` writes nothing for every write tool. Row counts (excluding `_litestream_*`) are unchanged. |
 | A25 | §2.4 | The commit echoes the stored record with ids, and `get_workout` returns it identically. |
-| A26 | §5.4 | `update_workout` replaces the record by id; `created_at` is kept and `updated_at` changes. A next-day correction without a date keeps the workout's date; the effects say when the date changes or the bodyweight goes, and otherwise only what changed (per slot, set and added performance; the bodyweight kept). |
+| A26 | §5.4 | `update_workout` replaces the record by id; `created_at` is kept and `updated_at` changes. A next-day correction without a date keeps the workout's date, even when the profile's timezone has since moved west so that date is after today there; the effects say when the date changes or the bodyweight goes, and otherwise only what changed (per slot, set and added performance; the bodyweight kept). |
 | A27 | §7 | A duplicate preview warns. `delete_workout` removes the duplicate, completion is recomputed, and the effects say so. |
 | A28 | §5.5 | `get_progression` by movement or name respects the limit, includes sides, date and gym, spans programs and excludes drops. |
 | A29 | §5.5, §7 | `get_progression(family)` aggregates two movements linked to the same family and excludes unlinked movements. |

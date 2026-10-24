@@ -175,6 +175,8 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 
 	// 2. Date. A correction keeps the workout's date unless it gives one (decision 0029).
+	// A date the workout already has is never the future, even when the profile's
+	// timezone has since moved west of where it was recorded.
 	today := Today(now, r.Profile.Timezone)
 	performedOn := in.PerformedOn
 	switch {
@@ -187,7 +189,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if d, perr := time.Parse(time.DateOnly, performedOn); perr != nil || d.Format(time.DateOnly) != performedOn {
 		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(performedOn)))
 	}
-	if performedOn > today {
+	if performedOn > today && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
 		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is in the future: today is %s in %s", performedOn, today, r.Profile.Timezone)).
 			WithHint("use the date the workout was done, today or earlier")
 	}
