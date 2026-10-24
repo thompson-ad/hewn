@@ -1,0 +1,22 @@
+# 0061 — The hardening plan is retired, its ledger complete
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - `docs/hardening-plan.md` (#5, #6) was the contract for an unattended run closing every open item in `docs/stress-test-2026-10-24.md`, built with the method of decision 0013.
+  - Its ledger is complete: S01–S16 in five phases (#7–#22), review fixes F1 and F2 (#23, #24), and the orchestrator's F3 and F4 (#25, #26). An independent review, a re-test of its fixes, a judged agent-QA run of QA part 9, and a re-measure all ran.
+  - Production deploys were refused by the session's permission check without the owner present. Rather than route around that, the plan made them owner-pending (#6).
+  - Left in place, the plan would send later sessions to instructions for finished work.
+- **Decision:**
+  - Delete `docs/hardening-plan.md`. Git keeps it at `73e3ac0`, and the decision records that cite the run resolve there.
+  - The report's "Status after the hardening run" table maps every item to the PR and decision that closed it, and records the re-measured numbers.
+  - `CLAUDE.md` gains the one guard the run added (`TestEveryErrorSaysWhatWillWork`, decision 0055). No new gotcha was needed: what cost a slice is in the decisions and the `agent-qa` skill.
+- **Consequences:**
+  - These stay owner-pending:
+    - `make deploy` of the final `main` (production runs `589e8e4`; migration `0004` is additive, and `589e8e4` was shown to run against it)
+    - turning on `HEWN_CONFIRM_WITH_HOST`
+    - tagging the next version with `make baseline`
+    - a production QA run
+    - a host QA run of the confirmation path once a host supports it
+  - The contract baseline is still `v0.2.0`'s. Every change in the run widened it, and `TestToolContractsCompatible` passes against the untouched baseline.
+- **Links:** decisions 0013, 0035, 0042, 0045–0060; `docs/stress-test-2026-10-24.md`; `docs/qa-script.md` (record of a run, 2026-10-24).

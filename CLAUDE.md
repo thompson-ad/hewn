@@ -27,6 +27,7 @@ A handler is thin: load snapshot → pure rule → save → shape output. To add
 1. Migrations are additive and immutable once committed (`TestMigrationsImmutable`). Need a change? New file.
 2. Tools are never renamed or removed; contracts only widen (`TestToolContractsCompatible`, after `v0.1.0`).
 3. `training` imports only the standard library (`TestImportBoundaries`).
+4. Every error an agent can see ends in a `Next:` hint unless `namesItsFix` lists it (`TestEveryErrorSaysWhatWillWork`).
 
 ## Rules the build cannot enforce
 

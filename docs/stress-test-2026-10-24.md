@@ -10,6 +10,53 @@ The edge is robust. Nothing panicked, returned a 500 or leaked across users. Eve
 
 The weak spots aren't about wording. They're things the server knows and doesn't say, or doesn't guard: whether a write happened, which program a recap was meant for, and when a value is implausible. There is also one real bug, which a timezone change triggers. Under load the single writer queues, and nothing tells a client that it's safe to retry.
 
+
+## Status after the hardening run (2026-10-24)
+
+Every item below was closed by the hardening run: 22 PRs (#5–#26), merged to `main` at `73e3ac0` after the fixes this report asked for. Each fix shipped with a scenario that ran red first, or a mutation check where it couldn't. Production still runs `589e8e4` until the owner deploys.
+
+| Item | Closed by |
+|---|---|
+| 1 Timezone blocks a correction | #2 |
+| 2 A recap lands on whichever program is active | S05 #11 (decision 0047) |
+| 3 A lost write lands, and nothing makes a retry safe | #4 (0045: "Nothing was changed.", `idempotentHint`); S15 #21 (0056, idempotency keys); F1 #23 (0058) |
+| 4 Writes queue for 13 s | S08 #14 (snapshot only when needed, two queries rewritten); S09 #15 (0050, `busy`); S10 #16 (0051, rate limit) |
+| 5 No size caps | #3 (0044); F3 #25 (one duplicate warning, however many) |
+| 6 An empty workout commits | #3 (0044) |
+| 7 No plausibility warnings | #3 (0044); S07 #13 (0049) |
+| 8 The contract makes the agent invent data | #3 (0044, the added-work reason); S03 #9 (0046, `mode`) |
+| 9 Zero is read as absent | S03 #9 (0046) |
+| 10 Import gaps that look like truncation | S02 #8; F2 #24 (0059, only known HTML tags stripped) |
+| 11 Context economy | S11 #17 (0052); S12 #18 (0053); F4 #26 (0060, `offset`) |
+| 12 Smaller things | S10 #16 (cancellations); S08 #14 (history cost); S04 #10 and F2 #24 (control characters, CR allowed); S13 #19 (0054: unknown tool, the 413 body, `ttlMs`); S14 #20 (0055, hints) |
+| SDK: `IdempotentHint` | #4 (0045). `skip_session` stays false on purpose; its retries are covered by S15's keys |
+| SDK: `SetCacheable` / `AddReceivingMiddleware` / `CallToolResult.Meta` / `AddResource` | S13 #19 / S09 #15 and S10 #16 / S14 #20 / S12 #18 |
+| SDK: `PropagateRequestCancellation` | Nothing to change; S15's keys make a lost older-protocol write safe to re-send |
+| SDK: multi-round-trip `InputRequests` | S16 #22 (0057) and F1 #23 (0058), behind `HEWN_CONFIRM_WITH_HOST`, which is off |
+| Tool definitions 1–7 | 1: #4. 2 and 5: S14 #20. 3: S09, S10 and S14. 4: S05 and S06. 6: S03. 7: S11, F3 and F4 |
+| Harness notes | S01 #7: `scripts/chaos-proxy.mjs`, `scripts/load.mjs`, the `agent-qa` skill's notes, QA part 9 |
+| Found during the run | The review's 7 findings and 3 suggestions: F1 #23 and F2 #24. The re-measure's duplicate-warning flood: F3 #25. The QA judge's two: F4 #26 |
+
+**Two things this report got wrong, and the run corrected:**
+- **Workouts already returned `updated_at`** (decision 0022). S06 added only `expected_updated_at`.
+- **The cost that grew with history wasn't `PastPerformances`' sort.** It was `ProgramSessions` walking every workout for each session: 18.2 ms became 0.32 ms per call (S08).
+
+**Re-measured on the final `main`,** with the same shape as this report: the 30-week program, 600 one-offs and the rate limit raised.
+
+| | This report | Final `main` |
+|---|---|---|
+| Sustained throughput (60 workers, 15 s) | 159 req/s | 408 req/s, 0 errors |
+| `record_workout` p50 / p95 / max | 1,044 / 5,812 / 13,009 ms | 128 / 536 / 1,544 ms |
+| A burst of 50 one-off writes, max | about 2.3 s | 150 ms |
+
+Every original edge probe now answers as fixed, and QA part 9's 13 chaos rows were graded by an independent judge: 9 pass, 4 partial (wording), 0 fail.
+
+**Owner-pending:**
+- `make deploy` of the final `main`, then `curl -s https://app.hewn.me/up`.
+- `HEWN_CONFIRM_WITH_HOST=1` in production, if wanted.
+- A version tag and `make baseline`.
+- A production QA run, and a host QA run of the confirmation path once a host supports it.
+
 ---
 
 ## What it handles well
