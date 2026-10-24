@@ -70,6 +70,8 @@ The 2026-07-28 spec drops stream resumability: "a broken stream loses the in-fli
 
 **Fixed (S15), item 3, decision 0056:** every write tool takes an optional `idempotency_key`, and `preview_write` returns a fresh one (`ik_` and 26 characters) with every preview, which the manual says to add at the commit. The first commit with a key stores its result under the key in the same transaction; the same key with the same arguments, the key left out, returns that result with `this replays the result of the call made at <ts> with idempotency_key ik_…; nothing new was changed` and writes nothing, even where the call would now be refused (a stale `expected_updated_at`, a deleted workout). The same key with other arguments is `conflict: idempotency_key: already used at <ts> for different arguments. Nothing was changed. Next: preview again for a new key`. A refused write spends no key, and keys over 7 days old are purged as writes happen (migration `0004`, table `idempotency_keys`). The manual's read-back now covers only a write sent without a key. `589e8e4` boots and runs on the new schema. Covered by A76 and QA 9.2 and 9.13.
 
+**Review fixes (F1, F2):** the key's conflict with other arguments says the write sent with it was stored, and to send it exactly as first sent or read it back before taking a new key; with host confirmation on, a keyed write sent again replays before the host is asked, and a confirmation's state signs its key; the whole lost-write rule is back inside the manual's first 2,048 bytes (decision 0058, A53, A76, A77).
+
 ### 4. Under sustained load, writes queue for up to 13 s and no error says "retry"
 
 | 15 s, 60 workers, 159 req/s | p50 | p95 | max |

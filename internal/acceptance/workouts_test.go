@@ -1726,7 +1726,7 @@ func TestA76_AKeyUsedForOtherArgumentsIsAConflict(t *testing.T) {
 		want string
 	}{
 		{"record_workout", oneOff().Gym("City Gym").IdempotencyKey(key).Build(),
-			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments. Nothing was changed. Next: preview again for a new key"},
+			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments. Nothing was changed. " + keyLanded("2026-10-12T18:00:00Z")},
 		{"update_profile", map[string]any{"units": "lb", "idempotency_key": key},
 			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for record_workout. Nothing was changed. Next: preview again for a new key"},
 	} {
@@ -1750,6 +1750,64 @@ func TestA76_AKeyUsedForOtherArgumentsIsAConflict(t *testing.T) {
 	decode(t, bea.Call(t, "record_workout", oneOff().IdempotencyKey(key).Build()), &c)
 	if c.Record.ID == "" || replayed(c.Warnings) {
 		t.Errorf("Bea's workout with Aaron's key: %+v", c)
+	}
+}
+
+// keyLanded is the hint of a key sent again with other arguments: the write first sent with it, at at, was stored.
+func keyLanded(at string) string {
+	return "Next: the write sent with this key at " + at + " was stored: if this is that write sent again, send it exactly as first sent " +
+		"(every argument, program_id included) or read it back with list_recent_workouts or get_program; for a different write, " +
+		"preview again for a new key"
+}
+
+func TestA76_AWriteSentAgainWithOtherArgumentsIsToldItLanded(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 at 18:00 with its preview's key and program_id added, and whose agent never heard back
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	weekly := aaron.ImportFixtureProgram(t)
+	key := previewKey(t, aaron.Preview(t, "record_workout", hewntest.Week1Day1().Notes("felt strong").Build()))
+	sent := hewntest.Week1Day1().Notes("felt strong").ProgramID(weekly.ProgramID).IdempotencyKey(key).Build()
+	if res := aaron.Call(t, "record_workout", sent); res.IsError {
+		t.Fatal(res.Text)
+	}
+	before := srv.RowCounts(t)
+	clk.advance(time.Minute)
+
+	// When the agent sends it again with the key, but without the program_id it added at the commit, or with the notes re-worded:
+	// the path that, told to preview again for a new key, stored the workout twice
+	for name, args := range map[string]map[string]any{
+		"without program_id": hewntest.Week1Day1().Notes("felt strong").IdempotencyKey(key).Build(),
+		"re-worded notes":    hewntest.Week1Day1().Notes("Felt strong.").ProgramID(weekly.ProgramID).IdempotencyKey(key).Build(),
+	} {
+		res := aaron.Call(t, "record_workout", args)
+
+		// Then it is refused, and the hint says the write sent with the key was stored, and leads to its result before a new key
+		want := "conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments. Nothing was changed. " +
+			keyLanded("2026-10-12T18:00:00Z")
+		if !res.IsError || res.Text != want {
+			t.Errorf("%s: %v %q\nwant %q", name, res.IsError, res.Text, want)
+		}
+		if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+			t.Errorf("%s: row counts changed (-before +after):\n%s", name, diff)
+		}
+	}
+
+	// When it follows the hint: it sends the write exactly as first sent, and reads back
+	var replay workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", sent), &replay)
+	var recent struct {
+		Total int `json:"total"`
+	}
+	aaron.Decode(t, "list_recent_workouts", nil, &recent)
+
+	// Then it has the stored workout's result, and the workout is stored once
+	if !replayed(replay.Warnings) || replay.Record.ID == "" || recent.Total != 1 {
+		t.Errorf("sent as first sent: %s, %q; %d workouts stored, want 1", replay.Record.ID, replay.Warnings, recent.Total)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
 	}
 }
 

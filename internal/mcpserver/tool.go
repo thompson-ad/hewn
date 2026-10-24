@@ -369,7 +369,7 @@ func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call
 // previewWriteIn names a write tool and the arguments it would receive.
 type previewWriteIn struct {
 	Tool      string         `json:"tool" jsonschema:"the write tool to preview"`
-	Arguments map[string]any `json:"arguments" jsonschema:"exactly the arguments that write tool would receive"`
+	Arguments map[string]any `json:"arguments" jsonschema:"the arguments the write tool would receive; a commit may add the idempotency_key the preview returns and, for a recap against a session, program_id"`
 }
 
 // previewWriteOut is a preview: what the write would store, without storing it.
@@ -391,7 +391,8 @@ func (s *server) addPreviewTool() {
 		title: "Preview a write",
 		description: "Shows what a write tool would store, without writing: it checks the arguments as that tool would, " +
 			"normalises them against the user's current data, and returns the record with its effects and warnings. " +
-			"Takes the write tool's name and exactly the arguments it would receive. Not a write: nothing is stored.",
+			"Takes the write tool's name and the arguments it would receive; a commit may add the idempotency_key " +
+			"the preview returns and, for a recap against a session, program_id. Not a write: nothing is stored.",
 		kind: kindRead,
 		patchInput: func(in *jsonschema.Schema) {
 			for _, n := range names {

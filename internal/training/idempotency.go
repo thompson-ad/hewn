@@ -76,9 +76,18 @@ type UsedKey struct {
 	CreatedAt  string
 }
 
+// LiveAt reports whether u is still kept at now: a key past KeyLifetime is
+// purged by the next write, which then runs as new.
+func (u UsedKey) LiveAt(now time.Time) bool {
+	return u.CreatedAt >= KeysExpireBefore(now) // both UTC RFC3339, which sort as strings
+}
+
 // Against says what w does, given its key's first use within KeyLifetime
 // (nil when there is none): run as a new write, replay the stored result
-// (the same tool and arguments), or nothing, refused as a conflict.
+// (the same tool and arguments), or nothing, refused as a conflict. Only a
+// write that landed stores its key, so the same tool with other arguments
+// is most likely that write sent again, changed: the hint says it landed,
+// and how to get its result, before it offers a new key.
 func (w KeyedWrite) Against(used *UsedKey) (replay bool, err *Error) {
 	const hint = "preview again for a new key"
 	switch {
@@ -87,7 +96,10 @@ func (w KeyedWrite) Against(used *UsedKey) (replay bool, err *Error) {
 	case used.Tool != w.Tool:
 		return false, Conflict("idempotency_key", "already used at "+used.CreatedAt+" for "+used.Tool).WithHint(hint)
 	case used.ArgsSHA256 != w.ArgsSHA256:
-		return false, Conflict("idempotency_key", "already used at "+used.CreatedAt+" for different arguments").WithHint(hint)
+		return false, Conflict("idempotency_key", "already used at "+used.CreatedAt+" for different arguments").
+			WithHint("the write sent with this key at " + used.CreatedAt + " was stored: if this is that write sent again, " +
+				"send it exactly as first sent (every argument, program_id included) or read it back with list_recent_workouts " +
+				"or get_program; for a different write, " + hint)
 	}
 	return true, nil
 }

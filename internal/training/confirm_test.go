@@ -12,7 +12,7 @@ func TestConfirmState(t *testing.T) {
 	t.Parallel()
 	key := []byte("a per-process key of 32 bytes...")
 	asked := time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)
-	c := Confirming{UserID: "usr_a", Tool: "record_workout", ArgsSHA256: strings.Repeat("a", 64)}
+	c := Confirming{UserID: "usr_a", Tool: "record_workout", ArgsSHA256: strings.Repeat("a", 64), Key: "ik_first"}
 	state := ConfirmState(key, c, asked)
 	tests := []struct {
 		name  string
@@ -25,9 +25,11 @@ func TestConfirmState(t *testing.T) {
 		{"the call it was signed for, at once", key, state, c, asked, true},
 		{"ten minutes on", key, state, c, asked.Add(ConfirmLifetime), true},
 		{"a second past ten minutes", key, state, c, asked.Add(ConfirmLifetime + time.Second), false},
-		{"another user", key, state, Confirming{UserID: "usr_b", Tool: c.Tool, ArgsSHA256: c.ArgsSHA256}, asked, false},
-		{"another tool", key, state, Confirming{UserID: c.UserID, Tool: "import_program", ArgsSHA256: c.ArgsSHA256}, asked, false},
-		{"other arguments", key, state, Confirming{UserID: c.UserID, Tool: c.Tool, ArgsSHA256: strings.Repeat("b", 64)}, asked, false},
+		{"another user", key, state, Confirming{UserID: "usr_b", Tool: c.Tool, ArgsSHA256: c.ArgsSHA256, Key: c.Key}, asked, false},
+		{"another tool", key, state, Confirming{UserID: c.UserID, Tool: "import_program", ArgsSHA256: c.ArgsSHA256, Key: c.Key}, asked, false},
+		{"other arguments", key, state, Confirming{UserID: c.UserID, Tool: c.Tool, ArgsSHA256: strings.Repeat("b", 64), Key: c.Key}, asked, false},
+		{"another idempotency key", key, state, Confirming{UserID: c.UserID, Tool: c.Tool, ArgsSHA256: c.ArgsSHA256, Key: "ik_second"}, asked, false},
+		{"no idempotency key", key, state, Confirming{UserID: c.UserID, Tool: c.Tool, ArgsSHA256: c.ArgsSHA256}, asked, false},
 		{"another process's key", []byte("another key, after a restart...."), state, c, asked, false},
 		{"a later expiry written in", key, laterExpiry(state), c, asked, false},
 		{"not a state", key, "forged", c, asked, false},
