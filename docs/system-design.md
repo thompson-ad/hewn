@@ -570,6 +570,8 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 `update_workout` takes the same input plus `workout_id`. **It keeps the workout's kind**: on a one-off, a given `session` is `invalid_input` (a one-off can't be moved to a session); on a workout against a session, an absent `session` is `invalid_input` (give its session), and the session must be in the workout's own program (decision 0023), as must a given `program_id` (`invalid_input`, naming the workout's program). In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
 
+**A correction or a delete may name the version it was made from** (decision 0048): `expected_updated_at`, the workout's `updated_at` as `get_workout` returned it, in any offset. When it is given and the stored `updated_at` differs, the write is `conflict: expected_updated_at: wo_… was last changed at 2026-10-12T18:01:00Z, not 2026-10-12T18:00:00Z. Nothing was changed. Next: get_workout shows it now; preview the correction again` (for a delete, *the delete*), in the preview and the commit, so a stale correction can't revert an edit made elsewhere. A value that isn't an RFC 3339 time is `invalid_input`. `updated_at` has whole seconds, so two writes within one second are one version.
+
 `delete_workout` cascades to performances, sets and the linked bodyweight entry. If nothing else completes that session, the effects include `Week 3 Day 2 becomes incomplete again`; in a rotation only when the session was done in the current pass and the pass doesn't change, the same rule a correction that moves a workout follows.
 
 ### 5.6 Maintenance (UX §5.6)
@@ -608,7 +610,7 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
   - Steps: check `arguments` against the target tool's inferred input schema, as `checkArguments` does before a direct call, so a refusal reads the same either way; decode into the tool's `In`; run the tool's pure normalisation on a read snapshot (`db.Read`).
   - Out: `{mode: "preview", tool, record, effects, warnings}`.
   - **Never writes.** Planned movement creations are only described.
-- **Write tools** take the same arguments. A recap against a session adds one: the preview's `record.program_id` as `program_id`, which stores nothing new and refuses the commit if another program became active since the preview (decision 0047). Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
+- **Write tools** take the same arguments. A recap against a session adds one: the preview's `record.program_id` as `program_id`, which stores nothing new and refuses the commit if another program became active since the preview (decision 0047). A correction or a delete binds to the version the agent fetched with `expected_updated_at` instead, passed to the preview and the commit alike (decision 0048). Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
 - **No token.** The agent calls the write tool with the arguments it previewed after the user says yes. The manual says so, every write tool's description says so, and the echo closes the loop.
 - **Retries.** A write that times out may have committed. Before retrying, the agent reads (`list_recent_workouts`, `get_program`, `list_movements`) and only then re-sends. The manual says so. A write that returns an error committed nothing, and the error says so (§7.2), so it needs no read. `update_workout`, `delete_workout` and `link_movement` are idempotent, and their annotations say so, so a host may re-send them (A58). Roadmap step 4 adds an optional idempotency key or confirm token if this ever bites, as an **optional** field.
 - **Later**: MCP elicitation, when hosts support it, lets a write tool ask the host to confirm. That replaces nothing here; it adds a path.
@@ -651,7 +653,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
   | Write | `{DestructiveHint: new(false), IdempotentHint: idempotent, OpenWorldHint: new(false)}` |
   | WriteDestructive | `{DestructiveHint: new(true), IdempotentHint: idempotent, OpenWorldHint: new(false)}` |
 
-  A write is `idempotent` when repeating it with the same arguments changes nothing further, so a host may re-send it after a lost result. That holds for `update_workout` (the repeat stores the same record; only its `updated_at` and its performances' ids are new, and no tool takes a performance id), `delete_workout` (the repeat is `not_found`, and says the workout may have been deleted) and `link_movement`. It does not hold for `record_workout` or `import_program`, which store again, or for `update_profile`, which appends again. Nor does it hold for `skip_session`: in a rotation, the skip that finished a pass, sent again, skips the session in the next pass (A58, decision 0045).
+  A write is `idempotent` when repeating it with the same arguments changes nothing further, so a host may re-send it after a lost result. That holds for `update_workout` (the repeat stores the same record; only its `updated_at` and its performances' ids are new, and no tool takes a performance id; a repeat that names `expected_updated_at` is refused as a `conflict` instead, since the first moved `updated_at` on, which changes nothing either), `delete_workout` (the repeat is `not_found`, and says the workout may have been deleted) and `link_movement`. It does not hold for `record_workout` or `import_program`, which store again, or for `update_profile`, which appends again. Nor does it hold for `skip_session`: in a rotation, the skip that finished a pass, sent again, skips the session in the next pass (A58, decision 0045).
 
 - **Identity**: `req.Extra.TokenInfo.UserID` holds the JWT `sub`; nil `Extra` is `forbidden`. Look up `users.auth_subject`. Unknown subject → `forbidden` with the enabling command (§9).
 - **Ids**: `<prefix>_<26 chars>`, prefixes `usr mov prg wo prf set bw skp`. The 26 characters are lowercase base32 (`0123456789abcdefghjkmnpqrstvwxyz`, unpadded) of `uuid.NewV7()`; they sort by creation time. `CheckID` verifies prefix, decoding and the version-7 nibble. Wrong kind → `invalid_input`: `expected a workout id (wo_…), got mov_…`.
@@ -682,7 +684,8 @@ type WorkoutIn  = { session?: SessionRef, performed_on?: LocalDate, gym: string,
                     bodyweight?: { value, unit?: LoadUnit }, performances: PerformanceIn[],
                     program_id?: ID }   // the session's program, as the preview showed it; another is refused (decision 0047)
 type WorkoutOut = { id?: ID, program_id: ID | null, session: SessionOut | null, performed_on: LocalDate,   // both null for a one-off
-                    gym, notes: string | null, bodyweight: { value, unit: LoadUnit } | null, performances: PerformanceOut[] }
+                    gym, notes: string | null, bodyweight: { value, unit: LoadUnit } | null, performances: PerformanceOut[],
+                    created_at?, updated_at? }   // UTC RFC 3339; present wherever a stored workout is returned (decisions 0022, 0048)
 type PastPerformance = { workout_id: ID, performed_on: LocalDate, gym, program_id: ID | null, session: SessionOut | null,
                          status: Status, movement: { id: ID, name },
                          prescribed: { id: ID, name } | null,   // the slot's movement, only when swapped (decision 0031)
@@ -733,8 +736,8 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
   > Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds and external load, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.
 
   - In: `WorkoutIn`. Out: `Committed<WorkoutOut> & {position}`.
-- **`update_workout`** — WriteDestructive. In: `WorkoutIn & {workout_id}`. Out: as `record_workout`. A one-off stays a one-off, and a workout against a session keeps one (§5.5).
-- **`delete_workout`** — WriteDestructive. In: `{workout_id}`. Out: `Committed<WorkoutOut> & {position}`.
+- **`update_workout`** — WriteDestructive. In: `WorkoutIn & {workout_id, expected_updated_at?}`. Out: as `record_workout`. A one-off stays a one-off, and a workout against a session keeps one (§5.5).
+- **`delete_workout`** — WriteDestructive. In: `{workout_id, expected_updated_at?}`. Out: `Committed<WorkoutOut> & {position}`.
 - **`get_workout`** — Read. In: `{workout_id}`. Out: `WorkoutOut`.
 - **`list_recent_workouts`** — Read. In: `{limit?: 1..20 (0 or omitted: 5)}`. Out: `{total, workouts: [{id, performed_on, gym, program_id: ID | null, session: SessionOut | null, notes, performances: [{slot, status, movement_name, set_count}]}]}`.
 
@@ -797,7 +800,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   the write is refused instead of landing there, so preview again.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
-  update_workout replaces the whole record.
+  update_workout replaces the whole record. Pass the fetched updated_at as expected_updated_at, to
+  update_workout and delete_workout alike: if the workout has changed since, the write is refused, so fetch
+  it again and preview again.
 - If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
   get_program, list_movements) before sending it again. A write whose error says nothing was changed did
   not land.
@@ -1191,6 +1196,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A62 | §7.2 | An explicit 0 where numbering starts at 1 (`performances[].slot`; a `session`'s or `resume_at`'s `ordinal`, `week` or `day`) is `invalid_input` saying it starts at 1, not 0, through the call and `preview_write` alike. A 0 in `history`, a `limit` or `get_program`'s `week` answers as the field left out does, and each of those fields' descriptions says `0 or omitted: …`. |
 | A63 | §7.2 | A C0 control character other than tab and newline in a write's free text (a workout's, performance's or set's notes, the gym, a created name, a skip reason, a profile body, a program's title) is `invalid_input: <field>: contains a control character (U+0000) Next: remove it`, in the call and the preview, and nothing is stored; a carriage return outside markdown is refused too. Tabs and newlines are stored as given, a profile body takes `\r\n`, and a program document refuses only NUL and is kept byte for byte. |
 | A64 | §5.3, §7 | A recap naming the program it was previewed against (`program_id`, from the preview's `record.program_id`) is `conflict` once another program is active, saying which is, in the preview and the commit; nothing is stored, and a recap naming the active program records. A `program_id` on a one-off, or on a one-off's correction, is `invalid_input`. A correction names its workout's own program, active or not; another is `invalid_input`. |
+| A65 | §5.4, §7 | A correction or a delete naming the workout's `updated_at` as it was fetched (`expected_updated_at`) is `conflict` once the workout has changed since, saying when, in the preview and the commit; the other edit stays and nothing is stored. Naming the current version, in any offset, writes; a value that isn't a time is `invalid_input`. `updated_at` is present wherever a stored workout is returned (the echo, `get_workout`, a delete's preview) and absent in a preview of a new one. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

@@ -126,6 +126,27 @@ func (w StoredWorkout) Out(lib *Library) WorkoutOut {
 	return o
 }
 
+// CheckUnchanged checks that w is still the version a correction or a delete
+// (what) was made from (decision 0048). expected is the updated_at the agent
+// read it with, in any offset; "" checks nothing. A workout changed since,
+// on another device or by another correction, is a conflict, so the write
+// can't overwrite or remove what the user hasn't seen.
+func CheckUnchanged(w StoredWorkout, expected, what string) *Error {
+	if expected == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, expected)
+	if err != nil {
+		return Invalid("expected_updated_at", fmt.Sprintf("%s is not a time in the form 2026-10-24T18:00:00Z", quoteShort(expected))).
+			WithHint("pass the workout's updated_at as get_workout returns it")
+	}
+	if at := Timestamp(t); at != w.UpdatedAt {
+		return Conflict("expected_updated_at", fmt.Sprintf("%s was last changed at %s, not %s", w.ID, w.UpdatedAt, at)).
+			WithHint("get_workout shows it now; preview the " + what + " again")
+	}
+	return nil
+}
+
 // WorkoutPlan is a normalised recap: what the preview shows and everything
 // the commit writes.
 type WorkoutPlan struct {

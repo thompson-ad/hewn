@@ -246,7 +246,7 @@ type WorkoutOut struct {
 	Bodyweight   *Bodyweight      `json:"bodyweight" jsonschema:"the bodyweight recorded with it; null when none"`
 	Performances []PerformanceOut `json:"performances" jsonschema:"what was done, in the order given"`
 	CreatedAt    string           `json:"created_at,omitzero" jsonschema:"when it was first recorded, UTC RFC 3339; absent in a preview"`
-	UpdatedAt    string           `json:"updated_at,omitzero" jsonschema:"when it last changed, UTC RFC 3339; absent in a preview"`
+	UpdatedAt    string           `json:"updated_at,omitzero" jsonschema:"when it last changed, UTC RFC 3339; update_workout and delete_workout take it as expected_updated_at; absent in a preview of record_workout or update_workout, which stores a new version"`
 }
 
 // MovementName names one of the user's movements in a past performance.

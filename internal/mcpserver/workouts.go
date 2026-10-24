@@ -181,10 +181,12 @@ func currentPosition(tx *sqlite.Tx, userID string) (training.Position, error) {
 	return active.Position(), nil
 }
 
-// updateWorkoutIn is update_workout's input: a recap and the workout it replaces.
+// updateWorkoutIn is update_workout's input: a recap, the workout it
+// replaces, and optionally the version of it the correction was made from.
 type updateWorkoutIn struct {
 	WorkoutID string `json:"workout_id" jsonschema:"the workout to correct (wo_…)"`
 	training.WorkoutIn
+	ExpectedUpdatedAt string `json:"expected_updated_at,omitzero" jsonschema:"the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the correction is refused"`
 }
 
 // planUpdate loads the workout an update replaces and plans the update.
@@ -194,6 +196,9 @@ func (s *server) planUpdate(tx *sqlite.Tx, c call, in updateWorkoutIn) (training
 	}
 	stored, err := tx.Workout(c.userID, in.WorkoutID)
 	if err != nil {
+		return training.WorkoutPlan{}, err
+	}
+	if err := training.CheckUnchanged(stored, in.ExpectedUpdatedAt, "correction"); err != nil {
 		return training.WorkoutPlan{}, err
 	}
 	return s.recap(tx, c.userID, in.WorkoutIn, c.now, &stored)
@@ -227,13 +232,23 @@ func (s *server) updateWorkout(ctx context.Context, c call, in updateWorkoutIn) 
 	return out, err
 }
 
+// deleteWorkoutIn is delete_workout's input: the workout, and optionally the
+// version of it the delete was made from.
+type deleteWorkoutIn struct {
+	WorkoutID         string `json:"workout_id" jsonschema:"the workout's id (wo_…)"`
+	ExpectedUpdatedAt string `json:"expected_updated_at,omitzero" jsonschema:"the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the delete is refused"`
+}
+
 // planDelete loads the workout a delete removes and decides its effects.
-func (s *server) planDelete(tx *sqlite.Tx, c call, in workoutIDIn) (training.StoredWorkout, training.DeletePlan, error) {
-	if err := in.check(); err != nil {
+func (s *server) planDelete(tx *sqlite.Tx, c call, in deleteWorkoutIn) (training.StoredWorkout, training.DeletePlan, error) {
+	if err := (workoutIDIn{in.WorkoutID}).check(); err != nil {
 		return training.StoredWorkout{}, training.DeletePlan{}, err
 	}
 	stored, err := tx.Workout(c.userID, in.WorkoutID)
 	if err != nil {
+		return training.StoredWorkout{}, training.DeletePlan{}, err
+	}
+	if err := training.CheckUnchanged(stored, in.ExpectedUpdatedAt, "delete"); err != nil {
 		return training.StoredWorkout{}, training.DeletePlan{}, err
 	}
 	var snap *training.ProgramSnapshot
@@ -249,7 +264,7 @@ func (s *server) planDelete(tx *sqlite.Tx, c call, in workoutIDIn) (training.Sto
 	return stored, training.PlanDelete(stored, snap), nil
 }
 
-func (s *server) previewDelete(ctx context.Context, c call, in workoutIDIn) (preview, error) {
+func (s *server) previewDelete(ctx context.Context, c call, in deleteWorkoutIn) (preview, error) {
 	var (
 		stored training.StoredWorkout
 		plan   training.DeletePlan
@@ -264,7 +279,7 @@ func (s *server) previewDelete(ctx context.Context, c call, in workoutIDIn) (pre
 	return preview{Record: stored.Out(s.lib), Effects: plan.Effects}, nil
 }
 
-func (s *server) deleteWorkout(ctx context.Context, c call, in workoutIDIn) (recordWorkoutOut, error) {
+func (s *server) deleteWorkout(ctx context.Context, c call, in deleteWorkoutIn) (recordWorkoutOut, error) {
 	var out recordWorkoutOut
 	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
 		stored, plan, err := s.planDelete(tx, c, in)

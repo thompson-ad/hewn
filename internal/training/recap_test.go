@@ -1391,3 +1391,41 @@ func TestPlanWorkoutProgramID(t *testing.T) {
 		})
 	}
 }
+
+// A correction or a delete may name the version of the workout it was made
+// from (decision 0048); one made from an older version is a conflict.
+func TestCheckUnchanged(t *testing.T) {
+	t.Parallel()
+	w := StoredWorkout{ID: "wo_stored", UpdatedAt: "2026-10-12T18:01:00Z"}
+	const conflict = "conflict: expected_updated_at: wo_stored was last changed at 2026-10-12T18:01:00Z, not "
+	tests := []struct {
+		name, expected, what, wantErr string
+	}{
+		{"not given", "", "correction", ""},
+		{"the stored version", "2026-10-12T18:01:00Z", "correction", ""},
+		{"the same instant in another offset", "2026-10-12T19:01:00+01:00", "delete", ""},
+		{"the same second, with a fraction", "2026-10-12T18:01:00.5Z", "correction", ""},
+		{"an older version", "2026-10-12T18:00:00Z", "correction",
+			conflict + "2026-10-12T18:00:00Z Next: get_workout shows it now; preview the correction again"},
+		{"an older version, given in another offset", "2026-10-12T20:00:00+02:00", "delete",
+			conflict + "2026-10-12T18:00:00Z Next: get_workout shows it now; preview the delete again"},
+		{"a later time than it has", "2026-10-12T18:02:00Z", "correction",
+			conflict + "2026-10-12T18:02:00Z Next: get_workout shows it now; preview the correction again"},
+		{"a date", "2026-10-12", "correction",
+			`invalid_input: expected_updated_at: "2026-10-12" is not a time in the form 2026-10-24T18:00:00Z Next: pass the workout's updated_at as get_workout returns it`},
+		{"not a time", "yesterday", "delete",
+			`invalid_input: expected_updated_at: "yesterday" is not a time in the form 2026-10-24T18:00:00Z Next: pass the workout's updated_at as get_workout returns it`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := ""
+			if err := CheckUnchanged(w, tt.expected, tt.what); err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("error\n got %q\nwant %q", got, tt.wantErr)
+			}
+		})
+	}
+}

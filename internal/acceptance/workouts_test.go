@@ -1456,3 +1456,103 @@ func TestA64_ACorrectionNamesItsWorkoutsOwnProgram(t *testing.T) {
 		t.Errorf("bench (-want +got):\n%s", diff)
 	}
 }
+
+func TestA65_AStaleCorrectionIsRefusedAndTheOtherEditStays(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 at Home at 18:00
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	var pre workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", hewntest.Week1Day1().Build()), &pre)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	// And whose stored workout says when it last changed, which a preview of a new one can't know
+	seen := getWorkout(t, aaron, rec.ID)
+	if pre.Record.UpdatedAt != "" || seen.UpdatedAt != "2026-10-12T18:00:00Z" || committedWorkout(t, rec).Record.UpdatedAt != seen.UpdatedAt {
+		t.Fatalf("updated_at: preview %q, stored %q, echo %q", pre.Record.UpdatedAt, seen.UpdatedAt, committedWorkout(t, rec).Record.UpdatedAt)
+	}
+	// And who fetched it on the phone to fix the bench, while on the desktop, a minute later, they moved it to City Gym
+	clk.advance(time.Minute)
+	aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Gym("City Gym").Build())
+	before := srv.RowCounts(t)
+
+	// When the phone's correction, made from what it fetched, names the version it corrects
+	stale := hewntest.Week1Day1().Done(3, hewntest.Reps(80, 6, 6, 5)).Build()
+	stale["workout_id"], stale["expected_updated_at"] = rec.ID, seen.UpdatedAt
+	for _, res := range []hewntest.Result{aaron.Preview(t, "update_workout", stale), aaron.Call(t, "update_workout", stale)} {
+		// Then the preview and the commit refuse it, saying when the workout changed
+		want := "conflict: expected_updated_at: " + rec.ID + " was last changed at 2026-10-12T18:01:00Z, not 2026-10-12T18:00:00Z. " +
+			"Nothing was changed. Next: get_workout shows it now; preview the correction again"
+		if !res.IsError || res.Text != want {
+			t.Errorf("stale correction = %v %q\nwant %q", res.IsError, res.Text, want)
+		}
+	}
+	// And the desktop's edit stays
+	if w := getWorkout(t, aaron, rec.ID); w.Gym != "City Gym" || w.UpdatedAt != "2026-10-12T18:01:00Z" {
+		t.Errorf("after the refused correction: gym %s, updated %s", w.Gym, w.UpdatedAt)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused correction changed row counts (-before +after):\n%s", diff)
+	}
+
+	// When the phone fetches it again and corrects that version
+	clk.advance(time.Minute)
+	current := getWorkout(t, aaron, rec.ID)
+	fixed := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Gym("City Gym").Done(3, hewntest.Reps(80, 6, 6, 5)).
+		ExpectedUpdatedAt(current.UpdatedAt).Build()))
+
+	// Then it is stored, and it says when
+	if fixed.Record.Gym != "City Gym" || fixed.Record.UpdatedAt != "2026-10-12T18:02:00Z" {
+		t.Errorf("corrected: gym %s, updated %s", fixed.Record.Gym, fixed.Record.UpdatedAt)
+	}
+}
+
+func TestA65_AStaleDeleteIsRefused(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 and fetched it, and who then corrected it elsewhere
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	seen := getWorkout(t, aaron, rec.ID)
+	clk.advance(time.Minute)
+	aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Gym("City Gym").Build())
+	before := srv.RowCounts(t)
+
+	// When a delete names the version it fetched
+	args := map[string]any{"workout_id": rec.ID, "expected_updated_at": seen.UpdatedAt}
+	for _, res := range []hewntest.Result{aaron.Preview(t, "delete_workout", args), aaron.Call(t, "delete_workout", args)} {
+		// Then the preview and the commit refuse it, and nothing is deleted
+		want := "conflict: expected_updated_at: " + rec.ID + " was last changed at 2026-10-12T18:01:00Z, not 2026-10-12T18:00:00Z. " +
+			"Nothing was changed. Next: get_workout shows it now; preview the delete again"
+		if !res.IsError || res.Text != want {
+			t.Errorf("stale delete = %v %q\nwant %q", res.IsError, res.Text, want)
+		}
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused delete changed row counts (-before +after):\n%s", diff)
+	}
+
+	// When a correction or a delete names something that isn't a time
+	bad := hewntest.Week1Day1().ExpectedUpdatedAt("yesterday").Build()
+	bad["workout_id"] = rec.ID
+	for tool, args := range map[string]map[string]any{"update_workout": bad, "delete_workout": {"workout_id": rec.ID, "expected_updated_at": "yesterday"}} {
+		for _, res := range []hewntest.Result{aaron.Preview(t, tool, args), aaron.Call(t, tool, args)} {
+			// Then it is refused, saying what the field takes
+			want := `invalid_input: expected_updated_at: "yesterday" is not a time in the form 2026-10-24T18:00:00Z. Nothing was changed. ` +
+				"Next: pass the workout's updated_at as get_workout returns it"
+			if !res.IsError || res.Text != want {
+				t.Errorf("%s with a malformed expected_updated_at = %v %q\nwant %q", tool, res.IsError, res.Text, want)
+			}
+		}
+	}
+
+	// When the delete names the current version, written in another offset
+	deleted := committedWorkout(t, aaron.DeleteWorkout(t, rec.ID, "2026-10-12T19:01:00+01:00"))
+	// Then it goes ahead, and its echo is the stored workout with its updated_at
+	if deleted.Record.ID != rec.ID || deleted.Record.UpdatedAt != "2026-10-12T18:01:00Z" {
+		t.Errorf("deleted record = %+v", deleted.Record)
+	}
+}

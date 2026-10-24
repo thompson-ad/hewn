@@ -34,6 +34,10 @@
           "object"
         ]
       },
+      "expected_updated_at": {
+        "description": "the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the correction is refused",
+        "type": "string"
+      },
       "gym": {
         "description": "where it was done, as the user names the gym",
         "type": "string"
@@ -823,7 +827,7 @@
             ]
           },
           "updated_at": {
-            "description": "when it last changed, UTC RFC 3339; absent in a preview",
+            "description": "when it last changed, UTC RFC 3339; update_workout and delete_workout take it as expected_updated_at; absent in a preview of record_workout or update_workout, which stores a new version",
             "type": "string"
           }
         },

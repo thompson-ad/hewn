@@ -70,3 +70,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0045](0045-a-failed-write-says-nothing-changed.md) | A failed write says nothing was changed, and the writes that are safe to repeat say so |
 | [0046](0046-inputs-mean-what-they-say.md) | Inputs mean what they say: a mode only with a body, and a 0 that numbers from 1 is not absent |
 | [0047](0047-a-recap-names-its-program.md) | A recap may name its program, and is refused once another is active |
+| [0048](0048-a-correction-names-the-version-it-corrects.md) | A correction or a delete may name the version it was made from |

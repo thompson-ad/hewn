@@ -80,6 +80,13 @@ func (b *WorkoutBuilder) ProgramID(id string) *WorkoutBuilder {
 	return b
 }
 
+// ExpectedUpdatedAt names the version of the workout a correction corrects,
+// as get_workout's updated_at gives it.
+func (b *WorkoutBuilder) ExpectedUpdatedAt(ts string) *WorkoutBuilder {
+	b.args["expected_updated_at"] = ts
+	return b
+}
+
 // On sets performed_on.
 func (b *WorkoutBuilder) On(date string) *WorkoutBuilder {
 	b.args["performed_on"] = date
@@ -350,10 +357,14 @@ func (u *User) UpdateWorkout(tb testing.TB, id string, args map[string]any) Reco
 
 // DeleteWorkout previews deleting workout id, commits it, and checks that
 // the commit echoes the record and effects the preview showed and that
-// get_workout no longer finds it.
-func (u *User) DeleteWorkout(tb testing.TB, id string) Recorded {
+// get_workout no longer finds it. An expected updated_at, if given, is
+// passed as expected_updated_at.
+func (u *User) DeleteWorkout(tb testing.TB, id string, expectedUpdatedAt ...string) Recorded {
 	tb.Helper()
 	args := map[string]any{"workout_id": id}
+	if len(expectedUpdatedAt) > 0 {
+		args["expected_updated_at"] = expectedUpdatedAt[0]
+	}
 	pre := u.Preview(tb, "delete_workout", args)
 	if pre.IsError {
 		tb.Fatalf("hewntest: preview delete_workout: %s", pre.Text)
@@ -377,7 +388,7 @@ func (u *User) DeleteWorkout(tb testing.TB, id string) Recorded {
 	if string(preview.Record) != string(committed.Record) || mustJSON(tb, preview.Effects) != mustJSON(tb, committed.Effects) {
 		tb.Fatalf("hewntest: delete_workout echoed %s %q, but the preview showed %s %q", committed.Record, committed.Effects, preview.Record, preview.Effects)
 	}
-	if r := u.Call(tb, "get_workout", args); !r.IsError || !strings.HasPrefix(r.Text, "not_found:") {
+	if r := u.Call(tb, "get_workout", map[string]any{"workout_id": id}); !r.IsError || !strings.HasPrefix(r.Text, "not_found:") {
 		tb.Fatalf("hewntest: after delete_workout, get_workout(%s) = %+v", id, r)
 	}
 	return Recorded{ID: id, Output: res.Structured}

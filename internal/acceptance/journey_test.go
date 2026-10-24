@@ -118,11 +118,12 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 	recap["program_id"] = *pre.Record.ProgramID
 	rec := aaron.RecordWorkout(t, recap)
 
-	// The next morning: "bench was 7 on the last set". Fetch, amend, confirm, update by id, echo.
+	// The next morning: "bench was 7 on the last set". Fetch, amend, confirm, update by id naming the version fetched, echo.
 	stored := getWorkout(t, aaron, rec.ID)
 	recap["performances"].([]any)[2].(map[string]any)["sets"] = []any{
 		map[string]any{"value": 8, "load": 80}, map[string]any{"value": 8, "load": 80}, map[string]any{"value": 7, "load": 80},
 	}
+	recap["expected_updated_at"] = stored.UpdatedAt
 	corrected := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, recap))
 	if diff := cmp.Diff([]float64{8, 8, 7}, values(corrected.Record.Performances[2].Sets)); diff != "" || corrected.Record.CreatedAt != stored.CreatedAt {
 		t.Errorf("corrected bench (-want +got):\n%s created %s → %s", diff, stored.CreatedAt, corrected.Record.CreatedAt)

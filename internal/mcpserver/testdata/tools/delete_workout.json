@@ -9,6 +9,10 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "expected_updated_at": {
+        "description": "the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the delete is refused",
+        "type": "string"
+      },
       "workout_id": {
         "description": "the workout's id (wo_…)",
         "type": "string"
@@ -602,7 +606,7 @@
             ]
           },
           "updated_at": {
-            "description": "when it last changed, UTC RFC 3339; absent in a preview",
+            "description": "when it last changed, UTC RFC 3339; update_workout and delete_workout take it as expected_updated_at; absent in a preview of record_workout or update_workout, which stores a new version",
             "type": "string"
           }
         },

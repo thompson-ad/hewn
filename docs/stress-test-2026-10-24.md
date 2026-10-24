@@ -210,6 +210,9 @@ Describe-don't-instruct (decision 0015) still holds. These are facts a descripti
 2. **Hints should never point at the data as the fix when the server is the problem.** "use the date the workout was done, today or earlier" led the agent to offer a wrong date. A hint should name what will work.
 3. **A `retryable` distinction.** `busy` and `rate_limited` (retry, nothing stored) are not `internal` (retry once, quote the id). Today `internal`'s hint says "retry once" for both.
 4. **Bind commits to what was previewed:** an optional `program_id` on recaps, and an optional `updated_at` on `WorkoutOut` with an `if_unchanged_since` on `update_workout` and `delete_workout`. A stale preview committed after another device's edit silently reverted that edit's gym change in my test, and the echo said so only as one effect line.
+
+   **Fixed (S06), decision 0048:** `WorkoutOut` already carried `updated_at` (decision 0022), present wherever a stored workout is returned and absent in a preview of a new one. `update_workout` and `delete_workout` now take an optional `expected_updated_at`; a workout changed since is `conflict: expected_updated_at: wo_… was last changed at <stored>, not <expected>. Nothing was changed. Next: get_workout shows it now; preview the correction again`, in the preview and the commit, and the other edit stays. The manual's correction rule says to pass it. The recap's `program_id` is S05's (decision 0047). Covered by A65 and QA 9.7.
+
 5. **Say what a value is checked against.** The future-date error names the timezone, which is good. Do the same for the other range errors. `reps are whole numbers from 0 to 1000, not 1001` has no `Next:`, while most errors do.
 6. **Absent and zero are different** (finding 9).
 7. **Caps everywhere a list can grow**, each reporting a `total` (findings 5 and 11).
