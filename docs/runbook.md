@@ -126,6 +126,10 @@ ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 'sudo -u hewn /opt/he
 | `forbidden: this account isn't enabled … (subject user_…)` | Not on the allowlist yet | Steps 1–3 above. |
 | No `unknown subject` line to find | It's logged once an hour per subject, or they haven't asked anything yet | Search the last day as above, or ask them for the id. |
 
+## Host confirmations (off)
+
+A write can ask the host to confirm it before it commits, for a host that speaks 2026-07-28 and can show a form (decision 0057). It is off, and `deploy/hewn.env` leaves it off. Turning it on is the owner's call, once a host the owner uses supports multi-round trips: add `HEWN_CONFIRM_WITH_HOST=1` to `/etc/hewn/hewn.env`, `sudo systemctl restart hewn`, and check that the journal's `listening` line says `"confirm_with_host":true`. Every other client writes as before. A user who says no in the host gets `declined`, which the request log codes as such; a confirmation takes two request lines, one for the question and one for the answer.
+
 ## Logs
 
 ```

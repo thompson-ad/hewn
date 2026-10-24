@@ -1037,3 +1037,190 @@ func TestA70_AClientsCancellationIsNotAServerFailure(t *testing.T) {
 		t.Errorf("the cancelled write changed row counts (-before +after):\n%s", diff)
 	}
 }
+
+// confirmation is the message a host shows for a write: the tool, each effect, and each warning.
+func confirmation(tool string, effects, warnings []string) string {
+	m := "Confirm this write to Hewn (" + tool + "):\n- " + strings.Join(effects, "\n- ")
+	if len(warnings) > 0 {
+		m += "\n\nWorth checking first:\n- " + strings.Join(warnings, "\n- ")
+	}
+	return m
+}
+
+// declined is the error of a write the user declined in the host.
+const declined = "declined: the user declined this write in the host. Nothing was changed. Next: ask the user what to change, then preview it again"
+
+func pullUps() map[string]any {
+	return hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7, 6)).Build()
+}
+
+func TestA77_AHostThatCanConfirmAsksBeforeAWriteCommits(t *testing.T) {
+	t.Parallel()
+	// Given a server that lets a write ask the host, and a user whose 2026-07-28 host can show a confirmation, who previewed a one-off
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now), hewntest.WithConfirmWithHost())
+	aaron, host := srv.UserWithHost(t, "Aaron", hewntest.Modern, hewntest.Yes)
+	var pre workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", pullUps()), &pre)
+
+	// When they record it, and the user says yes in the host
+	var c workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", pullUps()), &c)
+
+	// Then the host asked once, listing what the write does, with a yes-or-no form
+	asked := host.Asked()
+	if len(asked) != 1 || asked[0].Message != confirmation("record_workout", pre.Effects, pre.Warnings) {
+		t.Fatalf("the host was asked %d times: %+v\nwant once: %q", len(asked), asked, confirmation("record_workout", pre.Effects, pre.Warnings))
+	}
+	props, _ := asked[0].Schema["properties"].(map[string]any)
+	confirm, _ := props["confirm"].(map[string]any)
+	if len(props) != 1 || confirm["type"] != "boolean" || !slices.Equal(asked[0].Schema["required"].([]any), []any{"confirm"}) {
+		t.Errorf("the form's schema: %v, want only a required boolean confirm", asked[0].Schema)
+	}
+	// And after the yes the write committed once, as the preview showed
+	var recent struct {
+		Total int `json:"total"`
+	}
+	aaron.Decode(t, "list_recent_workouts", nil, &recent)
+	if c.Mode != "committed" || c.Record.ID == "" || !slices.Equal(c.Effects, pre.Effects) || recent.Total != 1 {
+		t.Errorf("committed %+v; %d workouts stored", c, recent.Total)
+	}
+	// And a read or a preview asks nothing
+	aaron.Call(t, "get_profile", nil)
+	aaron.Preview(t, "update_profile", map[string]any{"units": "lb"})
+	if n := len(host.Asked()); n != 1 {
+		t.Errorf("the host was asked %d times after a read and a preview, want still 1", n)
+	}
+}
+
+func TestA77_AWriteTheUserDeclinesInTheHostChangesNothing(t *testing.T) {
+	t.Parallel()
+	// Given a user whose host can confirm a write
+	srv := hewntest.Start(t, hewntest.WithConfirmWithHost())
+	aaron, host := srv.UserWithHost(t, "Aaron", hewntest.Modern, hewntest.No)
+
+	for _, tc := range []struct {
+		name   string
+		answer hewntest.Answer
+	}{{"declines", hewntest.No}, {"dismisses the form", hewntest.Dismiss}, {"answers confirm false", hewntest.False}} {
+		// When the user declines, dismisses or unticks the host's confirmation
+		host.Answer(tc.answer)
+		before, asked := srv.RowCounts(t), len(host.Asked())
+		res := aaron.Call(t, "record_workout", pullUps())
+
+		// Then the write is refused, saying the user declined it and nothing was changed, and its _meta says so
+		if !res.IsError || res.Text != declined {
+			t.Errorf("the user %s: %v %q\nwant %q", tc.name, res.IsError, res.Text, declined)
+		}
+		if m := errorMeta(t, res); m["code"] != "declined" || m["changed"] != false || m["retryable"] != false {
+			t.Errorf("the user %s: _meta[me.hewn/error] = %v", tc.name, m)
+		}
+		// And it is true: the host was asked once, and no row changed
+		if n := len(host.Asked()) - asked; n != 1 {
+			t.Errorf("the user %s: the host was asked %d times", tc.name, n)
+		}
+		if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+			t.Errorf("the user %s: row counts changed (-before +after):\n%s", tc.name, diff)
+		}
+	}
+}
+
+func TestA77_AConfirmationThatExpiredOrIsntHewnsAsksAgain(t *testing.T) {
+	t.Parallel()
+	// Given a user whose host can confirm a write, who leaves the first confirmation open eleven minutes before saying yes
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now), hewntest.WithConfirmWithHost())
+	waited := false
+	aaron, host := srv.UserWithHost(t, "Aaron", hewntest.Modern, func(a hewntest.Asked) (string, map[string]any) {
+		if !waited {
+			waited = true
+			clk.advance(11 * time.Minute)
+		}
+		return hewntest.Yes(a)
+	})
+
+	// When they record a one-off
+	var c workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", pullUps()), &c)
+
+	// Then the confirmation had expired, so the host was asked again, and the second yes committed it
+	if n := len(host.Asked()); n != 2 || c.Record.ID == "" {
+		t.Errorf("asked %d times, committed %+v; want asked twice, then committed", n, c)
+	}
+
+	// When a 2026-07-28 client that takes form elicitation calls a write, with no answer and then with a yes and a state Hewn didn't sign
+	token := srv.Token(t, aaron.Subject)
+	headers := map[string]string{"Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "record_workout"}
+	args, _ := json.Marshal(pullUps())
+	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}},` +
+		`"io.modelcontextprotocol/clientInfo":{"name":"a77","version":"0"}}`
+	before := srv.RowCounts(t)
+	for name, extra := range map[string]string{
+		"no answer":    ``,
+		"forged state": `,"inputResponses":{"confirm":{"action":"accept","content":{"confirm":true}}},"requestState":"forged"`,
+	} {
+		resp := srv.Post(t, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record_workout","arguments":`+
+			string(args)+`,`+meta+extra+`}}`, headers)
+		var m struct {
+			Result struct {
+				ResultType    string `json:"resultType"`
+				InputRequests map[string]struct {
+					Method string `json:"method"`
+					Params struct {
+						Mode    string `json:"mode"`
+						Message string `json:"message"`
+					} `json:"params"`
+				} `json:"inputRequests"`
+				RequestState string `json:"requestState"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(resp.Message(t), &m); err != nil {
+			t.Fatal(err)
+		}
+		// Then it is input_required: one form elicitation, listing the write, and a state to send back
+		ask := m.Result.InputRequests["confirm"]
+		if m.Result.ResultType != "input_required" || len(m.Result.InputRequests) != 1 || ask.Method != "elicitation/create" ||
+			ask.Params.Mode != "form" || !strings.HasPrefix(ask.Params.Message, "Confirm this write to Hewn (record_workout):") ||
+			m.Result.RequestState == "" || m.Result.RequestState == "forged" {
+			t.Errorf("%s: %.600s", name, resp.Body)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA77_EveryOtherClientWritesAsBefore(t *testing.T) {
+	t.Parallel()
+	// Given a server that lets a write ask the host, and one that doesn't
+	confirming, plain := hewntest.Start(t, hewntest.WithConfirmWithHost()), hewntest.Start(t)
+	modernOff, offHost := plain.UserWithHost(t, "Aaron", hewntest.Modern, hewntest.No)
+	legacy, legacyHost := confirming.UserWithHost(t, "Bea", hewntest.Legacy, hewntest.No)
+	noForms := confirming.User(t, "Cal")
+	refused, refusedHost := confirming.UserWithHost(t, "Dee", hewntest.Modern, hewntest.No)
+
+	// When a host that would decline calls a write on the server that doesn't ask, a 2025-11-25 host calls one on the server that
+	// does, and so does a 2026-07-28 client that takes no elicitation
+	for name, u := range map[string]*hewntest.User{"with the setting off": modernOff, "on 2025-11-25": legacy, "without elicitation": noForms} {
+		var c workoutCommitted
+		decode(t, u.Call(t, "record_workout", pullUps()), &c)
+
+		// Then each write commits as it always has
+		if c.Mode != "committed" || c.Record.ID == "" {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	// And neither host was asked anything
+	if n, m := len(offHost.Asked()), len(legacyHost.Asked()); n != 0 || m != 0 {
+		t.Errorf("asked: %d with the setting off, %d on 2025-11-25; want none", n, m)
+	}
+
+	// When a write the host could confirm is refused by its own rules
+	res := refused.Call(t, "record_workout", hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).On("2999-01-01").Build())
+
+	// Then it is refused as it always was, and the host isn't asked
+	if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: performed_on: 2999-01-01 is in the future") || len(refusedHost.Asked()) != 0 {
+		t.Errorf("a future date: %q; asked %d times", res.Text, len(refusedHost.Asked()))
+	}
+}

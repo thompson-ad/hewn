@@ -5,8 +5,9 @@ import "strings"
 // Code classifies an Error. The set is design §7.2's: a code is added there
 // first, and never removed. invalid_input, not_found, conflict,
 // no_active_program and forbidden are about the call, which needs changing
-// before it is sent again; busy and rate_limited say only to wait and send
-// it again unchanged (decisions 0050, 0051); internal names a request id.
+// before it is sent again; declined says the user said no to it in the host
+// (decision 0057); busy and rate_limited say only to wait and send it again
+// unchanged (decisions 0050, 0051); internal names a request id.
 type Code string
 
 // The error codes an agent can see.
@@ -16,6 +17,7 @@ const (
 	CodeConflict        Code = "conflict"
 	CodeNoActiveProgram Code = "no_active_program"
 	CodeForbidden       Code = "forbidden"
+	CodeDeclined        Code = "declined"
 	CodeBusy            Code = "busy"
 	CodeRateLimited     Code = "rate_limited"
 	CodeInternal        Code = "internal"
@@ -87,6 +89,14 @@ func Conflict(field, message string) *Error {
 // Forbidden is a forbidden error.
 func Forbidden(message string) *Error {
 	return &Error{Code: CodeForbidden, Message: message}
+}
+
+// Declined is the error of a write the user declined, dismissed or left
+// unticked when the host asked them to confirm it (decision 0057). It never
+// ran.
+func Declined() *Error {
+	return &Error{Code: CodeDeclined, Message: "the user declined this write in the host",
+		Hint: "ask the user what to change, then preview it again"}
 }
 
 // Busy is the error of a write that couldn't have the writer, which takes

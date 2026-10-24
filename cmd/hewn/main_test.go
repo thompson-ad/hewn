@@ -88,6 +88,18 @@ func TestLoadConfigReadsTheRateLimit(t *testing.T) {
 	}
 }
 
+// A write asks the host to confirm it only when HEWN_CONFIRM_WITH_HOST is 1
+// (decision 0057); unset, it is off.
+func TestLoadConfigReadsConfirmWithHost(t *testing.T) {
+	t.Parallel()
+	for value, want := range map[string]bool{"": false, "0": false, "1": true} {
+		c, err := loadConfig(env("HEWN_CONFIRM_WITH_HOST", value))
+		if err != nil || c.ConfirmWithHost != want {
+			t.Errorf("HEWN_CONFIRM_WITH_HOST=%q: %v, %v; want %v", value, c.ConfirmWithHost, err, want)
+		}
+	}
+}
+
 func TestLoadConfigRejects(t *testing.T) {
 	t.Parallel()
 	tests := map[string]func(string) string{
@@ -101,6 +113,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		"a rate of zero":           env("HEWN_RATE_PER_SECOND", "0"),
 		"a negative rate":          env("HEWN_RATE_PER_SECOND", "-1"),
 		"a rate that isn't finite": env("HEWN_RATE_PER_SECOND", "Inf"),
+		"a confirm that isn't 0/1": env("HEWN_CONFIRM_WITH_HOST", "yes"),
 	}
 	for name, getenv := range tests {
 		t.Run(name, func(t *testing.T) {

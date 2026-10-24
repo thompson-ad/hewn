@@ -74,6 +74,7 @@ func runServe(ctx context.Context, cfg config, stderr io.Writer) error {
 		LocalhostProtection: cfg.Env == envDevelopment,
 		RateBurst:           cfg.RateBurst,
 		RatePerSecond:       cfg.RatePerSecond,
+		ConfirmWithHost:     cfg.ConfirmWithHost,
 	}, db, lib, verifier.Verify, nil, log)
 
 	srv := &http.Server{
@@ -89,7 +90,8 @@ func runServe(ctx context.Context, cfg config, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	log.Info("listening", "addr", ln.Addr().String(), "version", version(), "env", cfg.Env, "public_url", cfg.PublicURL)
+	log.Info("listening", "addr", ln.Addr().String(), "version", version(), "env", cfg.Env, "public_url", cfg.PublicURL,
+		"confirm_with_host", cfg.ConfirmWithHost)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
