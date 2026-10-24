@@ -15,7 +15,8 @@ func (s *server) addMovementTools() {
 		title: "List movements",
 		description: "Lists the user's movements, the identities their history attaches to, in name order: each with its other names " +
 			"(aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose " +
-			"name or an alias has its words. Not for the movement library, which search_library covers.",
+			"name or an alias has its words. Returns at most limit of them, and the total that match. " +
+			"Not for the movement library, which search_library covers.",
 		kind: kindRead,
 	}, s.listMovements)
 
@@ -42,12 +43,13 @@ func (s *server) addMovementTools() {
 // listMovementsIn is list_movements' input (design §7.4).
 type listMovementsIn struct {
 	Query string `json:"query,omitzero" jsonschema:"words that a movement's name or one of its aliases must have"`
+	Limit int    `json:"limit,omitzero" jsonschema:"how many movements to return, 1–100; 0 or omitted: 50"`
 }
 
 // listMovementsOut is list_movements' output (design §7.4).
 type listMovementsOut struct {
-	Total     int              `json:"total" jsonschema:"how many movements match"`
-	Movements []listedMovement `json:"movements" jsonschema:"the matching movements, in name order"`
+	Total     int              `json:"total" jsonschema:"how many movements match in all"`
+	Movements []listedMovement `json:"movements" jsonschema:"the matching movements, in name order; at most limit"`
 }
 
 type listedMovement struct {
@@ -65,14 +67,17 @@ func (s *server) listMovements(ctx context.Context, c call, in listMovementsIn) 
 	if err != nil {
 		return listMovementsOut{}, err
 	}
-	out := listMovementsOut{Movements: []listedMovement{}}
-	for _, r := range training.ListMovements(rows, in.Query) {
+	page, total, lerr := training.ListMovements(rows, in.Query, in.Limit)
+	if lerr != nil {
+		return listMovementsOut{}, lerr
+	}
+	out := listMovementsOut{Total: total, Movements: []listedMovement{}}
+	for _, r := range page {
 		out.Movements = append(out.Movements, listedMovement{
 			MovementBrief: r.Brief(s.lib), Aliases: r.Aliases,
 			PerformanceCount: r.PerformanceCount, LastPerformedOn: orNull(r.LastPerformedOn),
 		})
 	}
-	out.Total = len(out.Movements)
 	return out, nil
 }
 

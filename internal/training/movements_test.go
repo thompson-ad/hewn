@@ -1,6 +1,7 @@
 package training
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -124,6 +125,7 @@ func TestLibrarySearch(t *testing.T) {
 	}{
 		{LibraryFilter{Family: "chest"}, `invalid_input: family: "chest" is not a library family: use one of `},
 		{LibraryFilter{MovementPattern: "pushing"}, `invalid_input: movement_pattern: "pushing" is not a library movement pattern: use one of `},
+		{LibraryFilter{Query: "?!"}, `invalid_input: query: "?!" has no letters or digits to match Next: give a word from the name, or omit query`},
 	} {
 		if _, err := lib.Search(f.f); err == nil || !strings.HasPrefix(err.Error(), f.want) {
 			t.Errorf("Search(%+v) = %v, want %s…", f.f, err, f.want)
@@ -187,36 +189,92 @@ func TestPlanProgression(t *testing.T) {
 	}
 }
 
+func TestCheckQuery(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{"", ""}, // no query
+		{"pull", ""},
+		{"3/4 squat", ""},
+		{"жим", ""}, // letters in any script
+		{"💪", `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`},
+		{"?!", `invalid_input: query: "?!" has no letters or digits to match Next: give a word from the name, or omit query`},
+		{"  ", `invalid_input: query: "  " has no letters or digits to match Next: give a word from the name, or omit query`},
+		{strings.Repeat("-", 50), `invalid_input: query: "` + strings.Repeat("-", 40) + `…" has no letters or digits to match Next: give a word from the name, or omit query`},
+	}
+	for _, tt := range tests {
+		err := CheckQuery(tt.query)
+		got := ""
+		if err != nil {
+			got = err.Error()
+		}
+		if got != tt.want {
+			t.Errorf("CheckQuery(%q) = %q, want %q", tt.query, got, tt.want)
+		}
+	}
+}
+
 func TestListMovements(t *testing.T) {
 	t.Parallel()
 	rows := []MovementSummary{
 		{ID: "mov_2", Name: "pull up", Aliases: []string{"Pull Up", "Pull-ups (bodyweight)"}, PerformanceCount: 2, LastPerformedOn: "2026-10-03"},
 		{ID: "mov_1", Name: "Deadlift", Aliases: []string{"Deadlift"}},
 		{ID: "mov_3", Name: "Bench", Aliases: []string{"Bench", "flat bench"}},
+		{ID: "mov_4", Name: "Bench Dip", Aliases: []string{"Bench Dip"}},
 	}
-	names := func(rs []MovementSummary) []string {
-		out := []string{}
-		for _, r := range rs {
-			out = append(out, r.Name+" "+strings.Join(r.Aliases, "|"))
-		}
-		return out
+	tests := []struct {
+		name  string
+		query string
+		limit int
+		want  []string // name and other names
+		total int
+		err   string
+	}{
+		// Sorted by name, case aside; a movement's own name is not one of its aliases.
+		{name: "all", want: []string{"Bench flat bench", "Bench Dip ", "Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
+		{name: "a query matches a name", query: "dip", want: []string{"Bench Dip "}, total: 1},
+		{name: "or an alias", query: "bodyweight", want: []string{"pull up Pull-ups (bodyweight)"}, total: 1},
+		{name: "no match", query: "squat", want: []string{}, total: 0},
+		{name: "a limit takes the first in name order", limit: 2, want: []string{"Bench flat bench", "Bench Dip "}, total: 4},
+		{name: "and the total counts every match", query: "bench", limit: 1, want: []string{"Bench flat bench"}, total: 2},
+		{name: "a limit over the matches", limit: 100, want: []string{"Bench flat bench", "Bench Dip ", "Deadlift ", "pull up Pull-ups (bodyweight)"}, total: 4},
+		{name: "a limit over 100", limit: 101, err: "invalid_input: limit: must be from 1 to 100, not 101"},
+		{name: "a query with no words", query: "💪", err: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`},
 	}
-	// Sorted by name, case aside; a movement's own name is not one of its aliases.
-	if diff := cmp.Diff([]string{"Bench flat bench", "Deadlift ", "pull up Pull-ups (bodyweight)"}, names(ListMovements(rows, ""))); diff != "" {
-		t.Errorf("all (-want +got):\n%s", diff)
-	}
-	// A query matches a name or an alias.
-	if diff := cmp.Diff([]string{"pull up Pull-ups (bodyweight)"}, names(ListMovements(rows, "bodyweight"))); diff != "" {
-		t.Errorf("by alias (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"Bench flat bench"}, names(ListMovements(rows, "flat"))); diff != "" {
-		t.Errorf("by alias (-want +got):\n%s", diff)
-	}
-	if got := ListMovements(rows, "squat"); got == nil || len(got) != 0 {
-		t.Errorf("no match = %#v, want empty", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			page, total, err := ListMovements(rows, tt.query, tt.limit)
+			if tt.err != "" {
+				if err == nil || err.Error() != tt.err {
+					t.Errorf("ListMovements = %v, want %s", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, r := range page {
+				got = append(got, r.Name+" "+strings.Join(r.Aliases, "|"))
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" || total != tt.total {
+				t.Errorf("ListMovements total %d, want %d (-want +got):\n%s", total, tt.total, diff)
+			}
+		})
 	}
 	if rows[0].Aliases[0] != "Pull Up" {
 		t.Error("ListMovements changed its input")
+	}
+	// Without a limit, it is DefaultMovementList long.
+	many := make([]MovementSummary, 120)
+	for i := range many {
+		many[i] = MovementSummary{ID: fmt.Sprint("mov_", i), Name: fmt.Sprintf("Movement %03d", i)}
+	}
+	if page, total, _ := ListMovements(many, "", 0); len(page) != DefaultMovementList || total != 120 || page[0].Name != "Movement 000" {
+		t.Errorf("no limit: %d of %d, first %s", len(page), total, page[0].Name)
 	}
 }
 

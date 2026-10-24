@@ -162,6 +162,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 - **`get_next_session` carries the 7 KB manual on every call.** A 6-slot session with no history is 12 KB. Over a long conversation that is the biggest repeated cost. Add an optional `manual: false`, or a `known_manual_version` input that, when it matches, returns `{version}` only. Longer term this is roadmap step 8's resource or skill.
 - **`list_movements` has no limit.** 106 movements is 56 KB. A query with no letters or digits (`"💪"`, `"?!"`) matches **everything**, because `MatchesQuery` treats an empty word list as "match all" (`internal/training/movements.go:20`). Add `limit` (default 50) with the `total` design §7.2 asks for, and treat a wordless query as `invalid_input`.
 
+**Fixed (S11), decision 0052, `list_movements`:** it takes an optional `limit`, 1–100, 50 when it is 0 or omitted, and returns the first `limit` in name order with `total` counting every match. On the reference program's 105 movements a call with no arguments returns 50. A query with no letters or digits is refused by `list_movements` and `search_library` alike, `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`, rather than matching everything. Covered by A71 and QA 9.10.
+
 ### 12. Smaller things
 
 - **Cancellations are logged as `ERROR … tool failed … context canceled` and coded `internal`.** Classify `context.Canceled` as a client cancel at info level, so a deploy or a flaky host doesn't look like a server failure.

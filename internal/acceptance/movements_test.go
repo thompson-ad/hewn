@@ -1,7 +1,9 @@
 package acceptance
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -183,8 +185,8 @@ func TestA30_ListMovementsShowsAliasesLinksAndHistory(t *testing.T) {
 	var list movementList
 	aaron.Decode(t, "list_movements", nil, &list)
 
-	// Then all 105 are there, in name order, each with its link and history
-	if list.Total != 105 || len(list.Movements) != 105 {
+	// Then all 105 are counted, and the first 50 are there in name order, each with its link and history (A71)
+	if list.Total != 105 || len(list.Movements) != 50 {
 		t.Fatalf("total %d, %d movements", list.Total, len(list.Movements))
 	}
 	if !slices.IsSortedFunc(list.Movements, func(a, b listedMovement) int {
@@ -416,6 +418,80 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 		if diff := cmp.Diff(tc.want, s.Results[0].Equipment); diff != "" {
 			t.Errorf("%s equipment (-want +got):\n%s", tc.name, diff)
 		}
+	}
+}
+
+func TestA71_ListMovementsReturnsAPageWithTheTotalAndAQueryNeedsAWord(t *testing.T) {
+	t.Parallel()
+	// Given a user with the reference program's 105 movements
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When they list their movements without a limit, or with 0
+	var page, zero movementList
+	aaron.Decode(t, "list_movements", nil, &page)
+	aaron.Decode(t, "list_movements", map[string]any{"limit": 0}, &zero)
+
+	// Then the first 50 come back in name order, and the total counts all 105
+	if page.Total != 105 || len(page.Movements) != 50 {
+		t.Fatalf("no limit: total %d, %d movements", page.Total, len(page.Movements))
+	}
+	if !slices.IsSortedFunc(page.Movements, func(a, b listedMovement) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	}) {
+		t.Error("movements are not in name order")
+	}
+	if diff := cmp.Diff(page, zero); diff != "" {
+		t.Errorf("limit 0 differs from no limit (-none +zero):\n%s", diff)
+	}
+
+	// When they ask for 100
+	var hundred movementList
+	aaron.Decode(t, "list_movements", map[string]any{"limit": 100}, &hundred)
+	// Then 100 come back, starting with the same 50, and the total is the same
+	if hundred.Total != 105 || len(hundred.Movements) != 100 {
+		t.Fatalf("limit 100: total %d, %d movements", hundred.Total, len(hundred.Movements))
+	}
+	if diff := cmp.Diff(page.Movements, hundred.Movements[:50]); diff != "" {
+		t.Errorf("the first 50 differ (-default +limit 100):\n%s", diff)
+	}
+
+	// When a query matches more than the limit
+	var bench movementList
+	aaron.Decode(t, "list_movements", map[string]any{"query": "bench", "limit": 1}, &bench)
+	// Then the total counts every match, not the page
+	if bench.Total < 2 || len(bench.Movements) != 1 {
+		t.Errorf("query bench, limit 1: total %d, %d movements", bench.Total, len(bench.Movements))
+	}
+
+	// When the limit is outside 1–100
+	for _, n := range []int{101, -1} {
+		want := fmt.Sprintf("invalid_input: limit: must be from 1 to 100, not %d", n)
+		if r := aaron.Call(t, "list_movements", map[string]any{"limit": n}); !r.IsError || !strings.HasPrefix(r.Text, want) {
+			t.Errorf("list_movements(limit %d) = %+v, want %s", n, r, want)
+		}
+	}
+
+	// When a query has no letters or digits, in either list
+	for _, tool := range []string{"list_movements", "search_library"} {
+		for _, q := range []string{"💪", "?!", "  "} {
+			// Then it is refused, rather than matching everything
+			want := "invalid_input: query: " + strconv.Quote(q) + " has no letters or digits to match Next: give a word from the name, or omit query"
+			if r := aaron.Call(t, tool, map[string]any{"query": q}); !r.IsError || r.Text != want {
+				t.Errorf("%s(query %q) = %+v, want %s", tool, q, r, want)
+			}
+		}
+	}
+	// And an empty query is the same as none
+	var empty movementList
+	aaron.Decode(t, "list_movements", map[string]any{"query": ""}, &empty)
+	if empty.Total != 105 {
+		t.Errorf(`query "": total %d, want 105`, empty.Total)
+	}
+	var lib librarySearch
+	aaron.Decode(t, "search_library", map[string]any{"query": ""}, &lib)
+	if lib.Total < 105 {
+		t.Errorf(`search_library(query ""): total %d, want the whole library`, lib.Total)
 	}
 }
 
