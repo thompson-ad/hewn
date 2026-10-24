@@ -28,6 +28,12 @@ var errorSeeds = []string{
 	"## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n## Day 1\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
 	"## Day 1\nRest.\n## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"## Day 0\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
+	// Gaps that warn; a day whose only table is ignored; a byte-order mark, an
+	// escaped pipe and HTML tags in a name (S02).
+	"# Week 1\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n# Week 5\n## Day 3\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
+	"## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n## Day 5\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
+	"# Week 1\n## Day 1\n| # | Exercise | Load |\n|---|---|---|\n| 1 | A | 3 × 5 |\n## Day 2\n| Exercise |\n| A |\n",
+	"\uFEFF# Arms\n## Day 1\n| Exercise | Sets |\n|--|--|\n| <b>Pull Up</b> | 3 × 5 |\n| Curl \\| Hammer | 3 × 10 |\n\uFEFF## Day 2\n| Exercise | Sets \\|\n|--|--|\n| \\| | 1x1 \\|\n",
 }
 
 var prescriptionSeeds = []string{

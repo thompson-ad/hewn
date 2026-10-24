@@ -338,7 +338,11 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		found, err := FindSession(states, *req.ResumeAt)
 		if err != nil {
 			if err.Code == CodeNotFound {
-				return ProgramImport{}, Invalid("resume_at", strings.Replace(err.Message, "this program", "this document", 1))
+				e := Invalid("resume_at", strings.Replace(err.Message, "this program", "this document", 1))
+				if req.Draft.Repeats && req.ResumeAt.Ordinal == 0 {
+					e = e.WithHint(rotationOrdinalHint(req.Draft.Sessions, req.ResumeAt.Day))
+				}
+				return ProgramImport{}, e
 			}
 			return ProgramImport{}, err.Under("resume_at")
 		}
@@ -432,6 +436,18 @@ func checkNewKeys(imp ProgramImport) *Error {
 		}
 	}
 	return nil
+}
+
+// rotationOrdinalHint answers a rotation's resume_at given by week and day:
+// a rotation's sessions have only ordinals, so it names the ordinal of the
+// session written as that day, or the range when no day has that number.
+func rotationOrdinalHint(sessions []DraftSession, day int) string {
+	for _, s := range sessions {
+		if s.Day == day {
+			return fmt.Sprintf("a rotation's sessions go by ordinal: pass {ordinal: %d}", s.Ordinal)
+		}
+	}
+	return fmt.Sprintf("a rotation's sessions go by ordinal: pass {ordinal: N}, from 1 to %d", len(sessions))
 }
 
 func importEffects(imp ProgramImport, ms Movements) []string {

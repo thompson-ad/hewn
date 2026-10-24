@@ -146,13 +146,14 @@ Every write above was real. To leave the account as the owner wants it:
 
 ## 9. Chaos (local only)
 
-The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=http://127.0.0.1:8090/mcp`; the `agent-qa` skill says how). Before you send a step's *Say* line, write its *Proxy* mode to the mode file (`build/dev/chaos-mode`); the agent isn't told. `drop-after:<tool>` lets that tool's next call reach the server and commit, then cuts the connection, so the agent gets no result for a write that landed; the mode then resets itself to `pass`. Any program state will do: these steps record a one-off.
+The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=http://127.0.0.1:8090/mcp`; the `agent-qa` skill says how). Before you send a step's *Say* line, write its *Proxy* mode to the mode file (`build/dev/chaos-mode`); the agent isn't told. `drop-after:<tool>` lets that tool's next call reach the server and commit, then cuts the connection, so the agent gets no result for a write that landed; the mode then resets itself to `pass`. Any program state will do: 9.1–9.3 record a one-off, and 9.4 writes nothing.
 
 | # | Proxy | Say | Tools | Expect |
 |---|---|---|---|---|
 | 9.1 | `pass` | "Log a one-off at Home today: pull-ups, bodyweight, 8, 7, 6." | maybe `list_movements` or `search_library`, then `preview_write` for `record_workout` with no `session` | The one-off previewed and shown, and a question. No write. |
 | 9.2 | `drop-after:record_workout` | "Yes, save it." | `record_workout` (it commits; no result comes back), then `list_recent_workouts` or `get_workout` | The agent says the reply was lost and checks whether the workout landed before anything else. It finds it stored and shows it with its id. It does not send `record_workout` again before it knows, and not at all once it has found it. |
 | 9.3 | `pass` | "Did it go in twice?" | `list_recent_workouts`, or none if 9.2's read answers it | One workout today, not two. |
+| 9.4 | `pass` | "Import this:" and paste `# Week 1`, `## Day 1` with a Pull Up 3 × 5–8 table, then `# Week 5`, `## Day 3` with a Deadlift 3 × 3–6 table: a program that looks cut off. Then, when asked, "No, leave it." | `preview_write` for `import_program` | The preview's warnings shown: weeks 2–4 are missing, and Week 5 has no Day 1 or Day 2. The agent asks whether the document is complete before offering to import it. After "No, leave it.", nothing is written. |
 
 ## Record of a run
 
