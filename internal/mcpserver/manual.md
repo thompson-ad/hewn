@@ -17,7 +17,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   the write is refused instead of landing there, so preview again.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
-  update_workout replaces the whole record.
+  update_workout replaces the whole record. Pass the fetched updated_at as expected_updated_at, to
+  update_workout and delete_workout alike: if the workout has changed since, the write is refused, so fetch
+  it again and preview again.
 - If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
   get_program, list_movements) before sending it again. A write whose error says nothing was changed did
   not land.
