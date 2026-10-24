@@ -129,7 +129,14 @@ func (s *Server) Get(tb testing.TB, path string) Response {
 // would, with token as the bearer token ("" sends no Authorization header).
 func (s *Server) PostMCP(tb testing.TB, token string) Response {
 	tb.Helper()
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	return s.Post(tb, token, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`, nil)
+}
+
+// Post sends body to /mcp as a plain JSON-RPC POST, with token as the bearer
+// token ("" sends none) and header's extra headers, such as a 2026-07-28
+// client's Mcp-Method.
+func (s *Server) Post(tb testing.TB, token, body string, header map[string]string) Response {
+	tb.Helper()
 	req, err := http.NewRequestWithContext(tb.Context(), http.MethodPost, s.d.URL+"/mcp", strings.NewReader(body))
 	if err != nil {
 		tb.Fatal(err)
@@ -139,7 +146,27 @@ func (s *Server) PostMCP(tb testing.TB, token string) Response {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
 	return do(tb, req)
+}
+
+// Message is the JSON-RPC message in the body, whether it came as JSON or
+// as a server-sent event's data.
+func (r Response) Message(tb testing.TB) json.RawMessage {
+	tb.Helper()
+	body := r.Body
+	for line := range strings.Lines(r.Body) {
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			body = data
+			break
+		}
+	}
+	if !json.Valid([]byte(body)) {
+		tb.Fatalf("hewntest: no JSON-RPC message in the %d response: %.300s", r.Status, r.Body)
+	}
+	return json.RawMessage(body)
 }
 
 func do(tb testing.TB, req *http.Request) Response {

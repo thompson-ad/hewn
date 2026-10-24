@@ -220,7 +220,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S10 Rate limit and quiet cancellations | P3 | ✓ | A token bucket per subject on `tools/call` (60 at once, 10 a second; `HEWN_RATE_BURST`/`HEWN_RATE_PER_SECOND` for load runs), `rate_limited`; a client's cancellation logged at info, coded `cancelled`; A69, A70; decision 0051; QA 9.9 (covers `busy` too). |
 | S11 Lists that fit | P4 | ✓ | `list_movements.limit` (1–100, 50 by default) with `total` of every match; a query with no letters or digits refused by `list_movements` and `search_library` (`training.CheckQuery`); A71, A30 and A62 extended; decision 0052; QA 9.10. |
 | S12 The manual on demand | P4 | ✓ | `hewn://manual` (`text/markdown`, an hour's public cache hint); `get_next_session.known_manual_version` empties `manual.text`; `manual.version` is the edition and 8 hex of the text's SHA-256, computed at start; the opening names both places; A72, A53 and A46 extended; decision 0053; QA 9.11. |
-| S13 Protocol answers an agent can use | P4 | | |
+| S13 Protocol answers an agent can use | P4 | ✓ | `SetCacheable`: an hour, public, on `tools/list`, `resources/list` and `server/discover`; an unknown tool stays −32602 and names Hewn's tools (`checkArguments`); a body over 2 MB is 413 with a JSON-RPC error body (`limitBody`, inside the bearer check); A73; decision 0054; no QA row (neither can come from a chat). |
 | S14 Errors a host can read | P4 | | |
 | S15 Idempotency keys | P5 | | |
 | S16 The host can confirm a write | P5 | | |

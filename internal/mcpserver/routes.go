@@ -1,7 +1,10 @@
 package mcpserver
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -19,14 +22,14 @@ func (s *server) routes(verifier auth.TokenVerifier) http.Handler {
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp }, &mcp.StreamableHTTPOptions{
 		Stateless:                    true,
-		MaxRequestBodyBytes:          2 << 20,
+		MaxRequestBodyBytes:          maxBody, // limitBody answers first; this stays as a backstop
 		PropagateRequestCancellation: true,
 		DisableLocalhostProtection:   !s.cfg.LocalhostProtection,
 	})
 	mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: metadataURL,
 		ClockSkew:           60 * time.Second,
-	})(mcpHandler))
+	})(limitBody(maxBody, mcpHandler)))
 
 	var servers []string
 	if s.cfg.Issuer != "" {
@@ -46,6 +49,42 @@ func (s *server) routes(verifier auth.TokenVerifier) http.Handler {
 	mux.HandleFunc("GET /{$}", s.landing())
 
 	return s.logRequests(mux)
+}
+
+// maxBody is the most a request to /mcp may carry: twice the largest
+// program document (programdoc.MaxBytes), with room for its JSON escaping.
+const maxBody = 2 << 20
+
+// tooLargeBody is the answer to a body over maxBody: a JSON-RPC error, with
+// no id because the body was never read whole, saying how large a program
+// document may be and the ways under it (decision 0054).
+const tooLargeBody = `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"the request is over 2 MB. ` +
+	`A program document may be 1,000,000 bytes: leave out link-only columns, or import a block of weeks with resume_at"}}`
+
+// limitBody reads a request's body up to limit before next sees it, and
+// answers one over the limit with 413 and tooLargeBody, where the SDK would
+// answer plain text. The SDK reads the whole body anyway, so nothing is
+// streamed that could have been.
+func limitBody(limit int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+		if _, over := errors.AsType[*http.MaxBytesError](err); over {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = io.WriteString(w, tooLargeBody) // a client that has gone needs telling nothing
+			return
+		}
+		if err != nil {
+			http.Error(w, "the request body could not be read", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
 }
 
 // up is the health check: the reader answers SELECT 1 and the library is
