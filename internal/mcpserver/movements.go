@@ -164,26 +164,22 @@ func (s *server) previewLink(ctx context.Context, c call, in linkMovementIn) (pr
 	return preview{Record: p.Record, Effects: p.Effects, Warnings: p.Warnings}, nil
 }
 
-func (s *server) linkMovement(ctx context.Context, c call, in linkMovementIn) (training.Committed[training.LinkedMovement], error) {
-	var out training.Committed[training.LinkedMovement]
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		p, err := s.planLink(tx, c.userID, in)
-		if err != nil {
-			return err
-		}
-		if err := tx.LinkMovement(c.userID, p.Movement); err != nil {
-			return err
-		}
-		rows, err := tx.MovementSummaries(c.userID)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(rows, func(r training.MovementSummary) bool { return r.ID == in.MovementID })
-		if i < 0 {
-			return fmt.Errorf("link_movement: movement %s is gone after the update", in.MovementID)
-		}
-		out = training.Commit(rows[i].Linked(s.lib), p.Effects, p.Warnings)
-		return nil
-	})
-	return out, err
+func (s *server) linkMovement(tx *sqlite.Tx, c call, in linkMovementIn) (training.Committed[training.LinkedMovement], error) {
+	var none training.Committed[training.LinkedMovement]
+	p, err := s.planLink(tx, c.userID, in)
+	if err != nil {
+		return none, err
+	}
+	if err := tx.LinkMovement(c.userID, p.Movement); err != nil {
+		return none, err
+	}
+	rows, err := tx.MovementSummaries(c.userID)
+	if err != nil {
+		return none, err
+	}
+	i := slices.IndexFunc(rows, func(r training.MovementSummary) bool { return r.ID == in.MovementID })
+	if i < 0 {
+		return none, fmt.Errorf("link_movement: movement %s is gone after the update", in.MovementID)
+	}
+	return training.Commit(rows[i].Linked(s.lib), p.Effects, p.Warnings), nil
 }

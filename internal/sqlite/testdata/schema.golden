@@ -9,6 +9,17 @@ CREATE TABLE bodyweight_entries (
   created_at  TEXT NOT NULL CHECK (created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')
 ) STRICT
 
+-- table idempotency_keys on idempotency_keys
+CREATE TABLE idempotency_keys (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key         TEXT NOT NULL,                   -- 1–100 of [A-Za-z0-9_-], validated in Go
+  tool        TEXT NOT NULL,                   -- the write tool the key was first used with
+  args_sha256 TEXT NOT NULL CHECK (length(args_sha256) = 64),   -- hex SHA-256 of that call's arguments, the key left out
+  result      TEXT NOT NULL,                   -- that call's structured result, as JSON
+  created_at  TEXT NOT NULL CHECK (created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+  PRIMARY KEY (user_id, key)
+) STRICT
+
 -- table movement_aliases on movement_aliases
 CREATE TABLE movement_aliases (                -- every name that resolves to a movement, incl. its own
   user_id     TEXT NOT NULL REFERENCES users(id),
@@ -175,6 +186,9 @@ CREATE INDEX bodyweight_by_user    ON bodyweight_entries(user_id, measured_on)
 -- index bodyweight_by_workout on bodyweight_entries
 CREATE INDEX bodyweight_by_workout ON bodyweight_entries(workout_id)
 
+-- index idempotency_keys_by_age on idempotency_keys
+CREATE INDEX idempotency_keys_by_age ON idempotency_keys(user_id, created_at)
+
 -- index movements_by_library on movements
 CREATE INDEX movements_by_library ON movements(user_id, library_id)
 
@@ -197,6 +211,9 @@ CREATE INDEX rotation_skips_by_session ON rotation_skips(program_id, ordinal)
 CREATE INDEX slots_by_movement ON slots(movement_id)
 
 -- index sqlite_autoindex_bodyweight_entries_1 on bodyweight_entries
+
+
+-- index sqlite_autoindex_idempotency_keys_1 on idempotency_keys
 
 
 -- index sqlite_autoindex_movements_1 on movements

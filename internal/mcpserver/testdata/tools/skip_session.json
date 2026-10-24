@@ -9,6 +9,10 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "reason": {
         "description": "why it is skipped, in the user's words",
         "type": "string"

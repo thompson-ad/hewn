@@ -3,6 +3,7 @@ package acceptance
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1694,5 +1695,201 @@ func TestA67_AOneOffCarriesThePositionItLeavesAlone(t *testing.T) {
 		if diff := cmp.Diff(before, deleted.Position); diff != "" {
 			t.Errorf("%s: a one-off's delete's position (-session read +commit):\n%s", name, diff)
 		}
+	}
+}
+
+// replayed reports whether a write's warnings say it replayed an earlier call.
+func replayed(warnings []string) bool {
+	return slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, "this replays the result") })
+}
+
+func TestA76_AKeyUsedForOtherArgumentsIsAConflict(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded a one-off at 18:00 with its preview's key
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	oneOff := func() *hewntest.WorkoutBuilder {
+		return hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7, 6))
+	}
+	key := previewKey(t, aaron.Preview(t, "record_workout", oneOff().Build()))
+	if res := aaron.Call(t, "record_workout", oneOff().IdempotencyKey(key).Build()); res.IsError {
+		t.Fatal(res.Text)
+	}
+	before := srv.RowCounts(t)
+	clk.advance(time.Minute)
+
+	// When the same key comes with other arguments, or with another write tool
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"record_workout", oneOff().Gym("City Gym").IdempotencyKey(key).Build(),
+			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments. Nothing was changed. Next: preview again for a new key"},
+		{"update_profile", map[string]any{"units": "lb", "idempotency_key": key},
+			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for record_workout. Nothing was changed. Next: preview again for a new key"},
+	} {
+		res := aaron.Call(t, tc.tool, tc.args)
+
+		// Then it is refused, saying when the key was used, and nothing is stored
+		if !res.IsError || res.Text != tc.want {
+			t.Errorf("%s = %v %q\nwant %q", tc.tool, res.IsError, res.Text, tc.want)
+		}
+		if m := errorMeta(t, res); m["code"] != "conflict" || m["field"] != "idempotency_key" || m["changed"] != false || m["retryable"] != false {
+			t.Errorf("%s: _meta[me.hewn/error] = %v", tc.tool, m)
+		}
+		if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+			t.Errorf("%s: row counts changed (-before +after):\n%s", tc.tool, diff)
+		}
+	}
+
+	// And a key is the user's own: another user sending the same one records their workout
+	bea := srv.User(t, "Bea")
+	var c workoutCommitted
+	decode(t, bea.Call(t, "record_workout", oneOff().IdempotencyKey(key).Build()), &c)
+	if c.Record.ID == "" || replayed(c.Warnings) {
+		t.Errorf("Bea's workout with Aaron's key: %+v", c)
+	}
+}
+
+func TestA76_ARefusedWriteSpendsNoKey(t *testing.T) {
+	t.Parallel()
+	// Given a user whose one-off, sent with a key, was refused for its date
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7, 6)).IdempotencyKey("retry-1_A")
+	if res := aaron.Call(t, "record_workout", oneOff.On("2999-01-01").Build()); !res.IsError {
+		t.Fatalf("a future date recorded: %s", res.Structured)
+	}
+
+	// When the same key comes with the date fixed
+	clk.advance(time.Minute)
+	var first, replay workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", oneOff.On("2026-10-12").Build()), &first)
+
+	// Then it records: the refused call stored nothing, its key included
+	if first.Record.ID == "" || replayed(first.Warnings) {
+		t.Errorf("the fixed call: %+v", first)
+	}
+	// And sent again, it replays that workout
+	decode(t, aaron.Call(t, "record_workout", oneOff.Build()), &replay)
+	if replay.Record.ID != first.Record.ID || !slices.Equal(replay.Warnings, append(slices.Clone(first.Warnings), replays("2026-10-12T18:01:00Z", "retry-1_A"))) {
+		t.Errorf("the replay: %s, %q", replay.Record.ID, replay.Warnings)
+	}
+}
+
+func TestA76_AReplayIsTheStoredResultEvenOnceTheCallWouldBeRefused(t *testing.T) {
+	t.Parallel()
+	// Given a user who corrected a workout naming the version they fetched, with a key, and deleted another with a key
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	other := aaron.RecordWorkout(t, hewntest.Week1Day2().Build())
+	clk.advance(time.Minute)
+	correction := hewntest.Week1Day1().Gym("City Gym").ExpectedUpdatedAt(getWorkout(t, aaron, rec.ID).UpdatedAt).IdempotencyKey("fix-gym").Build()
+	correction["workout_id"] = rec.ID
+	deletion := map[string]any{"workout_id": other.ID, "idempotency_key": "drop-day-2"}
+	var corrected, deleted workoutCommitted
+	decode(t, aaron.Call(t, "update_workout", correction), &corrected)
+	decode(t, aaron.Call(t, "delete_workout", deletion), &deleted)
+	before := srv.RowCounts(t)
+	clk.advance(time.Minute)
+
+	// When each is sent again with its key, though the correction's version is now stale and the workout is gone
+	for _, tc := range []struct {
+		tool  string
+		args  map[string]any
+		first workoutCommitted
+		key   string
+	}{
+		{"update_workout", correction, corrected, "fix-gym"},
+		{"delete_workout", deletion, deleted, "drop-day-2"},
+	} {
+		var replay workoutCommitted
+		decode(t, aaron.Call(t, tc.tool, tc.args), &replay)
+
+		// Then it is the stored result, not a conflict or not_found, and it says it is a replay
+		want := tc.first
+		want.Warnings = append(slices.Clone(want.Warnings), replays("2026-10-12T18:01:00Z", tc.key))
+		if diff := cmp.Diff(want, replay); diff != "" {
+			t.Errorf("%s replay (-stored +replay):\n%s", tc.tool, diff)
+		}
+	}
+	// And nothing changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+	if w := getWorkout(t, aaron, rec.ID); w.Gym != "City Gym" || w.UpdatedAt != "2026-10-12T18:01:00Z" {
+		t.Errorf("the corrected workout: gym %s, updated %s", w.Gym, w.UpdatedAt)
+	}
+}
+
+func TestA76_AKeyIsKeptForSevenDays(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded a one-off with a key at 18:00
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	aaron := srv.User(t, "Aaron")
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7, 6)).On("2026-10-12").IdempotencyKey("week-old").Build()
+	var first, later, fresh workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", oneOff), &first)
+
+	// When it is sent again seven days later
+	clk.advance(7 * 24 * time.Hour)
+	decode(t, aaron.Call(t, "record_workout", oneOff), &later)
+
+	// Then it replays
+	if later.Record.ID != first.Record.ID || !slices.Equal(later.Warnings, append(slices.Clone(first.Warnings), replays("2026-10-12T18:00:00Z", "week-old"))) {
+		t.Errorf("seven days on: %s, %q", later.Record.ID, later.Warnings)
+	}
+
+	// When it is sent again a minute after that, once the key is more than seven days old
+	clk.advance(time.Minute)
+	decode(t, aaron.Call(t, "record_workout", oneOff), &fresh)
+
+	// Then the key was purged, so the call records a workout of its own
+	if fresh.Record.ID == first.Record.ID || replayed(fresh.Warnings) {
+		t.Errorf("past seven days: %s, %q", fresh.Record.ID, fresh.Warnings)
+	}
+	if n := srv.RowCounts(t)["idempotency_keys"]; n != 1 {
+		t.Errorf("%d keys stored, want the new one alone", n)
+	}
+}
+
+func TestA76_AKeyIsUpTo100LettersDigitsUnderscoresOrHyphens(t *testing.T) {
+	t.Parallel()
+	// Given a user
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	oneOff := func(key string) map[string]any {
+		return hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8, 7, 6)).IdempotencyKey(key).Build()
+	}
+
+	// When a write's key has a space, or is over 100 characters
+	for key, want := range map[string]string{
+		"two words":              `invalid_input: idempotency_key: keys are 1–100 letters, digits, _ or -, not "two words". Nothing was changed. Next: pass the idempotency_key preview_write returned, or leave it out`,
+		strings.Repeat("k", 101): `invalid_input: idempotency_key: keys are 1–100 letters, digits, _ or -, not 101 characters. Nothing was changed. Next: pass the idempotency_key preview_write returned, or leave it out`,
+	} {
+		before := srv.RowCounts(t)
+		res := aaron.Call(t, "record_workout", oneOff(key))
+
+		// Then the write and its preview refuse it alike, and nothing is stored
+		if !res.IsError || res.Text != want {
+			t.Errorf("key %.20q: %v %q\nwant %q", key, res.IsError, res.Text, want)
+		}
+		if pr := aaron.Preview(t, "record_workout", oneOff(key)); pr.Text != res.Text {
+			t.Errorf("key %.20q: preview %q, want the call's %q", key, pr.Text, res.Text)
+		}
+		if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+			t.Errorf("key %.20q: row counts changed (-before +after):\n%s", key, diff)
+		}
+	}
+
+	// And a key of 100 such characters, the agent's own, is taken
+	if res := aaron.Call(t, "record_workout", oneOff(strings.Repeat("a-Z_9", 20))); res.IsError {
+		t.Errorf("a 100-character key: %s", res.Text)
 	}
 }

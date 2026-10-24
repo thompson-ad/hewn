@@ -44,7 +44,8 @@ Each step lists what the user gets, what changes in the schema and the tool surf
 
 - **User gets:** safe retries. A write that times out can be re-sent without risk of a duplicate.
 - **Schema:** new table `confirmations` (or `idempotency_keys`) with a 7-day purge. Optionally `app_secrets` if tokens are signed.
-- **Tools, changed:** every write tool gains an **optional** `idempotency_key` (or `confirm_token`); `preview_write` may return one. Replaying a key returns the original result with a warning. When hosts support MCP elicitation, a write tool may ask the host to confirm instead of relying on the manual; that is a new code path behind a capability check, not a change to any tool's schema.
+- **Tools, changed:** every write tool gains an **optional** `idempotency_key` (or `confirm_token`); `preview_write` may return one. Replaying a key returns the original result with a warning.
+- **Done, the key (hardening run S15, decision 0056):** table `idempotency_keys` (migration `0004`), purged after 7 days as writes happen; every write tool takes an optional `idempotency_key`, `preview_write` returns a fresh one with every preview, and the same key with the same arguments returns the stored result with a warning. No `app_secrets`: nothing is signed. When hosts support MCP elicitation, a write tool may ask the host to confirm instead of relying on the manual; that is a new code path behind a capability check, not a change to any tool's schema.
 - **Check:** new table; optional fields only. ✅ Rev 2.1's token design can be lifted almost verbatim.
 
 ### Step 5 — Proposals and equipment awareness
@@ -115,7 +116,7 @@ A builder's check before touching a shared type, a table or a tool schema: find 
 
 | Simplification | Consequence today | Paid in |
 |---|---|---|
-| No server-side idempotency on writes | A retried timed-out write can duplicate a workout; the second preview warns; `delete_workout` fixes it | Step 4 |
+| No server-side idempotency on writes | A retried timed-out write can duplicate a workout; the second preview warns; `delete_workout` fixes it | Paid: a write sent with its preview's `idempotency_key` replays instead (decision 0056); one sent without a key still can |
 | Unresolved import names default to `bilateral` | An unlinked unilateral movement must be linked (`link_movement` adopts the entry's laterality while it has no history) or resolved at import | Step 2 (ranked candidates make it rarer) |
 | Equipment awareness is agent-side | The agent compares profile equipment to slot equipment itself and calls `search_library`; the app flags nothing | Step 5 |
 | No program edits | A recurring swap means re-importing with the substitute written in | Step 5 |

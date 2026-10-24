@@ -87,6 +87,13 @@ func (b *WorkoutBuilder) ExpectedUpdatedAt(ts string) *WorkoutBuilder {
 	return b
 }
 
+// IdempotencyKey sends the write with key, as a preview's idempotency_key
+// gives it.
+func (b *WorkoutBuilder) IdempotencyKey(key string) *WorkoutBuilder {
+	b.args["idempotency_key"] = key
+	return b
+}
+
 // On sets performed_on.
 func (b *WorkoutBuilder) On(date string) *WorkoutBuilder {
 	b.args["performed_on"] = date

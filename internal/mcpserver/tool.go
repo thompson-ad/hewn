@@ -55,11 +55,13 @@ type tool struct {
 }
 
 // call is what a handler receives besides its input: the resolved user, the
-// one clock reading for this request, and the request id.
+// one clock reading for this request, the request id, and the arguments as
+// sent.
 type call struct {
 	userID    string
 	now       time.Time // read once per request (design §5.7)
 	requestID string
+	arguments json.RawMessage // what In was decoded from: a write's idempotency key and the hash of what it came with
 }
 
 // enumSchemas declares every enum type's values (design §7.2). A pointer to
@@ -156,6 +158,7 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 		if err != nil {
 			return nil, zero, s.render(ctx, t, err)
 		}
+		c.arguments = req.Params.Arguments
 		output, err := h(ctx, c, input)
 		if err != nil {
 			return nil, zero, s.render(ctx, t, err)
@@ -220,17 +223,55 @@ type preview struct {
 // previewer previews one write tool from raw arguments.
 type previewer func(ctx context.Context, c call, args map[string]any) (preview, error)
 
-// addWriteTool registers a write tool (design §6): the commit handler as a
-// tool whose description ends with the WRITE sentence, and the preview,
-// which preview_write dispatches to with the same arguments. Both run the
-// same normalisation; the commit runs it again inside its transaction.
+// idempotencyKeyField is the input every write tool takes besides its own
+// (decision 0056). addWriteTool adds it to the schema, so no write's In
+// type carries it.
+const idempotencyKeyField = "idempotency_key"
+
+// idempotencyKeyDescription describes idempotency_key in every write's schema.
+const idempotencyKeyDescription = "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write " +
+	"returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. " +
+	"Empty or omitted: no key"
+
+// keyOf is the idempotency key in a write's arguments: "" when there is none,
+// and an error when it isn't one.
+func keyOf(args map[string]any) (string, *training.Error) {
+	key, _ := args[idempotencyKeyField].(string) // the schema has made it a string
+	if key == "" {
+		return "", nil
+	}
+	return key, training.CheckIdempotencyKey(key)
+}
+
+// warner is a write's output: a Committed, or a struct that embeds one.
+type warner interface{ Warn(string) }
+
+// addWriteTool registers a write tool (design §6): the commit as a tool
+// whose description ends with the WRITE sentence and whose input takes an
+// idempotency_key, and the preview, which preview_write dispatches to with
+// the same arguments. Both run the same normalisation; the commit runs it
+// again inside its transaction, which is the one the key is read and
+// stored in (decision 0056).
 func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Context, c call, in In) (preview, error),
-	commit func(ctx context.Context, c call, in In) (Out, error)) {
+	commit func(tx *sqlite.Tx, c call, in In) (Out, error)) {
 	if t.kind != kindWrite && t.kind != kindWriteDestructive {
 		panic(fmt.Sprintf("mcpserver: write tool %s has a read kind", t.name))
 	}
+	if _, ok := any(new(Out)).(warner); !ok {
+		panic(fmt.Sprintf("mcpserver: write tool %s's output has no Committed to warn on", t.name))
+	}
 	t.description += " " + writeSentence
-	addTool(s, t, commit)
+	patch := t.patchInput
+	t.patchInput = func(in *jsonschema.Schema) {
+		if patch != nil {
+			patch(in)
+		}
+		in.Properties[idempotencyKeyField] = &jsonschema.Schema{Type: "string", Description: idempotencyKeyDescription}
+		in.PropertyOrder = append(in.PropertyOrder, idempotencyKeyField)
+	}
+	addTool(s, t, func(ctx context.Context, c call, in In) (Out, error) {
+		return keyedWrite(ctx, s, t.name, c, in, commit)
+	})
 
 	input := s.inputs[t.name]
 	s.previews[t.name] = func(ctx context.Context, c call, args map[string]any) (preview, error) {
@@ -239,6 +280,9 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 		}
 		// Check against the tool's own schema, as checkArguments does before a commit.
 		if e := input.check(args); e != nil {
+			return preview{}, e
+		}
+		if _, e := keyOf(args); e != nil {
 			return preview{}, e
 		}
 		b, err := json.Marshal(args)
@@ -253,6 +297,65 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 	}
 }
 
+// keyedWrite runs a write's commit in one transaction (design §6), which
+// first purges the user's keys past training.KeyLifetime. A write sent with
+// a key it has used before for the same call replays that call's result,
+// with a warning saying so, and writes nothing; with a key used for another
+// call it is a conflict. A new key is stored with the result in the same
+// transaction, so a write that fails spends no key (decision 0056).
+func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call, in In,
+	commit func(tx *sqlite.Tx, c call, in In) (Out, error)) (Out, error) {
+	var out Out
+	var args map[string]any
+	if len(c.arguments) > 0 {
+		if err := json.Unmarshal(c.arguments, &args); err != nil {
+			return out, err // checkArguments has made it an object
+		}
+	}
+	key, kerr := keyOf(args)
+	if kerr != nil {
+		return out, kerr
+	}
+	w := training.KeyedWrite{Key: key, Tool: tool, ArgsSHA256: training.ArgumentsSHA256(args)}
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
+		if err := tx.PurgeIdempotencyKeys(c.userID, training.KeysExpireBefore(c.now)); err != nil {
+			return err
+		}
+		if key != "" {
+			used, ok, err := tx.IdempotencyKey(c.userID, key)
+			if err != nil {
+				return err
+			}
+			var first *training.UsedKey
+			if ok {
+				first = &used
+			}
+			replay, kerr := w.Against(first)
+			if kerr != nil {
+				return kerr
+			}
+			if replay {
+				if err := json.Unmarshal(used.Result, &out); err != nil {
+					return fmt.Errorf("replay %s's result: %w", tool, err)
+				}
+				any(&out).(warner).Warn(training.ReplayWarning(used, key))
+				return nil
+			}
+		}
+		var err error
+		if out, err = commit(tx, c, in); err != nil || key == "" {
+			return err
+		}
+		result, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		return tx.SaveIdempotencyKey(c.userID, key, training.UsedKey{Tool: tool, ArgsSHA256: w.ArgsSHA256, Result: result,
+			CreatedAt: training.Timestamp(c.now)})
+	})
+	return out, err
+}
+
 // previewWriteIn names a write tool and the arguments it would receive.
 type previewWriteIn struct {
 	Tool      string         `json:"tool" jsonschema:"the write tool to preview"`
@@ -261,11 +364,12 @@ type previewWriteIn struct {
 
 // previewWriteOut is a preview: what the write would store, without storing it.
 type previewWriteOut struct {
-	Mode     string         `json:"mode" jsonschema:"always preview: nothing was written"`
-	Tool     string         `json:"tool" jsonschema:"the write tool previewed"`
-	Record   map[string]any `json:"record" jsonschema:"the normalised record the write would store, in the shape the write tool's result echoes"`
-	Effects  []string       `json:"effects" jsonschema:"what the write would do, in words"`
-	Warnings []string       `json:"warnings" jsonschema:"things worth telling the user before they confirm"`
+	Mode           string         `json:"mode" jsonschema:"always preview: nothing was written"`
+	Tool           string         `json:"tool" jsonschema:"the write tool previewed"`
+	Record         map[string]any `json:"record" jsonschema:"the normalised record the write would store, in the shape the write tool's result echoes"`
+	Effects        []string       `json:"effects" jsonschema:"what the write would do, in words"`
+	Warnings       []string       `json:"warnings" jsonschema:"things worth telling the user before they confirm"`
+	IdempotencyKey string         `json:"idempotency_key" jsonschema:"a fresh key, new with each preview, that the write tool takes as idempotency_key; nothing is stored with it until a write is sent with it"`
 }
 
 // addPreviewTool registers preview_write. It is registered after every write
@@ -306,7 +410,7 @@ func (s *server) addPreviewTool() {
 			return previewWriteOut{}, err
 		}
 		return previewWriteOut{Mode: "preview", Tool: in.Tool, Record: record,
-			Effects: nonNil(p.Effects), Warnings: nonNil(p.Warnings)}, nil
+			Effects: nonNil(p.Effects), Warnings: nonNil(p.Warnings), IdempotencyKey: training.NewIdempotencyKey()}, nil
 	})
 }
 

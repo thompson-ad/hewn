@@ -160,21 +160,16 @@ func (s *server) previewRecord(ctx context.Context, c call, in training.WorkoutI
 	return preview{Record: plan.Workout.Out(s.lib), Effects: plan.Effects, Warnings: plan.Warnings}, nil
 }
 
-func (s *server) recordWorkout(ctx context.Context, c call, in training.WorkoutIn) (recordWorkoutOut, error) {
-	var out recordWorkoutOut
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		plan, err := s.recap(tx, c.userID, in, c.now, nil)
-		if err != nil {
-			return err
-		}
-		id, err := tx.SaveWorkout(c.userID, plan, training.Timestamp(c.now))
-		if err != nil {
-			return err
-		}
-		out, err = s.echoWorkout(tx, c.userID, id, plan.Effects, plan.Warnings)
-		return err
-	})
-	return out, err
+func (s *server) recordWorkout(tx *sqlite.Tx, c call, in training.WorkoutIn) (recordWorkoutOut, error) {
+	plan, err := s.recap(tx, c.userID, in, c.now, nil)
+	if err != nil {
+		return recordWorkoutOut{}, err
+	}
+	id, err := tx.SaveWorkout(c.userID, plan, training.Timestamp(c.now))
+	if err != nil {
+		return recordWorkoutOut{}, err
+	}
+	return s.echoWorkout(tx, c.userID, id, plan.Effects, plan.Warnings)
 }
 
 // echoWorkout reads a workout back as stored, inside the write that stored
@@ -235,20 +230,15 @@ func (s *server) previewUpdate(ctx context.Context, c call, in updateWorkoutIn) 
 	return preview{Record: plan.Workout.Out(s.lib), Effects: plan.Effects, Warnings: plan.Warnings}, nil
 }
 
-func (s *server) updateWorkout(ctx context.Context, c call, in updateWorkoutIn) (recordWorkoutOut, error) {
-	var out recordWorkoutOut
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		plan, err := s.planUpdate(tx, c, in)
-		if err != nil {
-			return err
-		}
-		if err := tx.ReplaceWorkout(c.userID, in.WorkoutID, plan, training.Timestamp(c.now)); err != nil {
-			return err
-		}
-		out, err = s.echoWorkout(tx, c.userID, in.WorkoutID, plan.Effects, plan.Warnings)
-		return err
-	})
-	return out, err
+func (s *server) updateWorkout(tx *sqlite.Tx, c call, in updateWorkoutIn) (recordWorkoutOut, error) {
+	plan, err := s.planUpdate(tx, c, in)
+	if err != nil {
+		return recordWorkoutOut{}, err
+	}
+	if err := tx.ReplaceWorkout(c.userID, in.WorkoutID, plan, training.Timestamp(c.now)); err != nil {
+		return recordWorkoutOut{}, err
+	}
+	return s.echoWorkout(tx, c.userID, in.WorkoutID, plan.Effects, plan.Warnings)
 }
 
 // deleteWorkoutIn is delete_workout's input: the workout, and optionally the
@@ -298,24 +288,19 @@ func (s *server) previewDelete(ctx context.Context, c call, in deleteWorkoutIn) 
 	return preview{Record: stored.Out(s.lib), Effects: plan.Effects}, nil
 }
 
-func (s *server) deleteWorkout(ctx context.Context, c call, in deleteWorkoutIn) (recordWorkoutOut, error) {
-	var out recordWorkoutOut
-	err := s.write(ctx, func(tx *sqlite.Tx) error {
-		stored, plan, err := s.planDelete(tx, c, in)
-		if err != nil {
-			return err
-		}
-		if err := tx.DeleteWorkout(c.userID, in.WorkoutID); err != nil {
-			return err
-		}
-		pos, err := currentPosition(tx, c.userID)
-		if err != nil {
-			return err
-		}
-		out = recordWorkoutOut{Committed: training.Commit(stored.Out(s.lib), plan.Effects, nil), Position: pos}
-		return nil
-	})
-	return out, err
+func (s *server) deleteWorkout(tx *sqlite.Tx, c call, in deleteWorkoutIn) (recordWorkoutOut, error) {
+	stored, plan, err := s.planDelete(tx, c, in)
+	if err != nil {
+		return recordWorkoutOut{}, err
+	}
+	if err := tx.DeleteWorkout(c.userID, in.WorkoutID); err != nil {
+		return recordWorkoutOut{}, err
+	}
+	pos, err := currentPosition(tx, c.userID)
+	if err != nil {
+		return recordWorkoutOut{}, err
+	}
+	return recordWorkoutOut{Committed: training.Commit(stored.Out(s.lib), plan.Effects, nil), Position: pos}, nil
 }
 
 // workoutIDIn names one workout.

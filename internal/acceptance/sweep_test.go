@@ -624,3 +624,72 @@ func TestA58_TheWritesThatSayTheyAreIdempotentAreSafeToRepeat(t *testing.T) {
 		t.Errorf("after the skip: %+v; after its repeat: %+v", first.Position, repeat.Position)
 	}
 }
+
+// replays is the warning a write sent again with its idempotency key carries.
+func replays(at, key string) string {
+	return "this replays the result of the call made at " + at + " with idempotency_key " + key + "; nothing new was changed"
+}
+
+// previewKey is the idempotency_key a preview returned.
+func previewKey(t *testing.T, res hewntest.Result) string {
+	t.Helper()
+	var pre struct {
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	decode(t, res, &pre)
+	return pre.IdempotencyKey
+}
+
+func TestA76_EveryWriteSentAgainWithItsKeyReplaysItsResult(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program, workouts, a bodyweight and an unlinked movement, at 18:00
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	e := withEverything(t, srv, "Aaron")
+	tools := servedTools(t, e.user)
+	args := writeArgs(e)
+	if diff := cmp.Diff(slices.Sorted(slices.Values(writeOrder)), writeTools(t, tools)); diff != "" {
+		t.Fatalf("the sweep's write tools differ from preview_write's (-sweep +served):\n%s", diff)
+	}
+
+	ik := regexp.MustCompile(`^ik_[0-9a-z]{26}$`)
+	keys := map[string]bool{}
+	for _, tool := range writeOrder {
+		// When a write is previewed, the preview returns a fresh key, and previewing it again with the key added returns another
+		key := previewKey(t, e.user.Preview(t, tool, args[tool]))
+		keyed := maps.Clone(args[tool])
+		keyed["idempotency_key"] = key
+		again := previewKey(t, e.user.Preview(t, tool, keyed))
+		for _, k := range []string{key, again} {
+			if !ik.MatchString(k) || keys[k] {
+				t.Errorf("%s: preview key %q, want a fresh ik_ and 26 characters (seen %v)", tool, k, keys)
+			}
+			keys[k] = true
+		}
+
+		// And the write is committed with the first preview's key
+		first := e.user.Call(t, tool, keyed)
+		if first.IsError {
+			t.Fatalf("%s: %s", tool, first.Text)
+		}
+		before := readEverything(t, srv, e)
+		at := clk.now().Format(time.RFC3339)
+		clk.advance(time.Minute)
+
+		// And sent again with the same key and arguments, as a client re-sends a request whose answer it lost
+		replay := e.user.Call(t, tool, keyed)
+
+		// Then nothing a user reads changed, and no row was added
+		if diff := cmp.Diff(before, readEverything(t, srv, e)); diff != "" {
+			t.Errorf("%s: the replay changed what the user reads (-first +replay):\n%s", tool, diff)
+		}
+		// And the replay is the first call's result, with a warning that says so
+		var want, got map[string]any
+		decode(t, first, &want)
+		decode(t, replay, &got)
+		want["warnings"] = append(want["warnings"].([]any), replays(at, key))
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: the replay's result (-first with the warning +replay):\n%s", tool, diff)
+		}
+	}
+}

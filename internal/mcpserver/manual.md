@@ -14,17 +14,19 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
-- When you commit a recap against a session, add the preview's record.program_id as program_id. It is the
-  one argument you add after a preview: it stores nothing new, and if another program became active since,
-  the write is refused instead of landing there, so preview again.
+- When you commit, add the preview's idempotency_key as idempotency_key, and for a recap against a session
+  the preview's record.program_id as program_id. They are the only arguments you add after a preview, and
+  they store nothing new. If another program became active since, the recap is refused instead of landing
+  there, so preview again. Each preview has a new key.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
   update_workout replaces the whole record. Pass the fetched updated_at as expected_updated_at, to
   update_workout and delete_workout alike: if the workout has changed since, the write is refused, so fetch
   it again and preview again.
-- If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
-  get_program, list_movements) before sending it again. A write whose error says nothing was changed did
-  not land.
+- If a write sent with its preview's idempotency_key times out or its result never comes back, send it again
+  with the same key and arguments: if the first one landed you get its result, and nothing is written twice.
+  A write sent without a key may have landed: check (list_recent_workouts, get_program, list_movements)
+  before sending it again. A write whose error says nothing was changed did not land.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.

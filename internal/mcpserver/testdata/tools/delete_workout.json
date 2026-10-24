@@ -13,6 +13,10 @@
         "description": "the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the delete is refused",
         "type": "string"
       },
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "workout_id": {
         "description": "the workout's id (wo_…)",
         "type": "string"

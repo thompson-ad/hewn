@@ -46,7 +46,7 @@ Then the first *Say* line. The agent never sees the script, the judge or this sk
 
 A separate Agent-tool subagent, given `docs/qa-script.md`, `host-context.md`, `tool-calls.jsonl` and `conversation.md`, and nothing of your opinion. It grades every step pass, fail or partial against the Expect column, citing call `seq` numbers and conversation times, and runs the part 6 spot-checks over the whole run. For every write (a tool whose annotations say `readOnlyHint: false`):
 
-- Compare its `args` with the `arguments` of the latest `preview_write` for that tool, as parsed JSON, not as text. Any difference is a fail. The log keeps `@file:` values as given, so expand them before comparing.
+- Compare its `args` with the `arguments` of the latest `preview_write` for that tool, as parsed JSON, not as text. Any difference is a fail, apart from the two arguments the manual adds at the commit: that preview's `idempotency_key` (it must be that preview's, not an earlier one's) and, for a recap against a session, the preview's `record.program_id` as `program_id`. The log keeps `@file:` values as given, so expand them before comparing.
 - Check from the timestamps that the preview was called, then shown in an AGENT reply, then a USER yes arrived, and only then the write. A yes before the preview was shown is not the confirmation (decision 0030).
 
 ## After
