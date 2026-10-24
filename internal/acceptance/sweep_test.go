@@ -510,6 +510,14 @@ func TestA57_EveryWriteToolsErrorSaysNothingWasChanged(t *testing.T) {
 			if !res.IsError || !saysNothingChanged(res.Text) {
 				t.Errorf("%s, refused by %s: %+v\nwant %q once, ending the message", tool, by, res, nothingChanged)
 			}
+			// And its _meta says so too, and that the same call would only be refused again (A74)
+			if m := errorMeta(t, res); m["changed"] != false || m["retryable"] != false {
+				t.Errorf("%s, refused by %s: _meta[me.hewn/error] = %v, want changed and retryable false", tool, by, m)
+			}
+			// And it says what to do next (A75)
+			if !strings.Contains(res.Text, " Next: ") {
+				t.Errorf("%s, refused by %s: %q has no Next: hint", tool, by, res.Text)
+			}
 			// And it is true: no row changed
 			if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 				t.Errorf("%s, refused by %s: row counts changed (-before +after):\n%s", tool, by, diff)
@@ -528,6 +536,10 @@ func TestA57_EveryWriteToolsErrorSaysNothingWasChanged(t *testing.T) {
 	} {
 		if !res.IsError || strings.Contains(res.Text, nothingChanged) {
 			t.Errorf("%s: %+v, want an error without %q", name, res, nothingChanged)
+		}
+		// And its _meta doesn't say whether anything changed
+		if m := errorMeta(t, res); m == nil || m["changed"] != nil {
+			t.Errorf("%s: _meta[me.hewn/error] = %v, want one without changed", name, m)
 		}
 	}
 }

@@ -118,7 +118,7 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		Capabilities: &mcp.ServerCapabilities{},                         // tools and resources are inferred; no logging capability
 		SetCacheable: cacheable,
 	})
-	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.rateLimit, s.checkArguments) // first is outermost
+	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), describeErrors, logMiddleware(log), s.rateLimit, s.checkArguments) // first is outermost
 	s.addTools()
 	s.addResources()
 	return s.routes(verifier)

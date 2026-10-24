@@ -164,6 +164,9 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 	})
 }
 
+// nothingWasChanged ends the message of every error a write returns.
+const nothingWasChanged = "Nothing was changed."
+
 // nothingChanged returns a copy of e whose message ends by saying so. Every
 // error a write returns, from its commit or its preview, carries it: a
 // commit is one transaction that an error rolls back, and a preview never
@@ -171,8 +174,35 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 // the commit.
 func nothingChanged(e *training.Error) *training.Error {
 	c := *e
-	c.Message = strings.TrimSuffix(c.Message, ".") + ". Nothing was changed."
+	c.Message = strings.TrimSuffix(c.Message, ".") + ". " + nothingWasChanged
 	return &c
+}
+
+// errorMetaKey is where a tool error's _meta says what kind of error it is,
+// for a host or a harness to act on without reading the text (decision 0055).
+const errorMetaKey = "me.hewn/error"
+
+// errorMeta is e's _meta: {code, field?, retryable, changed?}. changed is
+// false exactly when the message says nothing was changed (decision 0045),
+// and absent otherwise: on a read's error, and on a panic, which may come
+// after a commit.
+func errorMeta(e *training.Error) mcp.Meta {
+	m := map[string]any{"code": string(e.Code), "retryable": e.Code.Retryable()}
+	if e.Field != "" {
+		m["field"] = e.Field
+	}
+	if strings.HasSuffix(e.Message, nothingWasChanged) {
+		m["changed"] = false
+	}
+	return mcp.Meta{errorMetaKey: m}
+}
+
+// toolError is the result of a tool call that failed with e: the text an
+// agent reads, the _meta a host reads, and e itself for the middleware.
+func toolError(e *training.Error) *mcp.CallToolResult {
+	r := &mcp.CallToolResult{Meta: errorMeta(e)}
+	r.SetError(e)
+	return r
 }
 
 // writeSentence ends every write tool's description (design §7.2).
@@ -213,11 +243,11 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 		}
 		b, err := json.Marshal(args)
 		if err != nil {
-			return preview{}, training.Invalid("arguments", err.Error())
+			return preview{}, training.Invalid("arguments", err.Error()).WithHint("check them against the tool's input schema")
 		}
 		var in In
 		if err := json.Unmarshal(b, &in); err != nil {
-			return preview{}, training.Invalid("arguments", err.Error())
+			return preview{}, training.Invalid("arguments", err.Error()).WithHint("check them against the tool's input schema")
 		}
 		return previewFn(ctx, c, in)
 	}
@@ -257,7 +287,8 @@ func (s *server) addPreviewTool() {
 	}, func(ctx context.Context, c call, in previewWriteIn) (previewWriteOut, error) {
 		run, ok := s.previews[in.Tool]
 		if !ok {
-			return previewWriteOut{}, training.Invalid("tool", fmt.Sprintf("%q is not a write tool", in.Tool))
+			return previewWriteOut{}, training.Invalid("tool", fmt.Sprintf("%q is not a write tool", in.Tool)).
+				WithHint("give one of " + joinWith(names, "or"))
 		}
 		p, err := run(ctx, c, in.Arguments)
 		if err != nil {
@@ -292,7 +323,8 @@ func (s *server) resolve(ctx context.Context, req *mcp.CallToolRequest) (call, e
 	now := s.now()
 	c := call{now: now, requestID: requestID(ctx)}
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return c, training.Forbidden("no verified identity reached this tool.")
+		return c, training.Forbidden("no verified identity reached this tool.").
+			WithHint("reconnect Hewn in the host, so its calls carry the user's sign-in")
 	}
 	subject := req.Extra.TokenInfo.UserID
 	var (

@@ -372,10 +372,10 @@ func TestPlanImportErrors(t *testing.T) {
 			`invalid_input: markdown: "Sled Thing" is prescribed in reps and in seconds, so its movement's unit can't be inferred Next: pass resolutions: [{name: "Sled Thing", movement: {create: {rep_unit: …}}}], or a movement id`},
 		{"resolution for a name not in the document", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Resolutions: []NameResolution{
 			{Name: "Squat", Movement: MovementRef{ID: rowRef.ID}}}},
-			`invalid_input: resolutions[0].name: "Squat" is not an exercise name in the document`},
+			`invalid_input: resolutions[0].name: "Squat" is not an exercise name in the document Next: name it as the document writes it; the import preview lists the names that would become unlinked movements`},
 		{"two resolutions for one name", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
 			{Name: "Lift", Movement: MovementRef{ID: rowRef.ID}}, {Name: "lift", Movement: MovementRef{ID: rowRef.ID}}}},
-			`invalid_input: resolutions[1].name: "lift" is already resolved by resolutions[0]`},
+			`invalid_input: resolutions[1].name: "lift" is already resolved by resolutions[0] Next: give each name one resolution`},
 		{"a bad movement ref", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
 			{Name: "Lift", Movement: MovementRef{Create: &MovementCreate{LibraryID: "nope"}}}}},
 			`invalid_input: resolutions[0].movement.create.library_id: there is no library entry "nope" Next: search_library finds entries and their ids`},
@@ -386,11 +386,11 @@ func TestPlanImportErrors(t *testing.T) {
 			{Name: "Row", Movement: MovementRef{ID: otherID}}}},
 			`conflict: resolutions[0]: "Row" already means your movement Row (` + rowRef.ID + `) Next: pass {id: "` + rowRef.ID + `"} or omit the resolution`},
 		{"resume_at not in the document", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), ResumeAt: &SessionRef{Ordinal: 4}},
-			`invalid_input: resume_at: there is no session 4 in this document (it has 1)`},
+			`invalid_input: resume_at: there is no session 4 in this document (it has 1) Next: give a session the document has, from Week 1 Day 1 to Week 1 Day 1`},
 		{"resume_at malformed", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), ResumeAt: &SessionRef{}},
 			`invalid_input: resume_at: give ordinal, or week and day`},
 		{"title too long", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Title: strings.Repeat("x", 201)},
-			`invalid_input: title: the title is 201 characters; the limit is 200`},
+			`invalid_input: title: the title is 201 characters; the limit is 200 Next: shorten it to 200 characters or fewer`},
 		{"document title too long", ImportRequest{Draft: longTitle},
 			`invalid_input: markdown: the document's title is 201 characters; the limit is 200 Next: shorten it, or pass title`},
 	}
@@ -512,13 +512,13 @@ func TestPlanSkipErrors(t *testing.T) {
 		{"has a workout", skipProgram(), SessionRef{Ordinal: 3}, true, "",
 			"conflict: session: Week 2 Day 1 has a workout, so it is already complete Next: if that workout was recorded against the wrong session, correct or delete it"},
 		{"before the resume point", skipProgram(), SessionRef{Ordinal: 1}, true, "",
-			"conflict: session: Week 1 Day 1 is before the resume point (Week 1 Day 2), so it already counts as complete"},
+			"conflict: session: Week 1 Day 1 is before the resume point (Week 1 Day 2), so it already counts as complete Next: nothing needs skipping: the position has moved past it"},
 		{"already skipped", skipProgram(), SessionRef{Ordinal: 4}, true, "",
 			"conflict: session: Week 2 Day 2 is already skipped Next: pass skipped: false to unskip it"},
 		{"unskip what isn't skipped", skipProgram(), SessionRef{Week: 1, Day: 2}, false, "",
-			"not_found: session: Week 1 Day 2 is not skipped"},
+			"not_found: session: Week 1 Day 2 is not skipped Next: only a skipped session can be unskipped; get_program shows each session's status"},
 		{"reason too long", skipProgram(), SessionRef{Ordinal: 2}, true, strings.Repeat("x", 501),
-			"invalid_input: reason: the reason is 501 characters; the limit is 500"},
+			"invalid_input: reason: the reason is 501 characters; the limit is 500 Next: shorten it to 500 characters or fewer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -610,7 +610,7 @@ func TestPlanSkipRotation(t *testing.T) {
 		{"a session skipped this pass", rotation(1, push, oldSkip), 2, true,
 			"conflict: session: Session 2 is already skipped this pass Next: pass skipped: false to unskip it"},
 		{"before the resume point in pass 1", rotation(3), 1, true,
-			"conflict: session: Session 1 is before the resume point (Session 3), so it already counts as complete"},
+			"conflict: session: Session 1 is before the resume point (Session 3), so it already counts as complete Next: nothing needs skipping: the position has moved past it"},
 		{"unskipping a skip from an earlier pass once something happened since", rotation(1, push, oldSkip, legs, ev(1, "wo_4", false, 14)), 2, false,
 			"not_found: session: Session 2 is not skipped this pass Next: a skip counts for the pass it falls in: only this pass's, or one that just finished the last pass, can be removed"},
 	}

@@ -16,8 +16,8 @@ func TestSessionHistory(t *testing.T) {
 		{0, 2, ""},
 		{1, 1, ""},
 		{5, 5, ""},
-		{6, 0, "invalid_input: history: must be from 1 to 5, not 6"},
-		{-1, 0, "invalid_input: history: must be from 1 to 5, not -1"},
+		{6, 0, "invalid_input: history: must be from 1 to 5, not 6 Next: give a number from 1 to 5, or 0 or leave it out for 2"},
+		{-1, 0, "invalid_input: history: must be from 1 to 5, not -1 Next: give a number from 1 to 5, or 0 or leave it out for 2"},
 	}
 	for _, tt := range tests {
 		got, err := SessionHistory(tt.in)
@@ -90,7 +90,7 @@ func TestChooseSessionErrors(t *testing.T) {
 		{"no such week", SessionRef{Week: 2, Day: 1}, "not_found: session: there is no Week 2 Day 1 in this program Next: get_program lists the sessions"},
 		{"both forms", SessionRef{Ordinal: 1, Week: 1, Day: 1}, "invalid_input: session: give ordinal, or week and day, not both"},
 		{"neither", SessionRef{}, "invalid_input: session: give ordinal, or week and day"},
-		{"week alone", SessionRef{Week: 1}, "invalid_input: session.day: week and day go together"},
+		{"week alone", SessionRef{Week: 1}, "invalid_input: session.day: week and day go together Next: give both week and day, or the ordinal alone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

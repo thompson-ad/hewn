@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -135,7 +136,7 @@ func recoverMiddleware(log *slog.Logger) mcp.Middleware {
 					"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
 				e := training.Internal(id)
 				if method == "tools/call" {
-					res, err = &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
+					res, err = toolError(e), nil
 					return
 				}
 				res, err = nil, e
@@ -237,6 +238,30 @@ func (s *server) rateLimit(next mcp.MethodHandler) mcp.MethodHandler {
 			e = nothingChanged(e)
 		}
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
+		return toolError(e), nil
+	}
+}
+
+// describeErrors gives every tool error that has no _meta of its own the one
+// its error calls for (decision 0055). The SDK builds a typed handler's
+// error result and keeps the error on it; Hewn's other results come from
+// toolError already. An error that isn't a *training.Error is the SDK's own
+// refusal of the arguments, which checkArguments leaves it no reason to make.
+func describeErrors(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		r, ok := res.(*mcp.CallToolResult)
+		if err != nil || !ok || r == nil || !r.IsError || r.Meta[errorMetaKey] != nil {
+			return res, err
+		}
+		e, ok := errors.AsType[*training.Error](r.GetError())
+		if !ok {
+			e = training.Invalid("arguments", "the arguments were refused").WithHint("check them against the tool's input schema")
+		}
+		if r.Meta == nil {
+			r.Meta = mcp.Meta{}
+		}
+		r.Meta[errorMetaKey] = errorMeta(e)[errorMetaKey]
+		return r, nil
 	}
 }

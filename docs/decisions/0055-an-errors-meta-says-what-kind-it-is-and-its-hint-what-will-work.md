@@ -1,0 +1,21 @@
+# 0055 — An error's `_meta` says what kind it is, and its hint says what will work
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - Hewn's errors were text only (`docs/stress-test-2026-10-24.md`, SDK table, `CallToolResult.Meta`). A host or a harness that wants to retry safely, such as a retry policy or `qa-tool.sh`, had to parse `<code>: <field>: <message> Next: <hint>` to tell `busy` from `invalid_input`, or a write that changed nothing from a read.
+  - Decisions 0045, 0050 and 0051 made the text say whether anything changed and which codes mean "send it again". Nothing machine-readable carried either.
+  - Some errors ended without a `Next:`, though most had one: rep and second ranges, the slot range, date formats, a missing `resume_at` session, "not skipped", and "give exactly one of …" (tool definitions, item 5). One hint pointed at the user's data when the server's rule was the obstacle: after a timezone change, "use the date the workout was done, today or earlier" led an agent to offer a wrong date (finding 1, tool definitions item 2).
+- **Decision:**
+  - **Every `isError` result carries `_meta["me.hewn/error"]`: `{code, field?, retryable, changed?}`.** The key is under Hewn's reverse domain, `me.hewn`.
+    - `code` and `field` are the error's own.
+    - `retryable` is `training.Code.Retryable()`: true for `busy`, `rate_limited` and `internal`, whose call may be sent again unchanged, and false for the codes that say the call must change.
+    - `changed` is `false` exactly when the message ends "Nothing was changed.", which is decision 0045's rule. It covers a write's errors, and `preview_write`'s errors for a write's arguments, which say what the write would. It is absent on a read's error and on a panic's `internal`, which may come after a commit. Absent means "not said", never "changed".
+  - **Two paths set it, from one function.** `toolError(e)` builds a result with the text, the `_meta` and the error (`SetError`); `checkArguments`, `rateLimit` and the recovery use it. A typed handler's error result is built by the SDK, which keeps the error for server middleware, so `describeErrors`, second in the receiving chain, adds the `_meta` from `GetError()`. A result whose error isn't a `*training.Error` would be the SDK's own refusal of the arguments, which `checkArguments` leaves no reason for; it is described as `invalid_input`. The SDK's own `_meta` keys (2026-07-28's `serverInfo`) are added beside Hewn's, not over them.
+  - **Every error an agent can see ends in a `Next:` hint, unless its message already names the fix**: an enum's values, or what a field needs. Ranges and formats give what to send, with an example where one helps. A hint names what will work and never asks the agent to change what the user said happened: the future-date hint now names the profile's timezone and `update_profile`, and a note over the limit says the workout, each performance and each set have a note of their own.
+  - **A guard holds it.** `TestEveryErrorSaysWhatWillWork` (`internal/arch`) parses `training` and `mcpserver`. Every error constructor call there either gets a `WithHint` in the same expression, or its message is listed in `namesItsFix` with why. `CheckID`'s hint says where ids of its kind are listed. `list_recent_workouts`' limit goes through `training.Limit`, and so says what it was given. `sqlite`'s errors are left out: they are the CLI's, or about ids Hewn made itself.
+- **Consequences:**
+  - A host can tell "wait and send it again" from "change the call" from "a write that didn't land" without reading prose. The text stays the model's interface and says the same things.
+  - Error texts change: the 36 error sites the guard first found gain a hint, and the future date's hint is new. Error text is not part of the tool contract, so `TestToolContractsCompatible` doesn't see it. The unit tables that pin every message were updated with the new text.
+  - A new error without a hint fails the build until it gets one, or a reason in `namesItsFix`.
+- **Links:** design §7.1, §7.2, §11.2 (A57, A74, A75), §11.3; `docs/stress-test-2026-10-24.md` finding 1, the SDK table and tool definitions items 2, 3 and 5; decisions 0037, 0045, 0050, 0051.

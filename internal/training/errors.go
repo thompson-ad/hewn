@@ -21,6 +21,13 @@ const (
 	CodeInternal        Code = "internal"
 )
 
+// Retryable reports whether a call that failed with c may be sent again
+// unchanged: busy and rate_limited once the account has waited, internal
+// once (decisions 0050, 0051). The others say the call must change first.
+func (c Code) Retryable() bool {
+	return c == CodeBusy || c == CodeRateLimited || c == CodeInternal
+}
+
 // Error is the one error type (design §3). It is translated at the storage
 // edge (sql.ErrNoRows → not_found) and rendered at the MCP edge as
 // "<code>: <field>: <message> Next: <hint>".

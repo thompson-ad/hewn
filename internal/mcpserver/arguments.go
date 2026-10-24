@@ -69,7 +69,7 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 			e = nothingChanged(e)
 		}
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
+		return toolError(e), nil
 	}
 }
 

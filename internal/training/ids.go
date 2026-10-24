@@ -48,20 +48,28 @@ func NewID(k Kind) string {
 	return string(k) + "_" + idEncoding.EncodeToString(u[:])
 }
 
+// idHints say where an agent finds an id of each kind a tool takes.
+var idHints = map[Kind]string{
+	KindMovement: "list_movements shows your movements and their ids",
+	KindWorkout:  "list_recent_workouts shows your workouts and their ids",
+	KindProgram:  "get_program shows the active program's id",
+}
+
 // CheckID reports whether s is a well-formed id of kind k. A malformed id,
-// or one of another kind, is invalid_input; the caller sets the field.
+// or one of another kind, is invalid_input, with a hint saying where ids of
+// that kind are listed; the caller sets the field.
 func CheckID(k Kind, s string) *Error {
 	prefix, body, ok := strings.Cut(s, "_")
 	want := "a " + kindNouns[k] + " id (" + string(k) + "_…)"
 	if !ok || Kind(prefix) != k {
 		if _, known := kindNouns[Kind(prefix)]; ok && known {
-			return Invalid("", "expected "+want+", got "+prefix+"_…")
+			return Invalid("", "expected "+want+", got "+prefix+"_…").WithHint(idHints[k])
 		}
-		return Invalid("", "expected "+want+", got "+quoteShort(s))
+		return Invalid("", "expected "+want+", got "+quoteShort(s)).WithHint(idHints[k])
 	}
 	b, err := idEncoding.DecodeString(body)
 	if len(body) != idBodyLen || err != nil || len(b) != 16 || idEncoding.EncodeToString(b) != body || b[6]>>4 != 7 {
-		return Invalid("", "expected "+want+", got a malformed id "+quoteShort(s))
+		return Invalid("", "expected "+want+", got a malformed id "+quoteShort(s)).WithHint(idHints[k])
 	}
 	return nil
 }

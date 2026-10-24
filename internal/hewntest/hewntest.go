@@ -264,6 +264,7 @@ type Result struct {
 	IsError    bool
 	Text       string          // content[0].text
 	Structured json.RawMessage // structuredContent; empty on an error
+	Meta       json.RawMessage // _meta, as sent; empty when there is none
 }
 
 // Call calls tool with args (nil means {}). A protocol error fails the test;
@@ -289,6 +290,13 @@ func (u *User) Call(tb testing.TB, tool string, args any) Result {
 			tb.Fatal(err)
 		}
 		r.Structured = b
+	}
+	if len(res.Meta) > 0 {
+		b, err := json.Marshal(res.Meta)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		r.Meta = b
 	}
 	return r
 }

@@ -19,6 +19,10 @@ type SessionRef struct {
 // Check validates the ref's form: an ordinal alone, or a week and a day
 // together, each at least 1 (A44). Fields are relative to the ref.
 func (r SessionRef) Check() *Error {
+	const (
+		fromOne  = "sessions are numbered from 1, as get_program lists them"
+		together = "give both week and day, or the ordinal alone"
+	)
 	byOrdinal, byLabel := r.Ordinal != 0, r.Week != 0 || r.Day != 0
 	switch {
 	case byOrdinal && byLabel:
@@ -26,17 +30,17 @@ func (r SessionRef) Check() *Error {
 	case !byOrdinal && !byLabel:
 		return Invalid("", "give ordinal, or week and day")
 	case byOrdinal && r.Ordinal < 1:
-		return Invalid("ordinal", "must be at least 1")
+		return Invalid("ordinal", "must be at least 1").WithHint(fromOne)
 	case byOrdinal:
 		return nil
 	case r.Day == 0:
-		return Invalid("day", "week and day go together")
+		return Invalid("day", "week and day go together").WithHint(together)
 	case r.Week == 0:
-		return Invalid("week", "week and day go together")
+		return Invalid("week", "week and day go together").WithHint(together)
 	case r.Week < 1:
-		return Invalid("week", "must be at least 1")
+		return Invalid("week", "must be at least 1").WithHint(fromOne)
 	case r.Day < 1:
-		return Invalid("day", "must be at least 1")
+		return Invalid("day", "must be at least 1").WithHint(fromOne)
 	}
 	return nil
 }

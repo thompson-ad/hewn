@@ -19,11 +19,11 @@ func TestSessionRefCheck(t *testing.T) {
 		{"both forms", SessionRef{Ordinal: 7, Week: 3, Day: 1}, "invalid_input: give ordinal, or week and day, not both"},
 		{"ordinal and week", SessionRef{Ordinal: 7, Week: 3}, "invalid_input: give ordinal, or week and day, not both"},
 		{"neither", SessionRef{}, "invalid_input: give ordinal, or week and day"},
-		{"week alone", SessionRef{Week: 3}, "invalid_input: day: week and day go together"},
-		{"day alone", SessionRef{Day: 2}, "invalid_input: week: week and day go together"},
-		{"negative ordinal", SessionRef{Ordinal: -1}, "invalid_input: ordinal: must be at least 1"},
-		{"negative week", SessionRef{Week: -1, Day: 2}, "invalid_input: week: must be at least 1"},
-		{"negative day", SessionRef{Week: 1, Day: -2}, "invalid_input: day: must be at least 1"},
+		{"week alone", SessionRef{Week: 3}, "invalid_input: day: week and day go together Next: give both week and day, or the ordinal alone"},
+		{"day alone", SessionRef{Day: 2}, "invalid_input: week: week and day go together Next: give both week and day, or the ordinal alone"},
+		{"negative ordinal", SessionRef{Ordinal: -1}, "invalid_input: ordinal: must be at least 1 Next: sessions are numbered from 1, as get_program lists them"},
+		{"negative week", SessionRef{Week: -1, Day: 2}, "invalid_input: week: must be at least 1 Next: sessions are numbered from 1, as get_program lists them"},
+		{"negative day", SessionRef{Week: 1, Day: -2}, "invalid_input: day: must be at least 1 Next: sessions are numbered from 1, as get_program lists them"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

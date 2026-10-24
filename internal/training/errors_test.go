@@ -25,7 +25,7 @@ func TestErrorRendering(t *testing.T) {
 		{"rate limited names the rate", RateLimited(10), "rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry"},
 		{"a rate below one a second", RateLimited(0.5), "rate_limited: too many calls from this account (over 0.5 a second) Next: wait a few seconds, then retry"},
 		{"at sets the field", CheckID(KindWorkout, "mov_x").At("workout_id"),
-			`invalid_input: workout_id: expected a workout id (wo_…), got mov_…`},
+			`invalid_input: workout_id: expected a workout id (wo_…), got mov_… Next: list_recent_workouts shows your workouts and their ids`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -52,5 +52,20 @@ func TestErrorUnwrapsThroughWrapping(t *testing.T) {
 	e, ok := errors.AsType[*Error](wrapped)
 	if !ok || e.Code != CodeNotFound {
 		t.Errorf("errors.AsType found %v, %v", e, ok)
+	}
+}
+
+// busy, rate_limited and internal say the same call may be sent again; every
+// other code says the call must change first (decisions 0050, 0051, 0055).
+func TestCodeRetryable(t *testing.T) {
+	t.Parallel()
+	want := map[Code]bool{
+		CodeInvalidInput: false, CodeNotFound: false, CodeConflict: false, CodeNoActiveProgram: false, CodeForbidden: false,
+		CodeBusy: true, CodeRateLimited: true, CodeInternal: true,
+	}
+	for code, retryable := range want {
+		if got := code.Retryable(); got != retryable {
+			t.Errorf("%s.Retryable() = %v, want %v", code, got, retryable)
+		}
 	}
 }
