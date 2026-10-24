@@ -8,16 +8,13 @@ import (
 	"github.com/thompson-ad/hewn/internal/training"
 )
 
-// manualVersion is the manual's version, as its title gives it (design §8).
-const manualVersion = "v2"
-
 func (s *server) addNextTools() {
 	addTool(s, tool{
 		name:  "get_next_session",
 		title: "Get the next session",
 		description: "Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and " +
 			"rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's " +
-			"profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; " +
+			"profile and the Hewn manual, whose text is left out when known_manual_version is its version. Returns facts only and never suggests loads. It does not check equipment against a gym; " +
 			"search_library filters the library by available_equipment and family for that. Not for building or editing programs.",
 		kind: kindRead,
 	}, s.getNextSession)
@@ -27,6 +24,8 @@ func (s *server) addNextTools() {
 type getNextSessionIn struct {
 	Session *training.SessionRef `json:"session,omitzero" jsonschema:"a session to read instead of the next one, by ordinal or by week and day"`
 	History int                  `json:"history,omitzero" jsonschema:"how many last performances to return per slot, 1–5; 0 or omitted: 2"`
+
+	KnownManualVersion string `json:"known_manual_version,omitzero" jsonschema:"the manual.version of a manual already read; when it is the current version, manual.text is empty"`
 }
 
 // getNextSessionOut is get_next_session's output (design §7.4).
@@ -37,7 +36,7 @@ type getNextSessionOut struct {
 	Session    *training.SessionDetail   `json:"session" jsonschema:"the session, with its slots and their history; null unless status is ok"`
 	Bodyweight *training.BodyweightEntry `json:"bodyweight" jsonschema:"the user's latest bodyweight entry; null when none was ever recorded"`
 	Profile    training.Profile          `json:"profile" jsonschema:"the user's profile"`
-	Manual     manualOut                 `json:"manual" jsonschema:"the Hewn manual for agents, the same text as the server instructions"`
+	Manual     manualOut                 `json:"manual" jsonschema:"the Hewn manual for agents, the same text as the server instructions and the resource hewn://manual"`
 }
 
 type readProgram struct {
@@ -47,8 +46,8 @@ type readProgram struct {
 }
 
 type manualOut struct {
-	Version string `json:"version" jsonschema:"the manual's version"`
-	Text    string `json:"text" jsonschema:"the manual, as markdown"`
+	Version string `json:"version" jsonschema:"the manual's version, which changes whenever its text does"`
+	Text    string `json:"text" jsonschema:"the manual, as markdown; empty when known_manual_version is this version"`
 }
 
 func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn) (getNextSessionOut, error) {
@@ -57,6 +56,9 @@ func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn
 		return getNextSessionOut{}, herr
 	}
 	out := getNextSessionOut{Status: training.ReadNoActiveProgram, Manual: manualOut{Version: manualVersion, Text: manualText}}
+	if in.KnownManualVersion == manualVersion {
+		out.Manual.Text = "" // the caller has it (decision 0053)
+	}
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
 		if out.Profile, err = tx.Profile(c.userID); err != nil {
 			return err

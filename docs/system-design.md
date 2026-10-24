@@ -186,7 +186,7 @@ hewn/
 │   │   ├── arguments.go                 checkArguments: the input-schema check in Hewn's words, before the SDK's (decision 0037)
 │   │   ├── tool.go                      addTool (kind → annotations, schemas incl. null-aware enums, user resolution, error rendering);
 │   │   │                                addWriteTool, the preview_write registry and dispatcher (§6)
-│   │   ├── manual.go, manual.md         embedded manual (§8), served as the server's instructions
+│   │   ├── manual.go, manual.md         embedded manual (§8), served as the server's instructions and the resource hewn://manual, with its version
 │   │   ├── landing.go, landing.html     the landing page at `/` (§10.2): what Hewn is, how to connect; no scripts, no user data
 │   │   ├── profile.go                   get_profile, update_profile
 │   │   ├── programs.go                  import_program, get_program, skip_session
@@ -633,6 +633,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 ```
 
 - One shared server serves every request.
+- One resource, `hewn://manual` (`text/markdown`): the manual, listed with its version in the description and read with a cache hint of an hour for anyone (`ttlMs` 3,600,000, `cacheScope` public), since it is fixed for the life of the binary. The resources capability is inferred from it, as the tools capability is from the tools (decision 0053).
 - Recovery turns a panic into an `internal` tool error with a request id, logged with its stack. The server keeps serving.
 - `rateLimit` refuses a `tools/call` over its account's rate before any work: a token bucket per token subject, `Config.RateBurst` calls at once (60) regaining `Config.RatePerSecond` a second (10). The refusal is `rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry`, with `Nothing was changed.` for a write (decision 0051).
 - `checkArguments` validates a `tools/call`'s arguments against the tool's resolved input schema before the SDK does, and answers a refusal with an `invalid_input` tool error naming the field (decision 0037).
@@ -747,9 +748,9 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 - **`get_next_session`** — Read. Description, verbatim:
 
-  > Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.
+  > Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual, whose text is left out when known_manual_version is its version. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.
 
-  - In: `{session?: SessionRef, history?: 1..5 (0 or omitted: 2)}`
+  - In: `{session?: SessionRef, history?: 1..5 (0 or omitted: 2), known_manual_version?: string}`
   - Out:
     ```ts
     { status: "ok" | "no_active_program" | "program_complete",
@@ -759,6 +760,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
                          last_performances: PastPerformance[]}]} | null,
       bodyweight: {value, unit, measured_on} | null, profile: Profile, manual: {version, text} }
     ```
+  - `manual.version` is the title's edition and the first 8 hex digits of the text's SHA-256 (`v2.` and 8 hex digits), so it changes whenever the text does. When `known_manual_version` is that version, `manual.text` is `""`; the field is still there. Any other value, `"v2"` included, returns the text (decision 0053).
   - `last_performances` holds the slot movement's history across any program and one-offs (`session: null`), newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
   - A rotation is never `program_complete`. Its session's `completed` is for the current pass.
 - **`get_progression`** — Read (UX §5.5). In: `{movement_id?: ID, name?: string, family?: string, limit?: 1..100 (0 or omitted: 10), since?: LocalDate}`, exactly one of the first three; a name resolves by alias. Out: `{scope: "movement" | "family", family: string | null, movements: MovementBrief[], total, performances: PastPerformance[]}`. Newest first, across programs and gyms, dropped performances excluded. A family covers the user's live movements linked to it; unlinked movements are excluded.
@@ -778,15 +780,17 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 ## 8. The manual (`internal/mcpserver/manual.md`, embedded; v2)
 
-Final copy. It is the server's `instructions` and is returned by `get_next_session`. The behavioural rules live here and nowhere else: tool descriptions describe (decision 0015), and roadmap step 7 ships this text as the plugin skill on both platforms.
+Final copy. It is the server's `instructions`, the resource `hewn://manual`, and part of `get_next_session` until the caller names its version (§7.4). The behavioural rules live here and nowhere else: tool descriptions describe (decision 0015), and roadmap step 7 ships this text as the plugin skill on both platforms.
 
-**The first 2,048 bytes stand alone** (A53). On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters; v1 lost everything after "Record unilateral movements per side (sep…", the program format included. `get_next_session` returns the full text, even with no active program. So the manual opens with the line that says so, then the confirm-before-every-write rule, and the guidance that only matters for a program or an off-plan workout comes after. A test keeps that line and the whole confirm rule inside the first 2,048 bytes.
+**The first 2,048 bytes stand alone** (A53). On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters; v1 lost everything after "Record unilateral movements per side (sep…", the program format included. `get_next_session` returns the full text, even with no active program, and so does the resource `hewn://manual`. So the manual opens with the line that names both, then the confirm-before-every-write rule, and the guidance that only matters for a program or an off-plan workout comes after. A test keeps that line and the whole confirm rule inside the first 2,048 bytes.
 
 ```markdown
 # Hewn — manual for agents (v2)
 
-Some hosts cut these instructions short. Every get_next_session result holds this manual in full: read it
-there before you import or build a program, or record a workout that isn't the session in context.
+Some hosts cut these instructions short. The full manual is the resource hewn://manual, and every
+get_next_session result holds it as manual.text: read it there before you import or build a program, or
+record a workout that isn't the session in context. Once you have read it, pass manual.version to
+get_next_session as known_manual_version, and the text is left out.
 
 Hewn stores the user's training program, their movements, and what they actually did. You are the
 interface: render everything yourself. Hewn returns facts. It never suggests loads or progression.
@@ -1189,7 +1193,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A50 | §6 | Rotation position follows §5.4's example step by step. A rotation is never `program_complete`; a backdated workout lands in its date's pass; `resume_at` counts in pass 1 only; a second workout against a session done this pass warns that it is a repeat; deleting a workout recomputes the position. |
 | A51 | §5.6, §6 | In a rotation a skip counts for the current pass only, and the session is next again in the following pass. A session done or skipped this pass can't be skipped (`conflict`); `skipped: false` removes this pass's skip. Skips in a weekly program are unchanged. |
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
-| A53 | §8 | The manual is `v2`, and its first 2,048 bytes hold the line pointing to the full text in `get_next_session` and the confirm-before-every-write rule. |
+| A53 | §8 | The manual is `v2`, its version `v2.` and a hash (A72), and its first 2,048 bytes hold the line pointing to the full text in the resource `hewn://manual` and in `get_next_session`, and the confirm-before-every-write rule. |
 | A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
 | A55 | §5.3 | A recap with no performances (`[]` or `null`), a correction that empties a one-off, more than 50 performances, or a performance with more than 50 sets is `invalid_input` naming the field, in the preview and the commit; nothing is stored. |
 | A56 | §5.3 | A date more than a year back, a load over 500 kg (1100 lb) and a bodyweight outside 30–300 kg (66–660 lb) each warn in the preview and the commit, and the workout is stored as given. |
@@ -1208,6 +1212,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A69 | §7.1 | An account that has made its burst of calls is refused, `rate_limited: too many calls from this account (over 2 a second) Next: wait a few seconds, then retry` for a read and a preview, with `Nothing was changed.` before `Next:` for a write; nothing is stored, the request line is coded `rate_limited`, `tools/list` still answers, and another account isn't limited. After waiting, its calls answer again. |
 | A70 | §10.2 | A write whose client gives up while it waits for the writer is logged at info as `request cancelled by the client` with its tool and request id, its request line is coded `cancelled`, nothing is logged at ERROR, and nothing is stored. |
 | A71 | §5.5, §7.2 | `list_movements` returns the first 50 movements in name order without a limit or with 0, and the first 100 with `limit: 100`; `total` counts every match, a query's too, not the page. A limit outside 1–100 is `invalid_input`. A query with no letters or digits (`"💪"`, `"?!"`, spaces) is `invalid_input: query: … has no letters or digits to match Next: give a word from the name, or omit query` in `list_movements` and `search_library`; an empty query is none. |
+| A72 | §8 | The server advertises resources, and lists one, `hewn://manual`, as `text/markdown`, with the manual's size and its version in the description. Reading it gives the manual word for word with `ttlMs` 3,600,000 and `cacheScope` public. `get_next_session`'s `manual.version` is `v2.` and the first 8 hex digits of the text's SHA-256; with that version as `known_manual_version`, `manual.text` is `""` and still present, and with any other (`"v2"`) it is the full text. The manual's opening names the resource, `get_next_session` and `known_manual_version`. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 
@@ -1221,7 +1226,7 @@ Rules that live only in documents decay; these fail the build instead.
 
 ## 12. Out of scope for step 1
 
-Everything in UX §10, plus the deferred rows of §0.2 (see `docs/roadmap.md` for when each arrives). Also: any UI beyond the static landing page at `/` (host-rendered widgets are roadmap step 8, an account page step 7; forms that write data are never built, decision 0014); an OAuth authorization server; rate limiting, metrics endpoints, multi-region, staging; containers or any deploy platform; RPE or RIR fields; MCP prompts, resources or elicitation; program generation by the app, or advice of any kind (the agent may build a program from the library when asked, under the manual's rules: decision 0038).
+Everything in UX §10, plus the deferred rows of §0.2 (see `docs/roadmap.md` for when each arrives). Also: any UI beyond the static landing page at `/` (host-rendered widgets are roadmap step 8, an account page step 7; forms that write data are never built, decision 0014); an OAuth authorization server; rate limiting, metrics endpoints, multi-region, staging; containers or any deploy platform; RPE or RIR fields; MCP prompts, resources other than the manual (decision 0053), or elicitation; program generation by the app, or advice of any kind (the agent may build a program from the library when asked, under the manual's rules: decision 0038).
 
 ---
 

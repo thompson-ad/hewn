@@ -219,7 +219,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S09 A busy writer says so | P3 | ✓ | `busy` after `Config.WriteWait` (5 s) for the writer, through `sqlite.DB.WriteWithin`; the transaction runs under the request; A68 (the harness holds the writer); decision 0050; QA folded into S10's row. |
 | S10 Rate limit and quiet cancellations | P3 | ✓ | A token bucket per subject on `tools/call` (60 at once, 10 a second; `HEWN_RATE_BURST`/`HEWN_RATE_PER_SECOND` for load runs), `rate_limited`; a client's cancellation logged at info, coded `cancelled`; A69, A70; decision 0051; QA 9.9 (covers `busy` too). |
 | S11 Lists that fit | P4 | ✓ | `list_movements.limit` (1–100, 50 by default) with `total` of every match; a query with no letters or digits refused by `list_movements` and `search_library` (`training.CheckQuery`); A71, A30 and A62 extended; decision 0052; QA 9.10. |
-| S12 The manual on demand | P4 | | |
+| S12 The manual on demand | P4 | ✓ | `hewn://manual` (`text/markdown`, an hour's public cache hint); `get_next_session.known_manual_version` empties `manual.text`; `manual.version` is the edition and 8 hex of the text's SHA-256, computed at start; the opening names both places; A72, A53 and A46 extended; decision 0053; QA 9.11. |
 | S13 Protocol answers an agent can use | P4 | | |
 | S14 Errors a host can read | P4 | | |
 | S15 Idempotency keys | P5 | | |

@@ -164,6 +164,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 
 **Fixed (S11), decision 0052, `list_movements`:** it takes an optional `limit`, 1–100, 50 when it is 0 or omitted, and returns the first `limit` in name order with `total` counting every match. On the reference program's 105 movements a call with no arguments returns 50. A query with no letters or digits is refused by `list_movements` and `search_library` alike, `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query`, rather than matching everything. Covered by A71 and QA 9.10.
 
+**Fixed (S12), decision 0053, the manual:** it is the resource `hewn://manual` (`text/markdown`), listed and read with a cache hint of an hour. `get_next_session` takes an optional `known_manual_version`, and when it is the current version, `manual.text` is `""` and the field stays present. `manual.version` is the title's edition and the first 8 hex digits of the text's SHA-256, so it changes whenever the text does. The manual's opening names both places and says to pass the version back. Measured on a scratch server, a session read with no program went from 16,390 bytes to 611 with the version known (16,551 to 772 in 2026-07-28): the manual rode in it twice, in `structuredContent` and in the text copy of it. Covered by A72, A53 extended, and QA 9.11.
+
 ### 12. Smaller things
 
 - **Cancellations are logged as `ERROR … tool failed … context canceled` and coded `internal`.** Classify `context.Canceled` as a client cancel at info level, so a deploy or a flaky host doesn't look like a server failure.
@@ -214,7 +216,7 @@ All of these exist in the pinned version. I checked them in `~/go/pkg/mod/github
 | `CallToolResult.Meta` on error results | errors are text only, because the typed handler drops everything on error | `checkArguments` and `render` could build the result themselves, as `checkArguments` already does, and add `_meta: {"hewn/error": {code, field, retryable, stored: false}}`. Hosts and harnesses (`qa-tool.sh`, a future retry policy) get machine-readable recovery, and the text stays the model's interface. |
 | `PropagateRequestCancellation` | on, but only affects 2026-07-28 | Nothing to change, but know that a legacy client's disconnect never stops a write. That's another reason for finding 3. |
 | Multi-round-trip `InputRequests` (elicitation, stateless) | unused | When `clientCapabilities` advertises elicitation, a write tool can answer `resultType: input_required` with a form ("Record Week 1 Day 1 … ? Effects: …"). The host shows a real confirm dialog and retries with the answer, and `RequestState` carries the preview's fingerprint. That makes "confirm before every write" structural instead of a manual rule, and binds the commit to what was shown (findings 2 and 3). It's an added path behind a capability check, as design §6 and roadmap step 4 anticipate. |
-| `Server.AddResource` | unused | The manual as a cacheable resource (roadmap step 8). Then `get_next_session` can drop it (finding 11). |
+| `Server.AddResource` | unused | The manual as a cacheable resource (roadmap step 8). Then `get_next_session` can drop it (finding 11). **Fixed (S12), decision 0053:** `hewn://manual`, read with `ttlMs` 3,600,000 and `cacheScope` public; `get_next_session` leaves the text out when `known_manual_version` is its version. |
 
 ## Tool definitions that help a client recover
 

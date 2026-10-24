@@ -77,13 +77,40 @@ func TestSchemaForMakesNullableEnumsAcceptNull(t *testing.T) {
 	}
 }
 
-// The version get_next_session reports is the one the manual's title gives.
+// The version get_next_session reports starts with the edition the manual's
+// title gives, and changes whenever the text does (decision 0053).
 func TestManualVersionMatchesItsTitle(t *testing.T) {
 	t.Parallel()
 	title, _, _ := strings.Cut(manualText, "\n")
-	if !strings.HasSuffix(title, "("+manualVersion+")") {
-		t.Errorf("manual title %q does not end with (%s)", title, manualVersion)
+	edition, _, _ := strings.Cut(manualVersion, ".")
+	if !strings.HasSuffix(title, "("+edition+")") {
+		t.Errorf("manual title %q does not end with (%s)", title, edition)
 	}
+	if manualVersion != versionOf(manualText) {
+		t.Errorf("manualVersion = %s, want %s", manualVersion, versionOf(manualText))
+	}
+}
+
+func TestManualVersionChangesWithItsText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		text, want string
+	}{
+		{"# Manual (v2)\n\nRules.\n", "v2.ffc24fb4"},
+		{"# Manual (v2)\n\nRules!\n", "v2.4ba5cd48"}, // one character
+		{"# Manual (v3)\n\nRules.\n", "v3.cdef2609"}, // the edition
+	}
+	for _, tt := range tests {
+		if got := versionOf(tt.text); got != tt.want {
+			t.Errorf("versionOf(%q) = %s, want %s", tt.text, got, tt.want)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a title without an edition did not panic")
+		}
+	}()
+	versionOf("# Manual\n\nRules.\n")
 }
 
 // The unknown-subject log forgets a subject once its hour is up, so the map
