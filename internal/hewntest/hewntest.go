@@ -43,6 +43,10 @@ func WithClock(now func() time.Time) Option { return func(o *mcpservertest.Optio
 // write at a time, before it is busy.
 func WithWriteWait(d time.Duration) Option { return func(o *mcpservertest.Options) { o.WriteWait = d } }
 
+// WithConfirmWithHost lets a write ask a host that can confirm it, a
+// 2026-07-28 client that takes form elicitation, before it commits.
+func WithConfirmWithHost() Option { return func(o *mcpservertest.Options) { o.ConfirmWithHost = true } }
+
 // WithRateLimit limits each account to burst tool calls at once, regaining
 // perSecond each second. Without it, a scenario's server never limits.
 func WithRateLimit(burst int, perSecond float64) Option {

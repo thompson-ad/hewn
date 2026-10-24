@@ -29,6 +29,11 @@ type config struct {
 	// each to the server's default (decision 0051).
 	RateBurst     int
 	RatePerSecond float64
+
+	// ConfirmWithHost lets a write ask a host that can show a form to
+	// confirm it (decision 0057): HEWN_CONFIRM_WITH_HOST=1. Off by default,
+	// and deploy/hewn.env does not set it.
+	ConfirmWithHost bool
 }
 
 const (
@@ -70,6 +75,13 @@ func loadConfig(getenv func(string) string) (config, error) {
 			return config{}, fmt.Errorf("HEWN_RATE_PER_SECOND must be a number of calls a second above 0, got %q", v)
 		}
 		c.RatePerSecond = f
+	}
+	switch v := getenv("HEWN_CONFIRM_WITH_HOST"); v {
+	case "", "0":
+	case "1":
+		c.ConfirmWithHost = true
+	default:
+		return config{}, fmt.Errorf("HEWN_CONFIRM_WITH_HOST must be 1 (on) or 0 (off), got %q", v)
 	}
 	if c.Env != envProduction && c.Env != envDevelopment {
 		return config{}, fmt.Errorf("HEWN_ENV must be %q or %q, got %q", envProduction, envDevelopment, c.Env)

@@ -79,3 +79,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0054](0054-protocol-answers-say-what-to-do.md) | Protocol answers say what to do: cache hints, unknown tools and oversized bodies |
 | [0055](0055-an-errors-meta-says-what-kind-it-is-and-its-hint-what-will-work.md) | An error's `_meta` says what kind it is, and its hint says what will work |
 | [0056](0056-a-write-may-carry-an-idempotency-key.md) | A write may carry an idempotency key, and the same key replays its result |
+| [0057](0057-a-host-that-can-show-a-form-may-confirm-a-write.md) | A host that can show a form may confirm a write, behind a setting that is off |

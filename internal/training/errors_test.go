@@ -21,6 +21,8 @@ func TestErrorRendering(t *testing.T) {
 		{"forbidden", Forbidden("this account isn't enabled"), "forbidden: this account isn't enabled"},
 		{"internal names the request", Internal("req-123"),
 			"internal: something went wrong on the server (request req-123) Next: retry once; if it fails again, tell the user and quote the request id"},
+		{"declined says what to do instead", Declined(),
+			"declined: the user declined this write in the host Next: ask the user what to change, then preview it again"},
 		{"busy says to retry", Busy(), "busy: the server is busy with other writes Next: retry in a few seconds"},
 		{"rate limited names the rate", RateLimited(10), "rate_limited: too many calls from this account (over 10 a second) Next: wait a few seconds, then retry"},
 		{"a rate below one a second", RateLimited(0.5), "rate_limited: too many calls from this account (over 0.5 a second) Next: wait a few seconds, then retry"},
@@ -61,7 +63,7 @@ func TestCodeRetryable(t *testing.T) {
 	t.Parallel()
 	want := map[Code]bool{
 		CodeInvalidInput: false, CodeNotFound: false, CodeConflict: false, CodeNoActiveProgram: false, CodeForbidden: false,
-		CodeBusy: true, CodeRateLimited: true, CodeInternal: true,
+		CodeDeclined: false, CodeBusy: true, CodeRateLimited: true, CodeInternal: true,
 	}
 	for code, retryable := range want {
 		if got := code.Retryable(); got != retryable {

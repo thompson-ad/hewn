@@ -8,6 +8,7 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -43,6 +44,13 @@ type Config struct {
 	// DefaultRatePerSecond.
 	RateBurst     int
 	RatePerSecond float64
+
+	// ConfirmWithHost lets a write ask the host to confirm it: a 2026-07-28
+	// client that takes form elicitation gets input_required for a write's
+	// tools/call, and the write commits only on the user's yes in the host
+	// (decision 0057). Off by default, and off in production until the owner
+	// turns it on (HEWN_CONFIRM_WITH_HOST=1).
+	ConfirmWithHost bool
 
 	// PanicToolForTests registers test_panic, a tool whose handler panics
 	// (A42). Never set outside tests.
@@ -80,6 +88,10 @@ type server struct {
 	unknown *subjectLog
 	limits  *rateLimiter
 
+	// confirmKey signs the state of a host's confirmation (decision 0057).
+	// It is made at start, so a restart asks again.
+	confirmKey []byte
+
 	previews map[string]previewer   // write tool name → its preview (addWriteTool)
 	inputs   map[string]inputSchema // tool name → its input schema, to check arguments (addTool)
 }
@@ -109,9 +121,12 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		unknown: &subjectLog{last: map[string]time.Time{}},
 		limits:  newRateLimiter(cfg.RateBurst, cfg.RatePerSecond),
 
+		confirmKey: make([]byte, 32),
+
 		previews: map[string]previewer{},
 		inputs:   map[string]inputSchema{},
 	}
+	_, _ = rand.Read(s.confirmKey) // crypto/rand.Read never fails
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "hewn", Title: "Hewn", Version: cfg.Version}, &mcp.ServerOptions{
 		Instructions: manualText,
 		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info

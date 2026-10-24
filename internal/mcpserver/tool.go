@@ -62,6 +62,7 @@ type call struct {
 	now       time.Time // read once per request (design §5.7)
 	requestID string
 	arguments json.RawMessage // what In was decoded from: a write's idempotency key and the hash of what it came with
+	host      hostCall        // whether the host can confirm a write, and a retry's answer
 }
 
 // enumSchemas declares every enum type's values (design §7.2). A pointer to
@@ -158,8 +159,11 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 		if err != nil {
 			return nil, zero, s.render(ctx, t, err)
 		}
-		c.arguments = req.Params.Arguments
+		c.arguments, c.host = req.Params.Arguments, hostOf(req)
 		output, err := h(ctx, c, input)
+		if ask, ok := errors.AsType[*inputRequired](err); ok {
+			return ask.result, zero, nil // the SDK marks it input_required and sends no output
+		}
 		if err != nil {
 			return nil, zero, s.render(ctx, t, err)
 		}
@@ -251,7 +255,8 @@ type warner interface{ Warn(string) }
 // idempotency_key, and the preview, which preview_write dispatches to with
 // the same arguments. Both run the same normalisation; the commit runs it
 // again inside its transaction, which is the one the key is read and
-// stored in (decision 0056).
+// stored in (decision 0056). A host that can confirm the write is asked
+// first, when Config.ConfirmWithHost is on (confirmWithHost, decision 0057).
 func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Context, c call, in In) (preview, error),
 	commit func(tx *sqlite.Tx, c call, in In) (Out, error)) {
 	if t.kind != kindWrite && t.kind != kindWriteDestructive {
@@ -270,7 +275,17 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 		in.PropertyOrder = append(in.PropertyOrder, idempotencyKeyField)
 	}
 	addTool(s, t, func(ctx context.Context, c call, in In) (Out, error) {
-		return keyedWrite(ctx, s, t.name, c, in, commit)
+		var zero Out
+		var args map[string]any
+		if len(c.arguments) > 0 {
+			if err := json.Unmarshal(c.arguments, &args); err != nil {
+				return zero, err // checkArguments has made it an object
+			}
+		}
+		if err := s.confirmWithHost(ctx, t.name, c, args); err != nil {
+			return zero, err
+		}
+		return keyedWrite(ctx, s, t.name, c, args, in, commit)
 	})
 
 	input := s.inputs[t.name]
@@ -297,21 +312,16 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 	}
 }
 
-// keyedWrite runs a write's commit in one transaction (design §6), which
-// first purges the user's keys past training.KeyLifetime. A write sent with
-// a key it has used before for the same call replays that call's result,
-// with a warning saying so, and writes nothing; with a key used for another
-// call it is a conflict. A new key is stored with the result in the same
-// transaction, so a write that fails spends no key (decision 0056).
-func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call, in In,
+// keyedWrite runs a write's commit, given the arguments as sent, in one
+// transaction (design §6), which first purges the user's keys past
+// training.KeyLifetime. A write sent with a key it has used before for the
+// same call replays that call's result, with a warning saying so, and
+// writes nothing; with a key used for another call it is a conflict. A new
+// key is stored with the result in the same transaction, so a write that
+// fails spends no key (decision 0056).
+func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call, args map[string]any, in In,
 	commit func(tx *sqlite.Tx, c call, in In) (Out, error)) (Out, error) {
 	var out Out
-	var args map[string]any
-	if len(c.arguments) > 0 {
-		if err := json.Unmarshal(c.arguments, &args); err != nil {
-			return out, err // checkArguments has made it an object
-		}
-	}
 	key, kerr := keyOf(args)
 	if kerr != nil {
 		return out, kerr

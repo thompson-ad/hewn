@@ -32,6 +32,10 @@ type Options struct {
 	Version   string           // default "test"
 	WriteWait time.Duration    // how long a write waits for the writer; 0 means the server's default
 
+	// ConfirmWithHost lets a write ask a 2026-07-28 host that takes form
+	// elicitation to confirm it.
+	ConfirmWithHost bool
+
 	// RateBurst and RatePerSecond set the per-account rate limit. With
 	// RateBurst 0 the limit is too high to reach: only the scenarios about
 	// it are limited.
@@ -79,6 +83,7 @@ func Start(tb testing.TB, opts Options) *Server {
 		Issuer:              iss.URL,
 		LocalhostProtection: true,
 		PanicToolForTests:   opts.PanicTool,
+		ConfirmWithHost:     opts.ConfirmWithHost,
 		WriteWait:           opts.WriteWait,
 		RateBurst:           opts.RateBurst,
 		RatePerSecond:       opts.RatePerSecond,
@@ -129,14 +134,22 @@ func (s *Server) HoldWriter(tb testing.TB) (release func()) {
 }
 
 // Connect opens an SDK client session that sends token as its bearer token.
+// It speaks the SDK's latest protocol, 2026-07-28, and takes no elicitation.
 func (s *Server) Connect(tb testing.TB, token string) *mcp.ClientSession {
 	tb.Helper()
-	client := mcp.NewClient(&mcp.Implementation{Name: "hewn-test-client", Version: "test"}, nil)
+	return s.ConnectWith(tb, token, nil, "")
+}
+
+// ConnectWith is Connect with the client's options, such as an
+// ElicitationHandler, and the protocol it speaks ("" for the latest).
+func (s *Server) ConnectWith(tb testing.TB, token string, opts *mcp.ClientOptions, protocol string) *mcp.ClientSession {
+	tb.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "hewn-test-client", Version: "test"}, opts)
 	session, err := client.Connect(tb.Context(), &mcp.StreamableClientTransport{
 		Endpoint:             s.URL + "/mcp",
 		HTTPClient:           &http.Client{Transport: Bearer(token)},
 		DisableStandaloneSSE: true,
-	}, nil)
+	}, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		tb.Fatalf("mcpservertest: connect: %v", err)
 	}
