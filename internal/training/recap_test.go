@@ -1,6 +1,7 @@
 package training
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -622,6 +623,10 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 	duplicate := recap(day1())
 	duplicate.Program.Sessions[0].Workouts = 1
 	duplicate.Program.Workouts = []WorkoutRef{{ID: "wo_same", Ordinal: 1, PerformedOn: recapToday}}
+	duplicates := recap(day1())
+	duplicates.Program.Sessions[0].Workouts = 3
+	duplicates.Program.Workouts = []WorkoutRef{{ID: "wo_first", Ordinal: 1, PerformedOn: recapToday},
+		{ID: "wo_before", Ordinal: 1, PerformedOn: "2026-10-01"}, {ID: "wo_second", Ordinal: 1, PerformedOn: recapToday}}
 
 	otherSession := recap(day1())
 	otherSession.Program.Sessions[1].Workouts = 1
@@ -698,6 +703,10 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 		{"a possible duplicate", duplicate, []string{
 			"Week 1 Day 1 already has a workout, so this one is a repeat",
 			"there is already a workout for Week 1 Day 1 on 2026-10-12 (wo_same); this may be a duplicate",
+		}},
+		{"several possible duplicates warn once", duplicates, []string{
+			"Week 1 Day 1 already has a workout, so this one is a repeat",
+			"there are already 2 workouts for Week 1 Day 1 on 2026-10-12 (the latest wo_second); this may be a duplicate",
 		}},
 		{"a workout on the same date for another session", otherSession, nil},
 		{"a skipped session", skipped, []string{"Week 1 Day 1 is marked skipped; the workout is recorded against it all the same and the skip stays"}},
@@ -1178,6 +1187,10 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 	}
 	secondThatDay := noProgram(oneOff(press("")))
 	secondThatDay.OneOffs = []WorkoutRef{{ID: "wo_earlier", PerformedOn: recapToday}, {ID: "wo_older", PerformedOn: "2026-10-01"}}
+	manyThatDay := noProgram(oneOff(press("")))
+	for i := range 40 {
+		manyThatDay.OneOffs = append(manyThatDay.OneOffs, WorkoutRef{ID: fmt.Sprintf("wo_%02d", i), PerformedOn: recapToday})
+	}
 	corrected := noProgram(oneOff(press(""), PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}}))
 	corrected.Replacing = &storedOneOff
 	corrected.OneOffs = []WorkoutRef{{ID: "wo_oneoff", PerformedOn: recapToday}}
@@ -1198,6 +1211,9 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 			{"a second one-off that day", secondThatDay,
 				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"},
 				[]string{"there is already a one-off workout on 2026-10-12 (wo_earlier); this may be a duplicate"}, 0},
+			{"many one-offs that day warn once", manyThatDay,
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"},
+				[]string{"there are already 40 one-off workouts on 2026-10-12 (the latest wo_39); this may be a duplicate"}, 0},
 			{"a correction says what it changes, and is no duplicate of itself", corrected,
 				[]string{"Updates workout wo_oneoff: a one-off workout on 2026-10-12 at Home", "Adds Plank"}, nil, 0},
 		}
