@@ -34,7 +34,8 @@ func (s *server) addMovementTools() {
 		description: "Links one of the user's movements to a library entry, relinks it to another, or with library_id null unlinks it. " +
 			"A movement with no performances takes the entry's rep unit and laterality; one with history keeps its own. " +
 			"History stays with the movement whatever it links to. Not for renaming or merging movements.",
-		kind: kindWrite,
+		kind:       kindWrite,
+		idempotent: true,
 	}, s.previewLink, s.linkMovement)
 }
 

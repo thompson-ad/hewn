@@ -608,7 +608,7 @@ UX §2.4 says "confirm before every write, echo after". In step 1 the **agent** 
   - **Never writes.** Planned movement creations are only described.
 - **Write tools** take the same arguments. Inside one `db.Write`: normalise again against current state; apply; return `{mode: "committed", record, effects, warnings}` plus any tool-specific extras. Because the commit re-normalises, the stored record is what the preview showed unless state changed in between, in which case the echo shows the difference.
 - **No token.** The agent calls the write tool with the arguments it previewed after the user says yes. The manual says so, every write tool's description says so, and the echo closes the loop.
-- **Retries.** A write that times out may have committed. Before retrying, the agent reads (`list_recent_workouts`, `get_program`, `list_movements`) and only then re-sends. The manual says so. Roadmap step 4 adds an optional idempotency key or confirm token if this ever bites, as an **optional** field.
+- **Retries.** A write that times out may have committed. Before retrying, the agent reads (`list_recent_workouts`, `get_program`, `list_movements`) and only then re-sends. The manual says so. A write that returns an error committed nothing, and the error says so (§7.2), so it needs no read. `update_workout`, `delete_workout` and `link_movement` are idempotent, and their annotations say so, so a host may re-send them (A56). Roadmap step 4 adds an optional idempotency key or confirm token if this ever bites, as an **optional** field.
 - **Later**: MCP elicitation, when hosts support it, lets a write tool ask the host to confirm. That replaces nothing here; it adds a path.
 
 ---
@@ -637,14 +637,17 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 - **Tool order**: `tools/list` is served sorted by name. A per-tool contract snapshot (name, title, annotations, description, input and output schemas) is checked against `internal/mcpserver/testdata/tools/<name>.json`. Regenerate with `HEWN_UPDATE_GOLDEN=1` (`make golden`).
 - **Results**: typed `Out` structs. The SDK fills `structuredContent` and the JSON text block; a test asserts `content[0].text` decodes to `structuredContent`.
 - **Errors**: handlers return `*training.Error`; `addTool` renders it with `errors.AsType` as `<code>: <message>`, appending ` Next: <hint>` when there is one. A call whose arguments the input schema refuses gets the same shape, naming the field and what it takes, e.g. `invalid_input: history: must be an integer, not the string "two" Next: give an integer: how many last performances…` (decision 0037). Codes: `invalid_input` (message includes the field path), `not_found`, `conflict`, `no_active_program`, `forbidden`, `internal` (message includes a request id that is also logged). Other users' ids are `not_found`. Never return a `*jsonrpc.Error`.
+  Every error a write tool returns ends its message with `Nothing was changed.`, before any hint: `invalid_input: performed_on: 2999-01-01 is in the future: today is 2026-10-24 in UTC. Nothing was changed. Next: use the date the workout was done, today or earlier`. That covers the commit (`render`, from the tool's kind), a refusal by its schema (`checkArguments`), and its preview (`preview_write` says what the write would, as decision 0037 requires). It is always true, because a commit's error comes from before or inside its one `db.Write`, which then rolls back, and a preview never writes. So an agent never has to read back to see whether a failed write landed. A panic's `internal` error doesn't carry it, because the recovery middleware also catches a panic after the commit (in shaping the output). A read's errors don't carry it, and neither does `preview_write`'s refusal of its own `tool` (A55, decision 0044).
 - **JSON tags**: every optional input is tagged `omitzero` (otherwise the SDK marks it required). Optional outputs that may be absent use `omitzero`. Outputs always present but possibly null are pointers without omit, and their enum schemas include `null`.
-- **Annotations** come from the tool's Kind, and every tool has a `Title`:
+- **Annotations** come from the tool's Kind and, for a write, its `idempotent` flag. Every tool has a `Title`:
 
   | Kind | ToolAnnotations |
   |---|---|
   | Read | `{ReadOnlyHint: true, OpenWorldHint: new(false)}` |
-  | Write | `{DestructiveHint: new(false), OpenWorldHint: new(false)}` |
-  | WriteDestructive | `{DestructiveHint: new(true), OpenWorldHint: new(false)}` |
+  | Write | `{DestructiveHint: new(false), IdempotentHint: idempotent, OpenWorldHint: new(false)}` |
+  | WriteDestructive | `{DestructiveHint: new(true), IdempotentHint: idempotent, OpenWorldHint: new(false)}` |
+
+  A write is `idempotent` when repeating it with the same arguments changes nothing further, so a host may re-send it after a lost result. That holds for `update_workout` (the repeat stores the same record; only its `updated_at` and its performances' ids are new, and no tool takes a performance id), `delete_workout` (the repeat is `not_found`, and says the workout may have been deleted) and `link_movement`. It does not hold for `record_workout` or `import_program`, which store again, or for `update_profile`, which appends again. Nor does it hold for `skip_session`: in a rotation, the skip that finished a pass, sent again, skips the session in the next pass (A56, decision 0044).
 
 - **Identity**: `req.Extra.TokenInfo.UserID` holds the JWT `sub`; nil `Extra` is `forbidden`. Look up `users.auth_subject`. Unknown subject → `forbidden` with the enabling command (§9).
 - **Ids**: `<prefix>_<26 chars>`, prefixes `usr mov prg wo prf set bw skp`. The 26 characters are lowercase base32 (`0123456789abcdefghjkmnpqrstvwxyz`, unpadded) of `uuid.NewV7()`; they sort by creation time. `CheckID` verifies prefix, decoding and the version-7 nibble. Wrong kind → `invalid_input`: `expected a workout id (wo_…), got mov_…`.
@@ -787,8 +790,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
   update_workout replaces the whole record.
-- If a write times out or fails after you sent it, check whether it landed (list_recent_workouts,
-  get_program, list_movements) before sending it again.
+- If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
+  get_program, list_movements) before sending it again. A write whose error says nothing was changed did
+  not land.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.
@@ -1169,6 +1173,8 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
 | A53 | §8 | The manual is `v2`, and its first 2,048 bytes hold the line pointing to the full text in `get_next_session` and the confirm-before-every-write rule. |
 | A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
+| A55 | §2.4 | Every write tool's error, whether its schema or its rules refuse the call, ends its message with `Nothing was changed.` exactly once, before `Next:`. No row changes, and previewing with the same arguments says the same. A read's error and `preview_write`'s refusal of its own `tool` don't say it. |
+| A56 | §2.4 | `idempotentHint` is true on exactly `update_workout`, `delete_workout` and `link_movement`. Each one, sent again with the same arguments, changes nothing a user reads (apart from a correction's `updated_at` and performance ids), and the repeated delete says the workout may have been deleted. `record_workout`, `import_program` and `update_profile` write again. `skip_session`, in a one-day rotation, skips again in the next pass. |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 

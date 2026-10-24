@@ -228,7 +228,7 @@ func (tx *Tx) Workout(userID, id string) (training.StoredWorkout, error) {
 		WHERE w.user_id = ? AND w.id = ?`, userID, id).
 		Scan(&w.ID, &programID, &ordinal, &week, &day, &title, &w.PerformedOn, &w.Gym, &notes, &w.CreatedAt, &w.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return training.StoredWorkout{}, training.NotFound("workout_id", "you have no workout with that id").
+		return training.StoredWorkout{}, training.NotFound("workout_id", "you have no workout with that id; it may have been deleted").
 			WithHint("list_recent_workouts shows your workouts and their ids")
 	}
 	if err != nil {

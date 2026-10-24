@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -17,7 +18,8 @@ import (
 	"github.com/thompson-ad/hewn/internal/training"
 )
 
-// kind classifies a tool; its annotations follow from it (design §7.2).
+// kind classifies a tool; its annotations follow from it and, for a write,
+// from whether it is idempotent (design §7.2).
 type kind int
 
 const (
@@ -26,16 +28,16 @@ const (
 	kindWriteDestructive
 )
 
-func annotations(k kind) *mcp.ToolAnnotations {
-	switch k {
+func annotations(t tool) *mcp.ToolAnnotations {
+	switch t.kind {
 	case kindRead:
 		return &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
 	case kindWrite:
-		return &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
+		return &mcp.ToolAnnotations{DestructiveHint: new(false), IdempotentHint: t.idempotent, OpenWorldHint: new(false)}
 	case kindWriteDestructive:
-		return &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
+		return &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: t.idempotent, OpenWorldHint: new(false)}
 	}
-	panic(fmt.Sprintf("mcpserver: unknown tool kind %d", k))
+	panic(fmt.Sprintf("mcpserver: unknown tool kind %d", t.kind))
 }
 
 // tool is a tool's contract apart from its schemas, which come from the
@@ -45,6 +47,7 @@ type tool struct {
 	title       string
 	description string
 	kind        kind
+	idempotent  bool // a write whose repeat with the same arguments changes nothing further
 
 	// patchInput adjusts the inferred input schema, for a constraint the
 	// types cannot carry (preview_write's list of write tools).
@@ -121,7 +124,8 @@ func nullEnums(s *jsonschema.Schema) {
 // addTool registers a tool: it sets the annotations from the kind, the
 // schemas from In and Out, keeps the input schema for checkArguments,
 // resolves the caller to an enabled user before the handler runs, and
-// renders errors as "<code>: <message> Next: <hint>".
+// renders errors as "<code>: <message> Next: <hint>", a write's saying
+// nothing was changed.
 func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call, in In) (Out, error)) {
 	in, err := schemaFor[In]()
 	if err != nil {
@@ -143,21 +147,32 @@ func addTool[In, Out any](s *server, t tool, h func(ctx context.Context, c call,
 		Name:         t.name,
 		Title:        t.title,
 		Description:  t.description,
-		Annotations:  annotations(t.kind),
+		Annotations:  annotations(t),
 		InputSchema:  in,
 		OutputSchema: out,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		var zero Out
 		c, err := s.resolve(ctx, req)
 		if err != nil {
-			return nil, zero, s.render(ctx, t.name, err)
+			return nil, zero, s.render(ctx, t, err)
 		}
 		output, err := h(ctx, c, input)
 		if err != nil {
-			return nil, zero, s.render(ctx, t.name, err)
+			return nil, zero, s.render(ctx, t, err)
 		}
 		return nil, output, nil
 	})
+}
+
+// nothingChanged returns a copy of e whose message ends by saying so. Every
+// error a write returns, from its commit or its preview, carries it: a
+// commit is one transaction that an error rolls back, and a preview never
+// writes (design §7.2). A panic's error does not, since it may come after
+// the commit.
+func nothingChanged(e *training.Error) *training.Error {
+	c := *e
+	c.Message = strings.TrimSuffix(c.Message, ".") + ". Nothing was changed."
+	return &c
 }
 
 // writeSentence ends every write tool's description (design §7.2).
@@ -246,6 +261,9 @@ func (s *server) addPreviewTool() {
 		}
 		p, err := run(ctx, c, in.Arguments)
 		if err != nil {
+			if e, ok := errors.AsType[*training.Error](err); ok {
+				return previewWriteOut{}, nothingChanged(e) // as the write itself would say
+			}
 			return previewWriteOut{}, err
 		}
 		b, err := json.Marshal(p.Record)
@@ -302,16 +320,22 @@ func (s *server) resolve(ctx context.Context, req *mcp.CallToolRequest) (call, e
 
 // render turns a handler error into the tool error an agent reads. A
 // *training.Error is shown as is; anything else is logged and becomes an
-// internal error carrying the request id. Never a *jsonrpc.Error.
-func (s *server) render(ctx context.Context, toolName string, err error) error {
-	if e, ok := errors.AsType[*training.Error](err); ok {
+// internal error carrying the request id. A write's error says nothing was
+// changed. Never a *jsonrpc.Error.
+func (s *server) render(ctx context.Context, t tool, err error) error {
+	e, ok := errors.AsType[*training.Error](err)
+	if ok {
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
-		return e
+	} else {
+		id := requestID(ctx)
+		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(training.CodeInternal) })
+		s.log.ErrorContext(ctx, "tool failed", "tool", t.name, "request_id", id, "error", err.Error())
+		e = training.Internal(id)
 	}
-	id := requestID(ctx)
-	requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(training.CodeInternal) })
-	s.log.ErrorContext(ctx, "tool failed", "tool", toolName, "request_id", id, "error", err.Error())
-	return training.Internal(id)
+	if t.kind != kindRead {
+		return nothingChanged(e)
+	}
+	return e
 }
 
 // addPanicTool registers test_panic, whose handler panics (A42). Only when

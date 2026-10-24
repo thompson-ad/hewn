@@ -98,15 +98,15 @@ func TestA34_UpdateProfileValidatesItsInput(t *testing.T) {
 		want string
 	}{
 		"replace without a body": {map[string]any{"mode": "replace", "units": "lb"},
-			"invalid_input: body: replace needs the whole new body (it may be empty) Next: pass body, or use mode append"},
+			"invalid_input: body: replace needs the whole new body (it may be empty). Nothing was changed. Next: pass body, or use mode append"},
 		"append with nothing": {map[string]any{"mode": "append"},
 			"invalid_input: body: append needs body, units or timezone"},
 		"an unknown timezone": {map[string]any{"mode": "append", "timezone": "Mars/Olympus_Mons"},
-			`invalid_input: timezone: "Mars/Olympus_Mons" is not an IANA time zone name Next: use a name like Europe/London or Pacific/Auckland`},
+			`invalid_input: timezone: "Mars/Olympus_Mons" is not an IANA time zone name. Nothing was changed. Next: use a name like Europe/London or Pacific/Auckland`},
 		"the local timezone": {map[string]any{"mode": "append", "timezone": "Local"},
 			`invalid_input: timezone: "Local" is not an IANA time zone name`},
 		"a body too long": {map[string]any{"mode": "replace", "body": strings.Repeat("x", 20001)},
-			"invalid_input: body: the profile would be 20001 characters; the limit is 20000 Next: condense it"},
+			"invalid_input: body: the profile would be 20001 characters; the limit is 20000. Nothing was changed. Next: condense it"},
 	} {
 		// When they preview or commit a bad update
 		for _, res := range []hewntest.Result{aaron.Preview(t, "update_profile", tc.args), aaron.Call(t, "update_profile", tc.args)} {

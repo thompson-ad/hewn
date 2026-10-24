@@ -62,6 +62,9 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 		if e == nil {
 			return next(ctx, method, req)
 		}
+		if _, write := s.previews[call.Params.Name]; write {
+			e = nothingChanged(e)
+		}
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
 	}

@@ -64,6 +64,8 @@ The 2026-07-28 spec drops stream resumability: "a broken stream loses the in-fli
 2. Set `IdempotentHint: true` on the writes that are idempotent in effect: `update_workout`, `delete_workout`, `link_movement` and `skip_session`. Leave `record_workout`, `import_program` and `update_profile` (append) false. Hosts read this to decide what is safe to re-issue. Today every tool says `false`.
 3. Roadmap step 4, sooner: an optional `idempotency_key` on `record_workout` and `import_program`. A replay returns the original result with `warnings: ["already stored as wo_…; nothing new was written"]`. `preview_write` could return a suggested key derived from the normalised record, so the agent never has to invent one. Decision 0004 already anticipated this as an optional field.
 
+**Fixed (1 and 2), decision 0044:** every write's error, from the commit or its preview, ends its message with "Nothing was changed." before `Next:`, and the manual's check-whether-it-landed rule now covers only a timeout or a lost result. A repeated delete's `not_found` says the workout may have been deleted. `idempotentHint` is true on `update_workout`, `delete_workout` and `link_movement`. `skip_session` stays false: in a rotation, a repeated skip that finished a pass skips the session again in the next pass. Covered by A55 and A56.
+
 ### 4. Under sustained load, writes queue for up to 13 s and no error says "retry"
 
 | 15 s, 60 workers, 159 req/s | p50 | p95 | max |

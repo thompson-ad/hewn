@@ -27,7 +27,8 @@ func (s *server) addWorkoutTools() {
 			"with the recap given, keeping its id and when it was first recorded. Takes record_workout's recap plus workout_id. " +
 			"A correction keeps the workout's kind: a one-off stays a one-off, and a workout against a session keeps answering a session " +
 			"of its own program. Not for recording a new workout.",
-		kind: kindWriteDestructive,
+		kind:       kindWriteDestructive,
+		idempotent: true,
 	}, s.previewUpdate, s.updateWorkout)
 
 	addWriteTool(s, tool{
@@ -35,7 +36,8 @@ func (s *server) addWorkoutTools() {
 		title: "Delete a workout",
 		description: "Deletes a recorded workout by id, with its performances, sets and the bodyweight recorded with it; the session it answered " +
 			"becomes incomplete again unless something else completes it. Not for skipping a session.",
-		kind: kindWriteDestructive,
+		kind:       kindWriteDestructive,
+		idempotent: true,
 	}, s.previewDelete, s.deleteWorkout)
 
 	addTool(s, tool{

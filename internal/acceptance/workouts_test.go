@@ -252,7 +252,7 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		"done as another movement": {hewntest.Week1Day1().Perf(map[string]any{"slot": 2, "status": "done", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
 			"invalid_input: performances[1].movement: Chin Up is not slot 2's movement (BB Bent Over Row)"},
 		"an unknown movement": {hewntest.Week1Day1().Added(hewntest.Movement().Name("Mystery Lift"), "other", hewntest.Sets(1, 5, 5)),
-			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry. Nothing was changed. Next: use {create: …} or a movement id`},
 		"a created movement's name over 200 characters": {hewntest.Week1Day1().Added(hewntest.Movement().Create(strings.Repeat("x", 201)).RepUnit("reps").Laterality("bilateral"), "other", hewntest.Sets(1, 5, 5)),
 			"invalid_input: performances[6].movement.create.name: the name is 201 characters; the limit is 200"},
 	} {
@@ -275,7 +275,7 @@ func TestA18_AMissingSlotIsInvalidAndNamed(t *testing.T) {
 	args := hewntest.Week1Day1().Without(6).Build()
 	for _, res := range []hewntest.Result{aaron.Preview(t, "record_workout", args), aaron.Call(t, "record_workout", args)} {
 		// Then preview and commit refuse it, naming the slot by position and name
-		want := "invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 6 EZ Bar Preacher Curl Next: give every slot a performance"
+		want := "invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 6 EZ Bar Preacher Curl. Nothing was changed. Next: give every slot a performance"
 		if !res.IsError || !strings.HasPrefix(res.Text, want) {
 			t.Errorf("result = %+v", res)
 		}
@@ -466,7 +466,7 @@ func TestA23_ALibraryNameThatWouldCreateATakenNameIsAConflict(t *testing.T) {
 	// Then the preview and the commit, of a record and of an update, are a conflict that names
 	// the movement that already has the name, and nothing is stored
 	want := `conflict: performances[1].movement: "Nautilus Nitro Lat Pulldown" would create a movement named Machine Lat Pulldown, ` +
-		`which already names your movement Machine Lat Pulldown (` + pulldown.ID + `) Next: pass {id: "` + pulldown.ID + `"}`
+		`which already names your movement Machine Lat Pulldown (` + pulldown.ID + `). Nothing was changed. Next: pass {id: "` + pulldown.ID + `"}`
 	for name, res := range map[string]hewntest.Result{
 		"preview record": aaron.Preview(t, "record_workout", args),
 		"record":         aaron.Call(t, "record_workout", args),
