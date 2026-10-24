@@ -60,7 +60,7 @@
             ]
           },
           "id": {
-            "description": "the movement's id",
+            "description": "the movement's id; empty only in a preview, for a movement the write would create",
             "type": "string"
           },
           "laterality": {

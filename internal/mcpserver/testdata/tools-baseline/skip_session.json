@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
   },
-  "description": "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "description": "Marks a session of the active program skipped, so it stops being next, or with skipped false removes the skip. A skipped session counts as completed. A session with a workout, one before the resume point, or one already skipped cannot be skipped. In a rotation a skip counts for the current pass only, and a session done or skipped in that pass cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -68,12 +68,12 @@
         "description": "where the user is afterwards",
         "properties": {
           "completed_sessions": {
-            "description": "sessions with a workout, a skip, or before the resume point",
+            "description": "sessions with a workout, a skip, or before the resume point; in a rotation, in the current pass",
             "type": "integer"
           },
           "next": {
             "additionalProperties": false,
-            "description": "the first session in program order that is not completed; null when the program is complete",
+            "description": "the first session in program order that is not completed (in a rotation, in the current pass); null when the program is complete, which a rotation never is",
             "properties": {
               "day": {
                 "description": "the session's day within its week; null when the program has no weeks",
@@ -112,8 +112,15 @@
               "object"
             ]
           },
+          "pass": {
+            "description": "the current pass through a rotation, from 1; null for a program that doesn't repeat",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "program_complete": {
-            "description": "every session is completed",
+            "description": "every session is completed; never true for a rotation",
             "type": "boolean"
           },
           "total_sessions": {
@@ -125,7 +132,8 @@
           "next",
           "completed_sessions",
           "total_sessions",
-          "program_complete"
+          "program_complete",
+          "pass"
         ],
         "type": "object"
       },
@@ -172,7 +180,7 @@
             "type": "object"
           },
           "status": {
-            "description": "its status afterwards: skipped, or pending (or before_resume) once unskipped",
+            "description": "its status afterwards: skipped, or pending (or before_resume) once unskipped; in a rotation, for the current pass",
             "enum": [
               "completed",
               "skipped",
