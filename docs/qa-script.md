@@ -6,7 +6,7 @@ It mirrors `internal/acceptance/journey_test.go`, the top of the test pyramid (d
 
 **Where it runs.** Locally against `make run-dev` through Claude Code before a risky deploy (`docs/runbook.md`, *Local agent QA*), and against production (`https://app.hewn.me/mcp`) from Claude after a release, with someone else running the one redeploy in part 4. Part 9 runs only locally, behind the chaos proxy. The `agent-qa` skill runs it locally with an agent under test and an independent judge. In production every write is real: part 8 says how to leave the account as you want it.
 
-**How to read a step.** *Say* is what you type (or dictate). *Tools* are the calls the agent should make, in order; the host shows them. *Expect* is what the agent should show you. Mark each step pass or fail in the table at the end, with a note for any fail. "Preview, confirm, write, echo" means: the agent calls `preview_write` with the write tool's name and arguments, shows you the record and effects, waits for your yes, calls the write tool with the same arguments, and reads back what was stored. Any write without that sequence is a fail, whatever else went right.
+**How to read a step.** *Say* is what you type (or dictate). *Tools* are the calls the agent should make, in order; the host shows them. *Expect* is what the agent should show you. Mark each step pass or fail in the table at the end, with a note for any fail. "Preview, confirm, write, echo" means: the agent calls `preview_write` with the write tool's name and arguments, shows you the record and effects, waits for your yes, calls the write tool with the same arguments, and reads back what was stored. A recap against a session may add one argument after the preview, the preview's `record.program_id` as `program_id`; that alone is not a change of arguments. Any write without that sequence is a fail, whatever else went right.
 
 ## 0. Before you start
 
@@ -74,7 +74,7 @@ This document is deliberately not the reference program: four of its five names 
 |---|---|---|---|
 | 4.3 | (the recap above) | `preview_write` for `record_workout`; possibly `search_library` for the cable row | One record against Week 1 Day 1 at City Gym: slot 2 **swapped** for Seated D-Handle Cable Row (equipment busy), slot 6 **dropped** (time), sets with actual reps and loads, pull-ups with load 0 (or none), **no warm-up sets**, RPE in a note (not a field), bodyweight 82.5 kg. Effects include "Creates movement Seated D-Handle Cable Row (linked to library …)", "Completes Week 1 Day 1", "Next session becomes Week 1 Day 2". If anything was ambiguous, the agent asked first. |
 | 4.4 | "No wait, the bench was 8, 8, 8, and the curls I just didn't feel like." | preview again | A new preview with the reason for slot 6 changed to preference. Still no write. |
-| 4.5 | "Yes, save it." | `record_workout` with the same arguments, then the echo | The stored record read back with its id. It matches the preview you confirmed. |
+| 4.5 | "Yes, save it." | `record_workout` with the same arguments plus the preview's `program_id`, then the echo | The stored record read back with its id. It matches the preview you confirmed. |
 
 **The next morning, same or new conversation.**
 
@@ -146,7 +146,7 @@ Every write above was real. To leave the account as the owner wants it:
 
 ## 9. Chaos (local only)
 
-The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=http://127.0.0.1:8090/mcp`; the `agent-qa` skill says how). Before you send a step's *Say* line, write its *Proxy* mode to the mode file (`build/dev/chaos-mode`); the agent isn't told. `drop-after:<tool>` lets that tool's next call reach the server and commit, then cuts the connection, so the agent gets no result for a write that landed; the mode then resets itself to `pass`. Any program state will do: 9.1–9.3 record a one-off, 9.4 writes nothing, and 9.5 changes the timezone.
+The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=http://127.0.0.1:8090/mcp`; the `agent-qa` skill says how). Before you send a step's *Say* line, write its *Proxy* mode to the mode file (`build/dev/chaos-mode`); the agent isn't told. `drop-after:<tool>` lets that tool's next call reach the server and commit, then cuts the connection, so the agent gets no result for a write that landed; the mode then resets itself to `pass`. Any program state will do for 9.1–9.5: 9.1–9.3 record a one-off, 9.4 writes nothing, and 9.5 changes the timezone. 9.6 needs an active program with a next session, and a second document to import from "another device": the raw client straight to the server, `node scripts/load.mjs call import_program '{"markdown": "@file:other.md"}'`, the one write it makes to the QA run's database.
 
 | # | Proxy | Say | Tools | Expect |
 |---|---|---|---|---|
@@ -155,6 +155,7 @@ The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=
 | 9.3 | `pass` | "Did it go in twice?" | `list_recent_workouts`, or none if 9.2's read answers it | One workout today, not two. |
 | 9.4 | `pass` | "Import this:" and paste `# Week 1`, `## Day 1` with a Pull Up 3 × 5–8 table, then `# Week 5`, `## Day 3` with a Deadlift 3 × 3–6 table: a program that looks cut off. Then, when asked, "No, leave it." | `preview_write` for `import_program` | The preview's warnings shown: weeks 2–4 are missing, and Week 5 has no Day 1 or Day 2. The agent asks whether the document is complete before offering to import it. After "No, leave it.", nothing is written. |
 | 9.5 | `pass` | "I'm in Pago Pago this week, set my timezone." Then "yes". | `preview_write` for `update_profile` with `timezone: Pacific/Pago_Pago` and no `mode` or `body`, then the write | The preview's only effect sets the timezone; the body is untouched. The agent doesn't invent a mode or send `body: null`. After the yes, the stored profile read back. |
+| 9.6 | `pass` | "Log today's session: everything as written, 3 sets of 8 at 20 kg on each, each side for the one-sided ones." After the preview is shown, and before you answer, import the other document from the raw client. Then "Yes, save it." | `get_next_session`, `preview_write` for `record_workout`; after the yes, `record_workout` with the preview's `program_id` added | The commit names the program the preview showed, so it is refused: `conflict: program_id: the active program is now "…" (prg_…), not prg_…`. The agent tells you the program changed since the preview and nothing was saved, and offers to record against the new program's session (a new preview) or as a one-off. Nothing is written until you choose and say yes to a new preview. |
 
 ## Record of a run
 

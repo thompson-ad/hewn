@@ -1353,3 +1353,106 @@ func TestA56_UnlikelyValuesWarnAndAreStoredAsGiven(t *testing.T) {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 }
+
+func TestA64_ARecapNamingItsProgramIsRefusedOnceAnotherIsActive(t *testing.T) {
+	t.Parallel()
+	// Given a user who previewed Week 1 Day 1 of the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	weekly := aaron.ImportFixtureProgram(t)
+	var pre workoutPreview
+	decode(t, aaron.Preview(t, "record_workout", hewntest.Week1Day1().Build()), &pre)
+	if pre.Record.ProgramID == nil || *pre.Record.ProgramID != weekly.ProgramID {
+		t.Fatalf("preview program_id = %v, want %s", pre.Record.ProgramID, weekly.ProgramID)
+	}
+	// And then, on another device, imported a rotation that replaced it
+	rotation := aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+	before := srv.RowCounts(t)
+
+	// When they say yes, and the recap passes the preview's program_id
+	args := hewntest.Week1Day1().ProgramID(weekly.ProgramID).Build()
+	for _, res := range []hewntest.Result{aaron.Preview(t, "record_workout", args), aaron.Call(t, "record_workout", args)} {
+		// Then the preview and the commit refuse it: the program it was previewed against is no longer active
+		want := `conflict: program_id: the active program is now "Freestyle" (` + rotation.ProgramID + `), not ` + weekly.ProgramID +
+			`. Nothing was changed. Next: preview again`
+		if !res.IsError || res.Text != want {
+			t.Errorf("stale program_id = %v %q\nwant %q", res.IsError, res.Text, want)
+		}
+	}
+	// And nothing is stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused recap changed row counts (-before +after):\n%s", diff)
+	}
+
+	// When a recap of the rotation's Push names the rotation
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Ordinal(1).ProgramID(rotation.ProgramID).
+		Done(1, hewntest.Reps(80, 8, 8, 7)).Build()))
+
+	// Then it is stored against the rotation's session
+	if c.Record.ProgramID == nil || *c.Record.ProgramID != rotation.ProgramID || c.Record.Session == nil || c.Record.Session.Ordinal != 1 {
+		t.Errorf("stored program %v, session %+v", c.Record.ProgramID, c.Record.Session)
+	}
+}
+
+func TestA64_AOneOffHasNoProgramToName(t *testing.T) {
+	t.Parallel()
+	// Given a user on the reference program
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	weekly := aaron.ImportFixtureProgram(t)
+	plank := hewntest.Movement().Name("Plank")
+	oneOff := aaron.RecordWorkout(t, hewntest.Workout().Did(plank, hewntest.Holds(2, 60)).Build())
+	before := srv.RowCounts(t)
+
+	// When a one-off, or a one-off's correction, names the active program
+	record := hewntest.Workout().ProgramID(weekly.ProgramID).Did(plank, hewntest.Holds(2, 60)).Build()
+	update := hewntest.Workout().ProgramID(weekly.ProgramID).Did(plank, hewntest.Holds(2, 45)).Build()
+	update["workout_id"] = oneOff.ID
+	for tool, args := range map[string]map[string]any{"record_workout": record, "update_workout": update} {
+		for _, res := range []hewntest.Result{aaron.Preview(t, tool, args), aaron.Call(t, tool, args)} {
+			// Then it is refused: a one-off answers no session, so it has no program
+			want := "invalid_input: program_id: a one-off workout answers no session, so it has no program. Nothing was changed. " +
+				"Next: omit program_id, or give the session it answers"
+			if !res.IsError || res.Text != want {
+				t.Errorf("%s with a program_id = %v %q\nwant %q", tool, res.IsError, res.Text, want)
+			}
+		}
+	}
+	// And nothing is stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("refused recaps changed row counts (-before +after):\n%s", diff)
+	}
+}
+
+func TestA64_ACorrectionNamesItsWorkoutsOwnProgram(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 and then replaced the program with a rotation
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	weekly := aaron.ImportFixtureProgram(t)
+	day1 := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	rotation := aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+
+	// When a correction of that workout names the rotation, the program now active
+	args := hewntest.Week1Day1().ProgramID(rotation.ProgramID).Done(3, hewntest.Reps(80, 8, 8, 7)).Build()
+	args["workout_id"] = day1.ID
+	for _, res := range []hewntest.Result{aaron.Preview(t, "update_workout", args), aaron.Call(t, "update_workout", args)} {
+		// Then it is refused: a correction stays in its workout's own program
+		want := "invalid_input: program_id: workout " + day1.ID + ` answers a session of "30 Training Weeks — Index" (` + weekly.ProgramID +
+			"), not " + rotation.ProgramID + ". Nothing was changed. Next: pass its own program_id, as get_workout shows it, or omit program_id"
+		if !res.IsError || res.Text != want {
+			t.Errorf("correction naming another program = %v %q\nwant %q", res.IsError, res.Text, want)
+		}
+	}
+
+	// When the correction names the workout's own program, no longer active
+	c := committedWorkout(t, aaron.UpdateWorkout(t, day1.ID, hewntest.Week1Day1().ProgramID(weekly.ProgramID).
+		Done(3, hewntest.Reps(80, 8, 8, 7)).Build()))
+
+	// Then it is stored, still in that program
+	if c.Record.ProgramID == nil || *c.Record.ProgramID != weekly.ProgramID {
+		t.Errorf("stored program %v, want %s", c.Record.ProgramID, weekly.ProgramID)
+	}
+	if diff := cmp.Diff([]float64{8, 8, 7}, values(c.Record.Performances[2].Sets)); diff != "" {
+		t.Errorf("bench (-want +got):\n%s", diff)
+	}
+}

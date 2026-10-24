@@ -1327,3 +1327,67 @@ func TestPlanWorkoutRotation(t *testing.T) {
 	})
 
 }
+
+// A recap's program_id binds it to the program it was previewed against
+// (decision 0047): a new workout's must be the active program, a
+// correction's its workout's own, and a one-off has none.
+func TestPlanWorkoutProgramID(t *testing.T) {
+	t.Parallel()
+	active, other := NewID(KindProgram), NewID(KindProgram)
+	naming := func(id string, r Recap) Recap {
+		r.Program.ID, r.In.ProgramID = active, id
+		return r
+	}
+	oneOff := WorkoutIn{Gym: "Home", Performances: []PerformanceIn{{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}}}}
+	storedOneOff := stored(t, "wo_oneoff", recapToday, oneOff, nil)
+	ownProgram := func(id string) Recap {
+		w := stored(t, "wo_stored", recapToday, day1(), nil)
+		w.ProgramID = active
+		r := naming(id, replacing(day1(), w))
+		r.Program.Active = false // a correction stays in its own program, active or not (decision 0023)
+		return r
+	}
+	correctedOneOff := naming(active, recap(oneOff))
+	correctedOneOff.Replacing = &storedOneOff
+
+	t.Run("valid", func(t *testing.T) {
+		t.Parallel()
+		for name, r := range map[string]Recap{
+			"the active program":                   naming(active, recap(day1())),
+			"a correction's own, no longer active": ownProgram(active),
+		} {
+			if got := planWorkout(t, r).Workout.ProgramID; got != active {
+				t.Errorf("%s: program = %s, want %s", name, got, active)
+			}
+		}
+	})
+	tests := []struct {
+		name    string
+		r       Recap
+		wantErr string
+	}{
+		{"another program than the active one", naming(other, recap(day1())),
+			`conflict: program_id: the active program is now "Test" (` + active + `), not ` + other + ` Next: preview again`},
+		{"another program, by a session the active one lacks", naming(other, recap(WorkoutIn{Session: &SessionRef{Ordinal: 9}, Gym: "Home"})),
+			`conflict: program_id: the active program is now "Test" (` + active + `), not ` + other + ` Next: preview again`},
+		{"another kind of id", naming("wo_stored", recap(day1())),
+			`invalid_input: program_id: expected a program id (prg_…), got wo_…`},
+		{"a one-off", naming(active, recap(oneOff)),
+			"invalid_input: program_id: a one-off workout answers no session, so it has no program Next: omit program_id, or give the session it answers"},
+		{"a one-off's correction", correctedOneOff,
+			"invalid_input: program_id: a one-off workout answers no session, so it has no program Next: omit program_id, or give the session it answers"},
+		{"a correction naming another program", ownProgram(other),
+			`invalid_input: program_id: workout wo_stored answers a session of "Test" (` + active + `), not ` + other +
+				` Next: pass its own program_id, as get_workout shows it, or omit program_id`},
+		{"no active program", Recap{In: WorkoutIn{ProgramID: active, Session: &SessionRef{Ordinal: 1}, Gym: "Home"}, Movements: recapMovements(), Profile: DefaultProfile("")},
+			"no_active_program: there is no active program to record a workout against Next: omit session to record a one-off, or import a program first"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planWorkoutErr(t, tt.r); got != tt.wantErr {
+				t.Errorf("error\n got %s\nwant %s", got, tt.wantErr)
+			}
+		})
+	}
+}

@@ -171,10 +171,13 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		label = "a one-off workout"
 		slots []Slot
 	)
+	if !oneOff && r.Program == nil {
+		return WorkoutPlan{}, NoActiveProgram("to record a workout against").WithHint("omit session to record a one-off, or import a program first")
+	}
+	if err := r.checkProgramID(oneOff); err != nil { // before the session, which another program may lack
+		return WorkoutPlan{}, err
+	}
 	if !oneOff {
-		if r.Program == nil {
-			return WorkoutPlan{}, NoActiveProgram("to record a workout against").WithHint("omit session to record a one-off, or import a program first")
-		}
 		var err *Error
 		if s, err = FindSession(r.Program.Sessions, *in.Session); err != nil {
 			return WorkoutPlan{}, err.Under("session")
@@ -409,6 +412,33 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		plan.Effects = append(plan.Effects, nextEffect(r.Program.Position(), plan.Position)...)
 	}
 	return plan, nil
+}
+
+// checkProgramID checks the program a recap names, if it names one
+// (decision 0047). A new workout's must be the active program: one that
+// isn't was replaced since the recap was previewed, which is a conflict. A
+// correction's must be its workout's own, the only program it can answer
+// (decision 0023). A one-off answers no session, so it names none.
+func (r Recap) checkProgramID(oneOff bool) *Error {
+	id := r.In.ProgramID
+	if id == "" {
+		return nil
+	}
+	if err := CheckID(KindProgram, id); err != nil {
+		return err.At("program_id")
+	}
+	switch {
+	case oneOff:
+		return Invalid("program_id", "a one-off workout answers no session, so it has no program").
+			WithHint("omit program_id, or give the session it answers")
+	case r.Replacing != nil && r.Replacing.ProgramID != id:
+		return Invalid("program_id", fmt.Sprintf("workout %s answers a session of %q (%s), not %s", r.Replacing.ID, r.Program.Title, r.Replacing.ProgramID, id)).
+			WithHint("pass its own program_id, as get_workout shows it, or omit program_id")
+	case r.Replacing == nil && r.Program.ID != id:
+		return Conflict("program_id", fmt.Sprintf("the active program is now %q (%s), not %s", r.Program.Title, r.Program.ID, id)).
+			WithHint("preview again")
+	}
+	return nil
 }
 
 // workoutChanges says how an update changes a workout's date, gym and note.

@@ -232,6 +232,7 @@ type WorkoutIn struct {
 	Notes        string          `json:"notes,omitzero" jsonschema:"anything about the workout as a whole"`
 	Bodyweight   *BodyweightIn   `json:"bodyweight,omitzero" jsonschema:"the user's bodyweight, if they mentioned it"`
 	Performances []PerformanceIn `json:"performances" jsonschema:"one per slot of the session, in any order, plus any added work"`
+	ProgramID    string          `json:"program_id,omitzero" jsonschema:"the program the session belongs to (prg_…), as a preview's record.program_id shows it: the active program, or in update_workout the workout's own; a recap naming another is refused; absent for a one-off"`
 }
 
 // WorkoutOut is a workout as stored and echoed (design §7.3).

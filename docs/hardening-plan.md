@@ -212,7 +212,7 @@ Numbers in brackets are the report's findings. Wording in quotes is the required
 | S02 Import gaps and messages | P1 | ✓ | Gap warnings (weeks from the first present, days from Day 1), the ignored table's reason in the error, the rotation ordinal hint, BOM, `\|` and HTML tags; A59, A60; QA 9.4. |
 | S03 Inputs that mean what they say | P1 | ✓ | `update_profile.mode` optional; an explicit 0 that numbers from 1 refused in `inputSchema.check`; zero-default fields say `0 or omitted`; A61, A62; decision 0046; QA 9.5. |
 | S04 No control characters | P1 | ✓ | C0 other than tab and newline refused in every string argument by `inputSchema.check`; CR in a profile body; NUL only in a program document; A63. |
-| S05 A recap names its program | P2 | | |
+| S05 A recap names its program | P2 | ✓ | Optional `program_id` on recaps: `conflict` once another program is active (checked before the session), the workout's own on a correction, none on a one-off; the manual adds the preview's id at commit; A64; decision 0047; QA 9.6. |
 | S06 A correction names the version it corrects | P2 | | |
 | S07 The plausibility checks 0044 left out | P2 | | |
 | S08 Writes and history reads cost what they need | P3 | | |

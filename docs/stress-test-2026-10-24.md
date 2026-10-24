@@ -46,6 +46,8 @@ The agent didn't change the date silently, but the hint pushed it there. Its fir
 
 **Fix (additive):** an optional `program_id` on `WorkoutIn`, which the preview's `record.program_id` already supplies. When it's given and isn't the active program, the commit refuses: `conflict: session: the active program changed since the preview (now "X"); preview again`.
 
+**Fixed (S05), decision 0047:** `record_workout` and `update_workout` take an optional `program_id`, and the manual says to commit a recap against a session with the preview's `record.program_id` added. On a new workout another program is `conflict: program_id: the active program is now "Freestyle" (prg_…), not prg_…. Nothing was changed. Next: preview again`, in the preview and the commit, checked before the session so a session the new program lacks doesn't read as `not_found`. A correction names its workout's own program, active or not, and a one-off names none; anything else is `invalid_input`. Covered by A64 and QA 9.6.
+
 ### 3. A write the client never heard back from still lands, and nothing makes a retry safe
 
 | Case | What the client saw | Landed? |

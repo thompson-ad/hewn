@@ -114,6 +114,8 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 		"Next session becomes Week 1 Day 2") {
 		t.Errorf("recap effects = %q", pre.Effects)
 	}
+	// The commit names the program the preview showed, so a re-import elsewhere in between would refuse it.
+	recap["program_id"] = *pre.Record.ProgramID
 	rec := aaron.RecordWorkout(t, recap)
 
 	// The next morning: "bench was 7 on the last set". Fetch, amend, confirm, update by id, echo.
