@@ -1,12 +1,14 @@
 package sqlite_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -253,6 +255,74 @@ func TestWriteRefusesToNest(t *testing.T) {
 	})
 	if !errors.Is(err, sqlite.ErrNestedWrite) {
 		t.Errorf("nested Write = %v, want ErrNestedWrite", err)
+	}
+}
+
+// holdWriter takes the writer until the returned function is called.
+func holdWriter(t *testing.T, db *sqlite.DB) (release func()) {
+	t.Helper()
+	held, done := make(chan struct{}), make(chan struct{})
+	finished := make(chan error, 1)
+	go func() {
+		finished <- db.Write(context.Background(), func(*sqlite.Tx) error {
+			close(held)
+			<-done
+			return nil
+		})
+	}()
+	<-held
+	return func() {
+		close(done)
+		if err := <-finished; err != nil {
+			t.Errorf("the holding write: %v", err)
+		}
+	}
+}
+
+func TestWriteWithinIsBusyWhileTheWriterIsTaken(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	release := holdWriter(t, db)
+
+	// A write that can't have the writer within its wait is busy, and never runs.
+	ran := false
+	err := db.WriteWithin(t.Context(), 20*time.Millisecond, func(*sqlite.Tx) error { ran = true; return nil })
+	if e, ok := errors.AsType[*training.Error](err); !ok || e.Code != training.CodeBusy || ran {
+		t.Errorf("WriteWithin while the writer is taken = %v (ran %v), want busy", err, ran)
+	}
+	// A request cancelled while it waits is cancelled, not busy.
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(10*time.Millisecond, cancel)
+	err = db.WriteWithin(ctx, time.Minute, func(*sqlite.Tx) error { ran = true; return nil })
+	if !errors.Is(err, context.Canceled) || ran {
+		t.Errorf("WriteWithin cancelled while waiting = %v (ran %v), want context.Canceled", err, ran)
+	}
+
+	// Once the writer is free, the same write runs.
+	release()
+	if err := db.WriteWithin(t.Context(), 20*time.Millisecond, func(tx *sqlite.Tx) error {
+		_, err := tx.AddUser("user_a", "A", sqlitetest.SeedTime)
+		return err
+	}); err != nil {
+		t.Errorf("WriteWithin with the writer free = %v", err)
+	}
+}
+
+func TestWriteWithinBoundsOnlyTheWait(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	// The transaction runs under the caller's context, so it may take longer than the wait.
+	err := db.WriteWithin(t.Context(), 10*time.Millisecond, func(tx *sqlite.Tx) error {
+		time.Sleep(50 * time.Millisecond)
+		_, err := tx.AddUser("user_a", "A", sqlitetest.SeedTime)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("a write longer than its wait = %v", err)
+	}
+	var users []sqlite.User
+	if err := db.Read(t.Context(), func(tx *sqlite.Tx) (err error) { users, err = tx.ListUsers(); return }); err != nil || len(users) != 1 {
+		t.Errorf("users = %+v, %v", users, err)
 	}
 }
 

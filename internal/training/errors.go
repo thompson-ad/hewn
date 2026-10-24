@@ -2,7 +2,11 @@ package training
 
 import "strings"
 
-// Code classifies an Error. The set is closed for step 1 (design §7.2).
+// Code classifies an Error. The set is design §7.2's: a code is added there
+// first, and never removed. invalid_input, not_found, conflict,
+// no_active_program and forbidden are about the call, which needs changing
+// before it is sent again; busy says only to wait and send it again
+// unchanged; internal names a request id (decision 0050).
 type Code string
 
 // The error codes an agent can see.
@@ -12,6 +16,7 @@ const (
 	CodeConflict        Code = "conflict"
 	CodeNoActiveProgram Code = "no_active_program"
 	CodeForbidden       Code = "forbidden"
+	CodeBusy            Code = "busy"
 	CodeInternal        Code = "internal"
 )
 
@@ -74,6 +79,13 @@ func Conflict(field, message string) *Error {
 // Forbidden is a forbidden error.
 func Forbidden(message string) *Error {
 	return &Error{Code: CodeForbidden, Message: message}
+}
+
+// Busy is the error of a write that couldn't have the writer, which takes
+// one write at a time, within the wait (decision 0050). Nothing ran, so the
+// same call can be sent again unchanged.
+func Busy() *Error {
+	return &Error{Code: CodeBusy, Message: "the server is busy with other writes", Hint: "retry in a few seconds"}
 }
 
 // Internal is an internal error carrying the request id that is also logged.

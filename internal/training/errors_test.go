@@ -21,6 +21,7 @@ func TestErrorRendering(t *testing.T) {
 		{"forbidden", Forbidden("this account isn't enabled"), "forbidden: this account isn't enabled"},
 		{"internal names the request", Internal("req-123"),
 			"internal: something went wrong on the server (request req-123) Next: retry once; if it fails again, tell the user and quote the request id"},
+		{"busy says to retry", Busy(), "busy: the server is busy with other writes Next: retry in a few seconds"},
 		{"at sets the field", CheckID(KindWorkout, "mov_x").At("workout_id"),
 			`invalid_input: workout_id: expected a workout id (wo_…), got mov_…`},
 	}

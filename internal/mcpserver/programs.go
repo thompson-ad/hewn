@@ -133,7 +133,7 @@ func (s *server) previewImport(ctx context.Context, c call, in importProgramIn) 
 
 func (s *server) importProgram(ctx context.Context, c call, in importProgramIn) (importProgramOut, error) {
 	var out importProgramOut
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		imp, err := s.planImport(tx, c.userID, in)
 		if err != nil {
 			return err
@@ -474,7 +474,7 @@ func (s *server) previewSkip(ctx context.Context, c call, in skipSessionIn) (pre
 
 func (s *server) skipSession(ctx context.Context, c call, in skipSessionIn) (skipSessionOut, error) {
 	var out skipSessionOut
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		p, err := s.planSkip(tx, c, in)
 		if err != nil {
 			return err

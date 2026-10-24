@@ -38,6 +38,10 @@ func WithPanicTool() Option { return func(o *mcpservertest.Options) { o.PanicToo
 // clock far from today does not expire them.
 func WithClock(now func() time.Time) Option { return func(o *mcpservertest.Options) { o.Now = now } }
 
+// WithWriteWait makes a write wait at most d for the writer, which takes one
+// write at a time, before it is busy.
+func WithWriteWait(d time.Duration) Option { return func(o *mcpservertest.Options) { o.WriteWait = d } }
+
 // Start runs a server for the life of the test.
 func Start(tb testing.TB, opts ...Option) *Server {
 	tb.Helper()
@@ -50,6 +54,14 @@ func Start(tb testing.TB, opts ...Option) *Server {
 
 // URL is the server's base URL; the MCP endpoint is URL() + "/mcp".
 func (s *Server) URL() string { return s.d.URL }
+
+// HoldWriter takes the server's writer, as a long write in flight would,
+// until release is called (at the latest, when the test ends). It changes no
+// data: every other write waits for it, or is busy.
+func (s *Server) HoldWriter(tb testing.TB) (release func()) {
+	tb.Helper()
+	return s.d.HoldWriter(tb)
+}
 
 // Logs is everything the server has logged, one JSON object per line.
 func (s *Server) Logs() string { return s.d.Logs.String() }
