@@ -5,6 +5,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/thompson-ad/hewn/internal/sqlite"
 	"github.com/thompson-ad/hewn/internal/training"
 )
 
@@ -53,18 +54,32 @@ type inputRequired struct{ result *mcp.CallToolResult }
 func (*inputRequired) Error() string { return "the write asks the host to confirm it" }
 
 // confirmWithHost says whether a write may commit now. It may when the
-// setting is off or the host can't confirm, and when the user said yes to a
-// confirmation Hewn signed for this user, tool and arguments within
-// training.ConfirmLifetime. A no, a dismissal or an unticked box is
-// declined. Otherwise the write is previewed and, unless the preview
+// setting is off or the host can't confirm, when its idempotency key has
+// stored this call's result, which keyedWrite then replays without asking
+// (a key used for another call is its conflict, unasked), and when the user
+// said yes to a confirmation Hewn signed for this user, tool, arguments and
+// key within training.ConfirmLifetime. A no, a dismissal or an unticked box
+// is declined. Otherwise the write is previewed and, unless the preview
 // refuses it as the commit would, answered with one form elicitation listing
 // its effects and warnings, and a signed state; an expired state, or one
-// Hewn didn't sign, asks again.
+// Hewn didn't sign for this call, asks again.
 func (s *server) confirmWithHost(ctx context.Context, tool string, c call, args map[string]any) error {
 	if !s.cfg.ConfirmWithHost || !c.host.confirms {
 		return nil
 	}
-	want := training.Confirming{UserID: c.userID, Tool: tool, ArgsSHA256: training.ArgumentsSHA256(args)}
+	key, kerr := keyOf(args)
+	if kerr != nil {
+		return kerr
+	}
+	w := training.KeyedWrite{Key: key, Tool: tool, ArgsSHA256: training.ArgumentsSHA256(args)}
+	if key != "" {
+		// A replay comes before the write's rules (decision 0056), and so before the host.
+		replay, err := s.replays(ctx, c, w)
+		if err != nil || replay {
+			return err
+		}
+	}
+	want := training.Confirming{UserID: c.userID, Tool: tool, ArgsSHA256: w.ArgsSHA256, Key: key}
 	if r, answered := c.host.responses[confirmRequestID]; answered {
 		e, _ := r.(*mcp.ElicitResult)
 		if e == nil || e.Action != "accept" || e.Content["confirm"] != true {
@@ -86,4 +101,27 @@ func (s *server) confirmWithHost(ctx context.Context, tool string, c call, args 
 		}},
 		RequestState: training.ConfirmState(s.confirmKey, want, c.now),
 	}}
+}
+
+// replays reports whether w, sent with a key, would replay a stored result:
+// its key's first use, still kept at c.now, was the same call. A key first
+// used for another call is that call's conflict. It only reads: keyedWrite
+// purges and decides again inside the write.
+func (s *server) replays(ctx context.Context, c call, w training.KeyedWrite) (bool, error) {
+	var first *training.UsedKey
+	err := s.db.Read(ctx, func(tx *sqlite.Tx) error {
+		used, ok, err := tx.IdempotencyKey(c.userID, w.Key)
+		if ok && used.LiveAt(c.now) {
+			first = &used
+		}
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	replay, kerr := w.Against(first)
+	if kerr != nil {
+		return false, kerr
+	}
+	return replay, nil
 }

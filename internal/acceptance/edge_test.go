@@ -198,14 +198,19 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 	if len(got) <= 2048 {
 		t.Fatalf("the manual is %d bytes; this row is about a longer one", len(got))
 	}
-	head := got[:2048] // bytes: never more text than 2,048 characters
+	head := strings.Join(strings.Fields(got[:2048]), " ") // bytes: never more text than 2,048 characters; lines joined
 
 	// Then the head says where the full manual is, both places, and holds the whole confirm-before-every-write rule
+	// And the whole rule for a write whose result was lost: one sent with a key is sent again exactly, one sent without is
+	// checked first, and one whose error says nothing was changed did not land
 	for _, want := range []string{
 		"The full manual is the resource hewn://manual",
 		"get_next_session result holds it as manual.text",
 		"Confirm before every write: call preview_write",
 		"Zero silent writes.",
+		"send again exactly the call you sent: its key and every argument, program_id included",
+		"A write sent without a key may have landed: check (list_recent_workouts, get_program, list_movements) before sending it again.",
+		"A write whose error says nothing was changed did not land.",
 	} {
 		if !strings.Contains(head, want) {
 			t.Errorf("the first 2,048 bytes lack %q", want)
@@ -1186,6 +1191,119 @@ func TestA77_AConfirmationThatExpiredOrIsntHewnsAsksAgain(t *testing.T) {
 		}
 	}
 	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA77_AWriteSentAgainWithItsKeyReplaysWithoutAskingAgain(t *testing.T) {
+	t.Parallel()
+	// Given a user whose host can confirm a write, who said yes to a one-off sent with its preview's key at 18:00
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now), hewntest.WithConfirmWithHost())
+	aaron, host := srv.UserWithHost(t, "Aaron", hewntest.Modern, hewntest.Yes)
+	key := previewKey(t, aaron.Preview(t, "record_workout", pullUps()))
+	keyed := pullUps()
+	keyed["idempotency_key"] = key
+	var first workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", keyed), &first)
+	if n := len(host.Asked()); n != 1 || first.Record.ID == "" {
+		t.Fatalf("asked %d times, committed %+v; want asked once, then committed", n, first)
+	}
+	before := srv.RowCounts(t)
+	clk.advance(time.Minute)
+
+	// When the host sends it again with the key and the same arguments, as a client re-sends a call whose answer it lost
+	var replay workoutCommitted
+	decode(t, aaron.Call(t, "record_workout", keyed), &replay)
+
+	// Then the user isn't asked again: the call replays the first one's result, as it would before the write's own rules
+	want := first
+	want.Warnings = append(slices.Clone(first.Warnings), replays("2026-10-12T18:00:00Z", key))
+	if diff := cmp.Diff(want, replay); diff != "" {
+		t.Errorf("the replay (-first with the warning +replay):\n%s", diff)
+	}
+	if n := len(host.Asked()); n != 1 {
+		t.Errorf("the host was asked %d times, want still 1", n)
+	}
+
+	// When the key comes with other arguments
+	other := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 9, 8, 7)).IdempotencyKey(key).Build()
+	res := aaron.Call(t, "record_workout", other)
+
+	// Then it is the key's conflict, as the commit would answer, and the user isn't asked to confirm a write that can't happen
+	if !res.IsError || !strings.HasPrefix(res.Text, "conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments") {
+		t.Errorf("the key with other arguments: %v %q", res.IsError, res.Text)
+	}
+	if n := len(host.Asked()); n != 1 {
+		t.Errorf("the host was asked %d times, want still 1", n)
+	}
+	// And nothing changed
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA77_OneYesIsAtMostOneWrite(t *testing.T) {
+	t.Parallel()
+	// Given a user whose 2026-07-28 host was asked to confirm a one-off sent with the key "first", and said yes with its state
+	srv := hewntest.Start(t, hewntest.WithConfirmWithHost())
+	aaron := srv.User(t, "Aaron")
+	token := srv.Token(t, aaron.Subject)
+	headers := map[string]string{"Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "record_workout"}
+	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}},` +
+		`"io.modelcontextprotocol/clientInfo":{"name":"a77","version":"0"}}`
+	type answer struct {
+		Result struct {
+			ResultType        string `json:"resultType"`
+			RequestState      string `json:"requestState"`
+			StructuredContent *struct {
+				Mode   string `json:"mode"`
+				Record struct {
+					ID string `json:"id"`
+				} `json:"record"`
+			} `json:"structuredContent"`
+		} `json:"result"`
+	}
+	send := func(key, extra string) answer {
+		t.Helper()
+		args := pullUps()
+		args["idempotency_key"] = key
+		b, _ := json.Marshal(args)
+		resp := srv.Post(t, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record_workout","arguments":`+
+			string(b)+`,`+meta+extra+`}}`, headers)
+		var a answer
+		if err := json.Unmarshal(resp.Message(t), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	asked := send("first", "")
+	yes := `,"inputResponses":{"confirm":{"action":"accept","content":{"confirm":true}}},"requestState":"` + asked.Result.RequestState + `"`
+	committed := send("first", yes)
+	if asked.Result.ResultType != "input_required" || committed.Result.StructuredContent == nil || committed.Result.StructuredContent.Record.ID == "" {
+		t.Fatalf("asked %+v, then %+v; want input_required, then committed", asked.Result, committed.Result)
+	}
+	before := srv.RowCounts(t)
+
+	// When the host sends the same yes and state with the same arguments under another key
+	again := send("second", yes)
+
+	// Then Hewn asks again: the yes was for the call with the first key, and it made one write
+	if again.Result.ResultType != "input_required" || again.Result.StructuredContent != nil {
+		t.Errorf("the yes under another key: %+v, want input_required", again.Result)
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+
+	// When it sends the yes again with the first key
+	replay := send("first", yes)
+
+	// Then it is that write's result again, and still nothing more is stored
+	if replay.Result.StructuredContent == nil || replay.Result.StructuredContent.Record.ID != committed.Result.StructuredContent.Record.ID {
+		t.Errorf("the yes again with its own key: %+v, want the first write's result", replay.Result)
+	}
 	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 		t.Errorf("row counts changed (-before +after):\n%s", diff)
 	}

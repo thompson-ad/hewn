@@ -18,12 +18,16 @@ import (
 // it asks the user again.
 const ConfirmLifetime = 10 * time.Minute
 
-// Confirming is what a confirmation is for: the user, the write tool and
-// the hash of its arguments (ArgumentsSHA256).
+// Confirming is what a confirmation is for: the user, the write tool, the
+// hash of its arguments (ArgumentsSHA256, which leaves the key out) and its
+// idempotency key ("" when it has none). The key is signed too, so a yes
+// sent again under another key asks again: one yes, at most one write
+// (decision 0058).
 type Confirming struct {
 	UserID     string
 	Tool       string
 	ArgsSHA256 string
+	Key        string
 }
 
 // ConfirmState is the state a host sends back with its user's answer to a
@@ -53,7 +57,7 @@ func ConfirmedBy(key []byte, state string, c Confirming, now time.Time) bool {
 
 func confirmMAC(key []byte, c Confirming, expiry string) []byte {
 	m := hmac.New(sha256.New, key)
-	for _, part := range []string{"v1", c.UserID, c.Tool, c.ArgsSHA256, expiry} {
+	for _, part := range []string{"v1", c.UserID, c.Tool, c.ArgsSHA256, c.Key, expiry} {
 		m.Write([]byte(part))
 		m.Write([]byte{0})
 	}

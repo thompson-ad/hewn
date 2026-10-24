@@ -81,6 +81,10 @@ func TestKeyedWriteAgainst(t *testing.T) {
 	t.Parallel()
 	w := KeyedWrite{Key: "k", Tool: "record_workout", ArgsSHA256: "aaa"}
 	hint := " Next: preview again for a new key"
+	// Only a write that landed stores its key, so a key's other arguments are most likely that write sent again, changed.
+	landed := " Next: the write sent with this key at 2026-10-12T18:00:00Z was stored: if this is that write sent again, " +
+		"send it exactly as first sent (every argument, program_id included) or read it back with list_recent_workouts or get_program; " +
+		"for a different write, preview again for a new key"
 	tests := []struct {
 		name       string
 		used       *UsedKey
@@ -90,7 +94,7 @@ func TestKeyedWriteAgainst(t *testing.T) {
 		{"a key not used", nil, false, ""},
 		{"used for the same call", &UsedKey{Tool: "record_workout", ArgsSHA256: "aaa", CreatedAt: "2026-10-12T18:00:00Z"}, true, ""},
 		{"used for other arguments", &UsedKey{Tool: "record_workout", ArgsSHA256: "bbb", CreatedAt: "2026-10-12T18:00:00Z"}, false,
-			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments" + hint},
+			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for different arguments" + landed},
 		{"used with another tool", &UsedKey{Tool: "import_program", ArgsSHA256: "aaa", CreatedAt: "2026-10-12T18:00:00Z"}, false,
 			"conflict: idempotency_key: already used at 2026-10-12T18:00:00Z for import_program" + hint},
 	}
@@ -115,6 +119,29 @@ func TestReplayWarning(t *testing.T) {
 	want := "this replays the result of the call made at 2026-10-12T18:00:00Z with idempotency_key ik_x; nothing new was changed"
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ReplayWarning (-want +got):\n%s", diff)
+	}
+}
+
+func TestUsedKeyLiveAt(t *testing.T) {
+	t.Parallel()
+	used := UsedKey{CreatedAt: "2026-10-12T18:00:00Z"}
+	at := time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		now  time.Time
+		want bool
+	}{
+		{"when it was stored", at, true},
+		{"seven days on", at.Add(KeyLifetime), true},
+		{"a second past seven days, when the next write purges it", at.Add(KeyLifetime + time.Second), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := used.LiveAt(tt.now); got != tt.want {
+				t.Errorf("LiveAt(%v) = %v, want %v", tt.now, got, tt.want)
+			}
+		})
 	}
 }
 

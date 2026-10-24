@@ -5,13 +5,13 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Shows what a write tool would store, without writing: it checks the arguments as that tool would, normalises them against the user's current data, and returns the record with its effects and warnings. Takes the write tool's name and exactly the arguments it would receive. Not a write: nothing is stored.",
+  "description": "Shows what a write tool would store, without writing: it checks the arguments as that tool would, normalises them against the user's current data, and returns the record with its effects and warnings. Takes the write tool's name and the arguments it would receive; a commit may add the idempotency_key the preview returns and, for a recap against a session, program_id. Not a write: nothing is stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
       "arguments": {
         "additionalProperties": true,
-        "description": "exactly the arguments that write tool would receive",
+        "description": "the arguments the write tool would receive; a commit may add the idempotency_key the preview returns and, for a recap against a session, program_id",
         "type": "object"
       },
       "tool": {

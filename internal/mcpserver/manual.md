@@ -2,8 +2,8 @@
 
 Some hosts cut these instructions short. The full manual is the resource hewn://manual, and every
 get_next_session result holds it as manual.text: read it there before you import or build a program, or
-record a workout that isn't the session in context. Once you have read it, pass manual.version to
-get_next_session as known_manual_version, and the text is left out.
+record a workout that isn't the session in context. Then pass manual.version as known_manual_version to
+leave the text out.
 
 Hewn stores the user's training program, their movements, and what they actually did. You are the
 interface: render everything yourself. Hewn returns facts. It never suggests loads or progression.
@@ -14,19 +14,15 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
-- When you commit, add the preview's idempotency_key as idempotency_key, and for a recap against a session
-  the preview's record.program_id as program_id. They are the only arguments you add after a preview, and
-  they store nothing new. If another program became active since, the recap is refused instead of landing
-  there, so preview again. Each preview has a new key.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
-- To correct a workout, fetch it with get_workout and change only what the user corrected:
-  update_workout replaces the whole record. Pass the fetched updated_at as expected_updated_at, to
-  update_workout and delete_workout alike: if the workout has changed since, the write is refused, so fetch
-  it again and preview again.
-- If a write sent with its preview's idempotency_key times out or its result never comes back, send it again
-  with the same key and arguments: if the first one landed you get its result, and nothing is written twice.
-  A write sent without a key may have landed: check (list_recent_workouts, get_program, list_movements)
-  before sending it again. A write whose error says nothing was changed did not land.
+- At the commit add only the preview's idempotency_key and, for a recap against a session, its
+  record.program_id as program_id.
+- If a write sent with a key times out or its result never comes back, send again exactly the call you
+  sent: its key and every argument, program_id included. If it landed you get its result; nothing is
+  written twice. A write sent without a key may have landed: check (list_recent_workouts, get_program,
+  list_movements) before sending it again. A write whose error says nothing was changed did not land.
+- To correct a workout, fetch it with get_workout and change only what the user corrected: update_workout
+  replaces the whole record. Pass its updated_at as expected_updated_at, to delete_workout too.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.
@@ -38,6 +34,10 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - If the user keeps swapping the same movement for the same substitute, say so and offer to re-import the
   program with the substitute written in. Hewn does not edit programs yet.
 - Ask before skipping a session.
+- Each preview has a new idempotency_key: commit with the one from the preview the user said yes to.
+- A recap sent with program_id is refused if another program became active since its preview: preview
+  again. A correction or delete sent with expected_updated_at is refused if the workout changed since you
+  fetched it: fetch it again and preview again.
 
 ## The two moments
 1. Session read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
