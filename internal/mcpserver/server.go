@@ -58,6 +58,17 @@ const DefaultWriteWait = 5 * time.Second
 // binary, such as the manual: anyone may cache it for an hour.
 var fixedForAnHour = mcp.Cacheable{TTLMs: int(time.Hour / time.Millisecond), CacheScope: "public"}
 
+// cacheable gives the answers that are fixed for the life of the binary, and
+// the same for everyone, an hour's cache hint (decision 0054): the tool and
+// resource lists and server/discover. resources/read keeps the hint its
+// handler set (decision 0053).
+func cacheable(_ context.Context, req mcp.Request, c *mcp.Cacheable) {
+	switch req.(type) {
+	case *mcp.ListToolsRequest, *mcp.ListResourcesRequest, *mcp.ServerRequest[*mcp.DiscoverParams]:
+		*c = fixedForAnHour
+	}
+}
+
 // server holds the edge's dependencies. Every one is passed in New.
 type server struct {
 	cfg     Config
@@ -105,6 +116,7 @@ func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVe
 		Instructions: manualText,
 		Logger:       slog.New(minLevel{log.Handler(), slog.LevelWarn}), // the SDK logs every stateless connect at info
 		Capabilities: &mcp.ServerCapabilities{},                         // tools and resources are inferred; no logging capability
+		SetCacheable: cacheable,
 	})
 	s.mcp.AddReceivingMiddleware(recoverMiddleware(log), logMiddleware(log), s.rateLimit, s.checkArguments) // first is outermost
 	s.addTools()

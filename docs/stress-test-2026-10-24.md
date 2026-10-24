@@ -175,6 +175,8 @@ In each case the agent did give the field, and is told it didn't. **Fix:** point
 - **A body over 2 MB is a bare `413` text response**, which an agent sees as a transport failure. The 1–2 MB band gets the good hint, so this is low priority.
 - **`tools/list` goes out with `ttlMs: 0`** in 2026-07-28, so hosts re-fetch about 30 KB of definitions each time.
 
+**Fixed (S13), decision 0054, the protocol answers:** `tools/list`, `resources/list` and `server/discover` carry `ttlMs` 3,600,000 and `cacheScope` public (`ServerOptions.SetCacheable`), so a 2026-07-28 host fetches the tool definitions once an hour. An unknown tool is still JSON-RPC −32602, worded `unknown tool "log_workout"; Hewn's tools are delete_workout, get_next_session, …`. A body over 2 MB is still 413, now with a JSON-RPC error body (`id: null`, −32600): `the request is over 2 MB. A program document may be 1,000,000 bytes: leave out link-only columns, or import a block of weeks with resume_at`, while a document under the body limit still gets the import's own hint. Covered by A73.
+
 **Fixed (S04), the NUL byte:** the argument check refuses a C0 control character other than tab and newline in every string argument, in the call and the preview: `invalid_input: notes: contains a control character (U+0000) Next: remove it`. A profile body may also hold a carriage return, and a program document refuses only NUL, since it is kept byte for byte. Covered by A63.
 
 **Fixed (S10), cancellations, decision 0051:** a call whose request was cancelled by its client is logged at info as `request cancelled by the client`, with its tool and request id, and its request line is coded `cancelled`, never `internal`. Covered by A70.
@@ -211,7 +213,7 @@ All of these exist in the pinned version. I checked them in `~/go/pkg/mod/github
 | SDK feature | Today | Use it for |
 |---|---|---|
 | `ToolAnnotations.IdempotentHint` | `false` on all 16 tools | `true` on `update_workout`, `delete_workout`, `link_movement` and `skip_session`, so 2026-07-28 clients, which must re-issue lost requests, know what is safe. This needs a per-tool flag beside `kind` in `tool.go`. |
-| `ServerOptions.SetCacheable` | unset (`ttlMs: 0`) | `tools/list` and `server/discover` are fixed per binary: `ttlMs` of an hour, `cacheScope: public`. |
+| `ServerOptions.SetCacheable` | unset (`ttlMs: 0`) | `tools/list` and `server/discover` are fixed per binary: `ttlMs` of an hour, `cacheScope: public`. **Fixed (S13), decision 0054:** `tools/list`, `resources/list` and `server/discover` carry `ttlMs` 3,600,000 and `cacheScope` public. |
 | `AddReceivingMiddleware` | recover, log, checkArguments | Two more: a per-subject rate limit, and a write deadline that turns a stuck writer into a retryable `busy` result. The SDK has neither. |
 | `CallToolResult.Meta` on error results | errors are text only, because the typed handler drops everything on error | `checkArguments` and `render` could build the result themselves, as `checkArguments` already does, and add `_meta: {"hewn/error": {code, field, retryable, stored: false}}`. Hosts and harnesses (`qa-tool.sh`, a future retry policy) get machine-readable recovery, and the text stays the model's interface. |
 | `PropagateRequestCancellation` | on, but only affects 2026-07-28 | Nothing to change, but know that a legacy client's disconnect never stops a write. That's another reason for finding 3. |

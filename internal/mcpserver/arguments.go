@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thompson-ad/hewn/internal/training"
@@ -33,7 +34,8 @@ type inputSchema struct {
 
 // checkArguments answers a tools/call whose arguments the tool's input
 // schema refuses with an invalid_input tool error, before the SDK sees it.
-// A call to a tool Hewn does not have passes through for the SDK to answer.
+// A call to a tool Hewn does not have stays a protocol error, as the SDK
+// would answer it, but names the tools there are (decision 0054).
 func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		call, ok := req.(*mcp.CallToolRequest)
@@ -42,7 +44,7 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		in, ok := s.inputs[call.Params.Name]
 		if !ok {
-			return next(ctx, method, req)
+			return nil, unknownTool(call.Params.Name, slices.Collect(maps.Keys(s.inputs)))
 		}
 		var args any
 		if len(call.Params.Arguments) > 0 {
@@ -69,6 +71,15 @@ func (s *server) checkArguments(next mcp.MethodHandler) mcp.MethodHandler {
 		requestLogFrom(ctx).set(func(rl *requestLog) { rl.code = string(e.Code) })
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: e.Error()}}}, nil
 	}
+}
+
+// unknownTool is the protocol error for a call to a tool Hewn doesn't have:
+// invalid params, as the SDK says, and every tool there is, so an agent whose
+// host shows it the error has something to call instead. It is the one
+// *jsonrpc.Error Hewn returns (design §7.2).
+func unknownTool(name string, tools []string) *jsonrpc.Error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams,
+		Message: "unknown tool " + quoteShort(name) + "; Hewn's tools are " + joinWith(slices.Sorted(slices.Values(tools)), "and")}
 }
 
 // check validates args against the schema. The validator decides; explain

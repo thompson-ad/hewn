@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -302,6 +304,83 @@ func TestA72_TheManualIsAResourceAndTheSessionReadCanLeaveItOut(t *testing.T) {
 	head, _, _ := strings.Cut(manual, "## Rules")
 	if !containsAll(head, "hewn://manual", "get_next_session", "known_manual_version") {
 		t.Errorf("the manual's opening doesn't point to the resource and the session read:\n%s", head)
+	}
+}
+
+func TestA73_ProtocolAnswersSayWhatToDo(t *testing.T) {
+	t.Parallel()
+	// Given a server and an enabled user's token
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	token := srv.Token(t, aaron.Subject)
+	type message struct {
+		ID     any `json:"id"`
+		Result *struct {
+			TTLMs      int    `json:"ttlMs"`
+			CacheScope string `json:"cacheScope"`
+		} `json:"result"`
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	read := func(r hewntest.Response) message {
+		t.Helper()
+		var m message
+		if err := json.Unmarshal(r.Message(t), &m); err != nil {
+			t.Fatalf("decode %.300s: %v", r.Body, err)
+		}
+		return m
+	}
+
+	// When a client lists the tools or the resources, or a 2026-07-28 client discovers the server
+	modern := map[string]string{"Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "server/discover"}
+	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},` +
+		`"io.modelcontextprotocol/clientInfo":{"name":"a73","version":"0"}}`
+	for name, resp := range map[string]hewntest.Response{
+		"tools/list":      srv.Post(t, token, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`, nil),
+		"resources/list":  srv.Post(t, token, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`, nil),
+		"server/discover": srv.Post(t, token, `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{`+meta+`}}`, modern),
+	} {
+		// Then anyone may cache the answer for an hour: it is fixed for the life of the server
+		if m := read(resp); resp.Status != 200 || m.Result == nil || m.Result.TTLMs != 3_600_000 || m.Result.CacheScope != "public" {
+			t.Errorf("%s: status %d, %.300s; want ttlMs 3600000 and cacheScope public", name, resp.Status, resp.Body)
+		}
+	}
+
+	// When it calls a tool Hewn doesn't have
+	m := read(srv.Post(t, token, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"log_workout","arguments":{}}}`, nil))
+	// Then it is still a protocol error, invalid params, and it names every tool Hewn has
+	names := slices.Sorted(maps.Keys(servedTools(t, aaron)))
+	want := `unknown tool "log_workout"; Hewn's tools are ` + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	if m.Error == nil || m.Error.Code != -32602 || m.Error.Message != want {
+		t.Errorf("unknown tool = %+v, want -32602 %q", m.Error, want)
+	}
+	// And a long name is cut short rather than echoed whole
+	long := strings.Repeat("x", 100)
+	m = read(srv.Post(t, token, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"`+long+`","arguments":{}}}`, nil))
+	if m.Error == nil || m.Error.Code != -32602 || !strings.HasPrefix(m.Error.Message, `unknown tool "`+strings.Repeat("x", 40)+`…"; Hewn's tools are `) {
+		t.Errorf("a long unknown tool = %+v", m.Error)
+	}
+
+	// When it sends a body over 2 MB, such as a program document with its link columns
+	big := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"import_program","arguments":{"markdown":"` +
+		strings.Repeat("a", 2<<20) + `"}}}`
+	before := srv.RowCounts(t)
+	resp := srv.Post(t, token, big, nil)
+	// Then it is 413 with a JSON-RPC error an agent can read: how large a document may be, and the ways under it
+	m = read(resp)
+	wantTooLarge := "the request is over 2 MB. A program document may be 1,000,000 bytes: leave out link-only columns, or import a block of weeks with resume_at"
+	if resp.Status != 413 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || m.ID != nil ||
+		m.Error == nil || m.Error.Code != -32600 || m.Error.Message != wantTooLarge {
+		t.Errorf("over 2 MB: status %d, Content-Type %q, %.300s", resp.Status, resp.Header.Get("Content-Type"), resp.Body)
+	}
+	// And nothing was stored, and a body under the limit still reaches the tool (A09 has its document check)
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+	if r := srv.Post(t, token, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}`, nil); r.Status != 200 {
+		t.Errorf("a small call after: status %d, %.300s", r.Status, r.Body)
 	}
 }
 
