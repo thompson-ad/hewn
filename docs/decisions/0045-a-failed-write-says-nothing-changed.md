@@ -1,0 +1,22 @@
+# 0045 — A failed write says nothing was changed, and the writes that are safe to repeat say so
+
+- **Status:** accepted
+- **Date:** 2026-10-24
+- **Context:**
+  - The chaos stress test of 2026-10-24 (`docs/stress-test-2026-10-24.md`, finding 3) found that a write the client never hears back from still lands. On the 2025-11-25 protocol, even an abort after 2 ms committed. The 2026-07-28 protocol drops stream resumability, so a client re-issues a lost request.
+  - Every tool said `idempotentHint: false`, and no write error said whether anything was stored. So an agent that got `isError` back from a write had to spend reads checking whether it landed, and a host had no way to tell which writes were safe to re-send.
+  - The owner asked for the cheapest fix first: wording and annotations only. No new table, token or tool. The idempotency key stays roadmap step 4.
+- **Decision:**
+  - **Every error a write returns ends its message with `Nothing was changed.`** It goes before any `Next:` hint, so the grammar stays `<code>: <field>: <message> Next: <hint>` (decision 0037). `render` adds it for a write kind. `checkArguments` adds it for a write tool. `preview_write` adds it to the previewed write's errors, so a preview and a commit with the same arguments still read the same, as decision 0037 requires. The sentence is always true. A commit's error comes from before or inside its one `db.Write`, and `db.Write` rolls back on any error. A preview never writes. `internal`'s "retry once" hint stays true.
+  - **The wording is "changed", not the report's "stored".** That makes it true in the same sense for a delete, a skip or a link that failed, not only for a record.
+  - **Not on a panic's `internal` error.** `recoverMiddleware` wraps the whole call, including the SDK's marshalling and validation of the output after the commit, so a panic there may follow a commit that landed. The manual's rule, to check whether a write landed when it times out or no result comes back, still covers that case.
+  - **Not on a read's error, or on `preview_write`'s refusal of its own `tool`.** No write was involved.
+  - **A repeated delete's `not_found` says the workout "may have been deleted".** The message is shared with `get_workout` and `update_workout`, where it is just as true.
+  - **`IdempotentHint: true` on `update_workout`, `delete_workout` and `link_movement`,** through an `idempotent` flag on `tool` beside its `kind`. Repeating any of them with the same arguments changes nothing further. A repeated correction does move the workout's `updated_at` and gives its performances fresh ids. That is bookkeeping, as a repeated HTTP `PUT` moves a modified time, and no tool takes a performance id.
+  - **`skip_session` stays `false`, though the report listed it.** In a rotation, the skip that finishes a pass leaves the session pending in the next pass. Sent again, that skip skips the session in the next pass too. A58 shows it. `record_workout`, `import_program` and `update_profile` (whose append appends again) stay `false` as well.
+  - **The manual's rule narrows to match.** "If a write times out or its result never comes back, check whether it landed … A write whose error says nothing was changed did not land." The manual stays `v2`.
+- **Consequences:**
+  - An agent that gets a write error fixes the call and sends it again, with no reads. A host that honours `idempotentHint` may re-send a lost correction, delete or link on its own.
+  - The contract changes only by widening. Three snapshots flip `idempotentHint`, the input and output schemas are unchanged, and `TestToolContractsCompatible` passes against the untouched baseline. Scenarios that pinned a write's whole error text now include the sentence.
+  - A lost `record_workout`, `import_program`, `update_profile` or `skip_session` still needs the agent's read-back before it is re-sent. Roadmap step 4's idempotency key is the fix if duplicates bite. If `skip_session` is ever made idempotent in a rotation, A58 fails, and that is the moment to flip its hint.
+- **Links:** design §6 (*Retries*), §7.2 (*Errors*, *Annotations*), §8, §11.2 (A57, A58); decisions 0004, 0015, 0037, 0041; `docs/stress-test-2026-10-24.md` finding 3; roadmap step 4.

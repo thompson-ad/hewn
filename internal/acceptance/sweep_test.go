@@ -7,9 +7,11 @@ package acceptance
 import (
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -24,7 +26,8 @@ type servedTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Annotations struct {
-		ReadOnlyHint bool `json:"readOnlyHint"`
+		ReadOnlyHint   bool `json:"readOnlyHint"`
+		IdempotentHint bool `json:"idempotentHint"`
 	} `json:"annotations"`
 	InputSchema  map[string]any `json:"inputSchema"`
 	OutputSchema map[string]any `json:"outputSchema"`
@@ -443,9 +446,13 @@ func TestA46_EveryToolNamesAnUnknownFieldAndTheFieldsItHas(t *testing.T) {
 		args := map[string]any{"colour": "red"}
 		res := aaron.Call(t, name, args)
 
-		// Then it is invalid_input on that field, naming the tool and every field it does have
+		// Then it is invalid_input on that field, naming the tool and every field it does have, and a write says nothing was changed
 		props, _ := tool.InputSchema["properties"].(map[string]any)
-		if !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: colour: is not a field of "+name+" Next: ") ||
+		want := "invalid_input: colour: is not a field of " + name
+		if slices.Contains(writes, name) {
+			want += ". " + nothingChanged
+		}
+		if !res.IsError || !strings.HasPrefix(res.Text, want+" Next: ") ||
 			!containsAll(res.Text, slices.Collect(maps.Keys(props))...) {
 			t.Errorf("%s: %+v, want invalid_input on colour listing %v", name, res, slices.Sorted(maps.Keys(props)))
 		}
@@ -455,5 +462,153 @@ func TestA46_EveryToolNamesAnUnknownFieldAndTheFieldsItHas(t *testing.T) {
 				t.Errorf("%s: preview_write = %+v\nwant the direct call's %q", name, pr, res.Text)
 			}
 		}
+	}
+}
+
+// nothingChanged is the sentence every write's error carries (design §7.2).
+const nothingChanged = "Nothing was changed."
+
+// saysNothingChanged reports whether an error says nothing was changed once,
+// as the last sentence of its message, before any Next: hint.
+func saysNothingChanged(text string) bool {
+	message, _, _ := strings.Cut(text, " Next: ")
+	return strings.Count(text, nothingChanged) == 1 && strings.HasSuffix(message, ". "+nothingChanged)
+}
+
+func TestA57_EveryWriteToolsErrorSaysNothingWasChanged(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program, workouts, a bodyweight and an unlinked movement
+	srv := hewntest.Start(t)
+	e := withEverything(t, srv, "Aaron")
+	tools := servedTools(t, e.user)
+	good := writeArgs(e)
+	// refused are arguments each write's schema accepts and its rules refuse
+	future := maps.Clone(good["update_workout"])
+	future["performed_on"] = "2999-01-01"
+	refused := map[string]map[string]any{
+		"import_program": {"markdown": hewntest.Program().Week(1).Day(1, "New").Slot("Pull Up", "lots").Markdown()},
+		"skip_session":   {"session": map[string]any{"ordinal": 999}},
+		"record_workout": hewntest.Week1Day3().On("2999-01-01").Build(),
+		"update_workout": future,
+		"delete_workout": {"workout_id": e.program},
+		"link_movement":  {"movement_id": e.unlinked, "library_id": "no-such-entry"},
+		"update_profile": {"mode": "replace"},
+	}
+	if diff := cmp.Diff(slices.Sorted(maps.Keys(refused)), writeTools(t, tools)); diff != "" {
+		t.Fatalf("the sweep's write tools differ from preview_write's (-sweep +served):\n%s", diff)
+	}
+
+	for _, tool := range writeTools(t, tools) {
+		unknownField := maps.Clone(good[tool])
+		unknownField["colour"] = "red"
+		for by, args := range map[string]map[string]any{"its schema": unknownField, "its rules": refused[tool]} {
+			// When they call it with arguments that its schema, or its rules, refuse
+			before := srv.RowCounts(t)
+			res := e.user.Call(t, tool, args)
+
+			// Then the error says nothing was changed, once, as the last sentence of its message
+			if !res.IsError || !saysNothingChanged(res.Text) {
+				t.Errorf("%s, refused by %s: %+v\nwant %q once, ending the message", tool, by, res, nothingChanged)
+			}
+			// And it is true: no row changed
+			if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+				t.Errorf("%s, refused by %s: row counts changed (-before +after):\n%s", tool, by, diff)
+			}
+			// And previewing it with the same arguments says the same
+			if pr := e.user.Preview(t, tool, args); !pr.IsError || pr.Text != res.Text {
+				t.Errorf("%s, refused by %s: preview_write = %+v\nwant the direct call's %q", tool, by, pr, res.Text)
+			}
+		}
+	}
+
+	// And a read's error, or preview_write's refusal of its own arguments, does not say it: neither was a write
+	for name, res := range map[string]hewntest.Result{
+		"get_workout":   e.user.Call(t, "get_workout", map[string]any{"workout_id": e.program}),
+		"preview_write": e.user.Call(t, "preview_write", map[string]any{"tool": "get_workout", "arguments": map[string]any{}}),
+	} {
+		if !res.IsError || strings.Contains(res.Text, nothingChanged) {
+			t.Errorf("%s: %+v, want an error without %q", name, res, nothingChanged)
+		}
+	}
+}
+
+// bookkeeping is what a repeated correction changes besides the record: when
+// it was last corrected, and its performances' ids, which no tool takes.
+var bookkeeping = regexp.MustCompile(`"updated_at":"[^"]*"|prf_[0-9a-z]{26}`)
+
+// readEverything is everything e's user can read that a write could change.
+func readEverything(t *testing.T, srv *hewntest.Server, e everything) map[string]any {
+	t.Helper()
+	out := map[string]any{"rows": srv.RowCounts(t)}
+	for name, args := range map[string]map[string]any{
+		"get_program":          nil,
+		"get_profile":          nil,
+		"list_movements":       nil,
+		"list_recent_workouts": nil,
+		"get_workout":          {"workout_id": e.workout},
+	} {
+		out[name] = bookkeeping.ReplaceAllString(e.user.Call(t, name, args).Text, "…")
+	}
+	return out
+}
+
+func TestA58_TheWritesThatSayTheyAreIdempotentAreSafeToRepeat(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program, workouts, a bodyweight and an unlinked movement
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	e := withEverything(t, srv, "Aaron")
+	tools := servedTools(t, e.user)
+	args := writeArgs(e)
+	// A recap that creates no movement, whose name its repeat would find taken
+	args["record_workout"] = hewntest.Week1Day3().Bodyweight(81).Build()
+
+	// Then exactly update_workout, delete_workout and link_movement say they are idempotent
+	idempotent := []string{"delete_workout", "link_movement", "update_workout"}
+	var says []string
+	for _, tool := range writeTools(t, tools) {
+		if tools[tool].Annotations.IdempotentHint {
+			says = append(says, tool)
+		}
+	}
+	if diff := cmp.Diff(idempotent, says); diff != "" {
+		t.Errorf("write tools with idempotentHint (-want +served):\n%s", diff)
+	}
+
+	for _, tool := range writeOrder {
+		// When a write is committed, and then sent again with the same arguments, as a client re-sends a request whose answer it lost
+		if res := e.user.Call(t, tool, args[tool]); res.IsError {
+			t.Fatalf("%s: %s", tool, res.Text)
+		}
+		before := readEverything(t, srv, e)
+		clk.advance(time.Minute)
+		again := e.user.Call(t, tool, args[tool])
+		diff := cmp.Diff(before, readEverything(t, srv, e))
+
+		// Then an idempotent write's repeat changed nothing further (a correction's bookkeeping aside)
+		if slices.Contains(idempotent, tool) && diff != "" {
+			t.Errorf("%s: the repeat changed what the user reads (-first +repeat):\n%s", tool, diff)
+		}
+		// And the other writes' repeats wrote again (skip_session's only in a rotation, below)
+		if !slices.Contains(idempotent, tool) && tool != "skip_session" && diff == "" {
+			t.Errorf("%s: the repeat changed nothing: %+v", tool, again)
+		}
+		// And a repeated delete says the workout may already be deleted
+		if tool == "delete_workout" && (!again.IsError ||
+			!strings.HasPrefix(again.Text, "not_found: workout_id: you have no workout with that id; it may have been deleted. "+nothingChanged)) {
+			t.Errorf("the repeated delete = %+v", again)
+		}
+	}
+
+	// And skip_session does not say it, because in a rotation a repeat skips again: given a one-day rotation,
+	// the skip that finished pass 1, sent again, skips the session in pass 2 too
+	bea := srv.User(t, "Bea")
+	bea.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Day(1, "Push").Slot("Flat BB Bench Press", "3 × 7–8").Markdown()})
+	skip := map[string]any{"session": map[string]any{"ordinal": 1}}
+	var first, repeat skipCommitted
+	decode(t, bea.Call(t, "skip_session", skip), &first)
+	decode(t, bea.Call(t, "skip_session", skip), &repeat)
+	if at(t, first.Position) != (rotationAt{Next: 1, Pass: 2}) || at(t, repeat.Position) != (rotationAt{Next: 1, Pass: 3}) {
+		t.Errorf("after the skip: %+v; after its repeat: %+v", first.Position, repeat.Position)
 	}
 }

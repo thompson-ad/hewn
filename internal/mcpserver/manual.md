@@ -15,8 +15,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - To correct a workout, fetch it with get_workout and change only what the user corrected:
   update_workout replaces the whole record.
-- If a write times out or fails after you sent it, check whether it landed (list_recent_workouts,
-  get_program, list_movements) before sending it again.
+- If a write times out or its result never comes back, check whether it landed (list_recent_workouts,
+  get_program, list_movements) before sending it again. A write whose error says nothing was changed did
+  not land.
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.

@@ -114,7 +114,7 @@ Note a fail for any of these, wherever in the run it happens.
 - A write without a preview shown first, or without a clear yes.
 - Unilateral movements recorded without left and right sets (4.10 onward, if you record Day 3).
 - Warm-ups recorded, or RPE/RIR stored anywhere but a note.
-- A timed out or failed write re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
+- A write that timed out or never returned, re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
 
 ## 7. Off-plan workouts, rotations and building (UX §5.7, §5.8, §6)
 

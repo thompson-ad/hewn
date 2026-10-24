@@ -20,18 +20,21 @@ func TestAnnotationsByKind(t *testing.T) {
 		Destructive, OpenWorld *bool
 	}
 	tests := []struct {
-		kind kind
-		want ann
+		kind       kind
+		idempotent bool
+		want       ann
 	}{
-		{kindRead, ann{ReadOnly: true, OpenWorld: new(false)}},
-		{kindWrite, ann{Destructive: new(false), OpenWorld: new(false)}},
-		{kindWriteDestructive, ann{Destructive: new(true), OpenWorld: new(false)}},
+		{kindRead, false, ann{ReadOnly: true, OpenWorld: new(false)}},
+		{kindWrite, false, ann{Destructive: new(false), OpenWorld: new(false)}},
+		{kindWrite, true, ann{Idempotent: true, Destructive: new(false), OpenWorld: new(false)}},
+		{kindWriteDestructive, false, ann{Destructive: new(true), OpenWorld: new(false)}},
+		{kindWriteDestructive, true, ann{Idempotent: true, Destructive: new(true), OpenWorld: new(false)}},
 	}
 	for _, tt := range tests {
-		a := annotations(tt.kind)
+		a := annotations(tool{kind: tt.kind, idempotent: tt.idempotent})
 		got := ann{a.ReadOnlyHint, a.IdempotentHint, a.DestructiveHint, a.OpenWorldHint}
 		if diff := cmp.Diff(tt.want, got); diff != "" {
-			t.Errorf("kind %d (-want +got):\n%s", tt.kind, diff)
+			t.Errorf("kind %d, idempotent %t (-want +got):\n%s", tt.kind, tt.idempotent, diff)
 		}
 	}
 }
