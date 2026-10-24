@@ -161,7 +161,7 @@ func (s *server) previewLink(ctx context.Context, c call, in linkMovementIn) (pr
 
 func (s *server) linkMovement(ctx context.Context, c call, in linkMovementIn) (training.Committed[training.LinkedMovement], error) {
 	var out training.Committed[training.LinkedMovement]
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		p, err := s.planLink(tx, c.userID, in)
 		if err != nil {
 			return err

@@ -56,7 +56,7 @@ func (s *server) previewProfile(ctx context.Context, c call, in training.Profile
 
 func (s *server) updateProfile(ctx context.Context, c call, in training.ProfileUpdate) (training.Committed[training.Profile], error) {
 	var out training.Committed[training.Profile]
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		p, err := s.planProfile(tx, c, in)
 		if err != nil {
 			return err

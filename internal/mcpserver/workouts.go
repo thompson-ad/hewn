@@ -162,7 +162,7 @@ func (s *server) previewRecord(ctx context.Context, c call, in training.WorkoutI
 
 func (s *server) recordWorkout(ctx context.Context, c call, in training.WorkoutIn) (recordWorkoutOut, error) {
 	var out recordWorkoutOut
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		plan, err := s.recap(tx, c.userID, in, c.now, nil)
 		if err != nil {
 			return err
@@ -237,7 +237,7 @@ func (s *server) previewUpdate(ctx context.Context, c call, in updateWorkoutIn) 
 
 func (s *server) updateWorkout(ctx context.Context, c call, in updateWorkoutIn) (recordWorkoutOut, error) {
 	var out recordWorkoutOut
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		plan, err := s.planUpdate(tx, c, in)
 		if err != nil {
 			return err
@@ -300,7 +300,7 @@ func (s *server) previewDelete(ctx context.Context, c call, in deleteWorkoutIn) 
 
 func (s *server) deleteWorkout(ctx context.Context, c call, in deleteWorkoutIn) (recordWorkoutOut, error) {
 	var out recordWorkoutOut
-	err := s.db.Write(ctx, func(tx *sqlite.Tx) error {
+	err := s.write(ctx, func(tx *sqlite.Tx) error {
 		stored, plan, err := s.planDelete(tx, c, in)
 		if err != nil {
 			return err

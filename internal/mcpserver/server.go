@@ -32,10 +32,20 @@ type Config struct {
 	// off in production, where Caddy forwards Host: app.hewn.me to 127.0.0.1.
 	LocalhostProtection bool
 
+	// WriteWait is how long a write waits for the writer, which takes one
+	// write at a time, before it fails as busy (decision 0050); 0 means
+	// DefaultWriteWait. Tests set it short.
+	WriteWait time.Duration
+
 	// PanicToolForTests registers test_panic, a tool whose handler panics
 	// (A42). Never set outside tests.
 	PanicToolForTests bool
 }
+
+// DefaultWriteWait is how long a write waits for the writer unless
+// Config.WriteWait says otherwise: long enough for a burst of writes ahead
+// of it, short enough that a host waiting 10 s for a result hears back first.
+const DefaultWriteWait = 5 * time.Second
 
 // server holds the edge's dependencies. Every one is passed in New.
 type server struct {
@@ -57,6 +67,9 @@ type server struct {
 func New(cfg Config, db *sqlite.DB, lib *training.Library, verifier auth.TokenVerifier, now func() time.Time, log *slog.Logger) http.Handler {
 	if now == nil {
 		now = time.Now
+	}
+	if cfg.WriteWait == 0 {
+		cfg.WriteWait = DefaultWriteWait
 	}
 	s := &server{
 		cfg:     cfg,
@@ -92,6 +105,13 @@ func (s *server) addTools() {
 	if s.cfg.PanicToolForTests {
 		s.addPanicTool()
 	}
+}
+
+// write runs fn as one write transaction (design §6). It waits at most
+// cfg.WriteWait for the writer, then fails as busy with nothing changed; the
+// transaction itself runs under ctx.
+func (s *server) write(ctx context.Context, fn func(*sqlite.Tx) error) error {
+	return s.db.WriteWithin(ctx, s.cfg.WriteWait, fn)
 }
 
 // subjectLog remembers when each unknown subject was last logged, so the

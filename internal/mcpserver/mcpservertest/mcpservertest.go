@@ -7,6 +7,7 @@ package mcpservertest
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 type Options struct {
 	Now       func() time.Time // the tools' clock; nil means time.Now. Tokens are always checked against the real clock.
 	PanicTool bool             // register test_panic (A42)
+	WriteWait time.Duration    // how long a write waits for the writer; 0 means the server's default
 	Version   string           // default "test"
 }
 
@@ -68,6 +70,7 @@ func Start(tb testing.TB, opts Options) *Server {
 		Issuer:              iss.URL,
 		LocalhostProtection: true,
 		PanicToolForTests:   opts.PanicTool,
+		WriteWait:           opts.WriteWait,
 	}, db, lib, verifier.Verify, opts.Now, log)
 	ts.Start()
 	tb.Cleanup(ts.Close)
@@ -86,6 +89,32 @@ func (s *Server) EnableUser(tb testing.TB, subject, name string) sqlite.User {
 		tb.Fatalf("mcpservertest: enable %s: %v", subject, err)
 	}
 	return u
+}
+
+// HoldWriter takes the writer, which runs one write at a time, as a long
+// write in flight would, until release is called. It changes no data.
+func (s *Server) HoldWriter(tb testing.TB) (release func()) {
+	tb.Helper()
+	held, done, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		finished <- s.DB.Write(context.Background(), func(*sqlite.Tx) error {
+			close(held)
+			<-done
+			return nil
+		})
+	}()
+	<-held
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			close(done)
+			if err := <-finished; err != nil {
+				tb.Errorf("mcpservertest: the held write: %v", err)
+			}
+		})
+	}
+	tb.Cleanup(release)
+	return release
 }
 
 // Connect opens an SDK client session that sends token as its bearer token.

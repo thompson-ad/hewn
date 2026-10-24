@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -540,5 +541,61 @@ func TestA63_FreeTextRefusesControlCharacters(t *testing.T) {
 	}
 	if view.SourceDocument == nil || *view.SourceDocument != doc {
 		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), doc)
+	}
+}
+
+func TestA68_AWriteThatCantHaveTheWriterInTimeIsBusy(t *testing.T) {
+	t.Parallel()
+	// Given a server whose writes wait at most 50 ms for the writer, which takes one write at a time
+	srv := hewntest.Start(t, hewntest.WithWriteWait(50*time.Millisecond))
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	oneOff := hewntest.Workout().Did(hewntest.Movement().Name("Pull Up"), hewntest.Reps(0, 8)).Build()
+	// And another write holding the writer
+	release := srv.HoldWriter(t)
+	before := srv.RowCounts(t)
+
+	// When they record a one-off, a session, a skip and a profile change
+	writes := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"record_workout", oneOff},
+		{"record_workout", hewntest.Week1Day1().Build()},
+		{"skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}},
+		{"update_profile", map[string]any{"units": "lb"}},
+	}
+	// Then each is busy, saying nothing changed and to retry
+	const busy = "busy: the server is busy with other writes. Nothing was changed. Next: retry in a few seconds"
+	for _, w := range writes {
+		if r := aaron.Call(t, w.tool, w.args); !r.IsError || r.Text != busy {
+			t.Errorf("%s while the writer is taken = %+v", w.tool, r)
+		}
+		// And its preview still answers: previews and reads don't wait for the writer
+		if r := aaron.Preview(t, w.tool, w.args); r.IsError {
+			t.Errorf("preview of %s while the writer is taken = %s", w.tool, r.Text)
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("busy writes changed row counts (-before +after):\n%s", diff)
+	}
+	// And the request log codes them busy, not internal
+	deadline := time.Now().Add(5 * time.Second)
+	for strings.Count(srv.Logs(), `"code":"busy"`) < len(writes) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := strings.Count(srv.Logs(), `"code":"busy"`); n != len(writes) {
+		t.Errorf("%d request lines coded busy, want %d", n, len(writes))
+	}
+	if strings.Contains(srv.Logs(), `"code":"internal"`) {
+		t.Errorf("a busy write was logged as internal:\n%s", srv.Logs())
+	}
+
+	// When the other write finishes and they send the one-off again, unchanged
+	release()
+	// Then it commits
+	if r := aaron.Call(t, "record_workout", oneOff); r.IsError {
+		t.Errorf("the one-off sent again = %s", r.Text)
 	}
 }

@@ -18,8 +18,11 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"github.com/thompson-ad/hewn/internal/training"
 )
 
 // DB is an open Hewn database.
@@ -102,15 +105,30 @@ func (db *DB) Read(ctx context.Context, fn func(*Tx) error) error {
 	return fn(&Tx{ctx: ctx, tx: stx})
 }
 
-// Write runs fn in a BEGIN IMMEDIATE transaction on the writer. It commits
-// when fn returns nil and rolls back otherwise, including on a panic, which
-// it re-raises. Write refuses to run inside another Write's context.
-func (db *DB) Write(ctx context.Context, fn func(*Tx) error) (err error) {
+// Write runs fn in a BEGIN IMMEDIATE transaction on the writer, waiting for
+// the writer as long as ctx allows. It commits when fn returns nil and rolls
+// back otherwise, including on a panic, which it re-raises. Write refuses to
+// run inside another Write's context.
+func (db *DB) Write(ctx context.Context, fn func(*Tx) error) error {
+	return db.WriteWithin(ctx, 0, fn)
+}
+
+// WriteWithin is Write, waiting at most wait for the writer, which takes one
+// write at a time (0 waits as long as ctx allows). A write that can't have it
+// in time is busy (training.Busy) and fn never runs. Only the wait is
+// bounded: once the write has the writer, its transaction runs under ctx
+// (decision 0050).
+func (db *DB) WriteWithin(ctx context.Context, wait time.Duration, fn func(*Tx) error) (err error) {
 	if ctx.Value(writeKey{}) != nil {
 		return ErrNestedWrite
 	}
 	ctx = context.WithValue(ctx, writeKey{}, true)
-	stx, err := db.writer.BeginTx(ctx, nil)
+	conn, err := db.acquireWriter(ctx, wait)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }() // after the rollback below: back to the pool
+	stx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin write: %w", err)
 	}
@@ -128,6 +146,27 @@ func (db *DB) Write(ctx context.Context, fn func(*Tx) error) (err error) {
 	}
 	committed = true
 	return nil
+}
+
+// acquireWriter takes the writer's one connection, waiting at most wait (0:
+// as long as ctx allows). Running out of the wait is busy; ctx ending first
+// is ctx's error.
+func (db *DB) acquireWriter(ctx context.Context, wait time.Duration) (*sql.Conn, error) {
+	actx := ctx
+	if wait > 0 {
+		var cancel context.CancelFunc
+		actx, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	conn, err := db.writer.Conn(actx)
+	switch {
+	case err == nil:
+		return conn, nil
+	case ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
+		return nil, training.Busy()
+	default:
+		return nil, fmt.Errorf("acquire the writer: %w", err)
+	}
 }
 
 // VacuumInto writes a consistent copy of the database to path, which must not
