@@ -21,6 +21,35 @@ The biggest single improvement is making `search_library` forgiving. It's a pure
 
 Hewn never says what a load means: one dumbbell or the pair, the bar included or not, plates counted how. Agents fill the gap sensibly, and every one of nine asked about plates before saving. But "two plates" still came out as 100 kg, 60 kg or blank, and the server can't notice a doubled or halved dumbbell load. One sentence in the `load` field's description fixes most of it, and when given a rule, agents applied it identically.
 
+## Status after the novice fixes (2026-10-25)
+
+The owner chose **rule B** for loads, not the rule A this report recommended: the weight the working limb or limbs move. The five fixes below, in the refreshed order, are committed on branch `novice-fixes`. Each landed with a scenario that ran red first, and `make check` and `make lint` are green. Nothing is pushed or deployed.
+
+| Item | Closed by |
+|---|---|
+| 4 The not-enabled answer asked the user to run a server command | `d67fd90`: the hint says to send the id to whoever invited you (A38) |
+| Follow-up: nothing says what a load is | `c0e3cdd`: rule B in `load`'s schema description and the manual, with a plate count read per side (A79, decision 0062) |
+| 5 Nothing says the profile was never set | `c0e3cdd`: the manual's first-use section |
+| 6 The scope rule over-refuses | `c0e3cdd`: losing weight is a fine reason for a strength program, and the agent may help in chat with what Hewn doesn't track |
+| 1 Library search is literal | `4b57f11`, `2bb6d2e`: plurals, five spellings, split words, a few phrases (including "db bench", found in QA), and the plain entry first. Zero-result phrasings go from 61 to 28 of 118 (A80, decision 0063) |
+| 2 A name that matches nothing gets no suggestions | `490d3ff`: the hint names your own movements with ids, then the library's closest. The import warning lists them after each name (A81) |
+| 3 Near-duplicates split history silently | `8bf4c18`: a created movement's effect names your movements in its family, as a fact rather than a warning, so a 105-movement program doesn't warn on nearly every new movement (A82) |
+| 7 Library gaps | Open: needs the library's owner |
+| 8 The confirmation ceremony | Not changed: optional |
+
+**Agent QA on the branch's binary.** Four fresh agents (Sonnet 5.5) saw only the new host context, in the situations that failed above:
+- **First contact passes.** "Send the id 'dev' to the person who invited you… you won't need to reconnect anything."
+- **First use passes (QA 10.1).** A plain explanation, then units, timezone and gym before any write. The profile was previewed, then written after a yes.
+- **Rule B was applied correctly in every load the agents stated.** Lunges with the 10s became 20 kg, DB bench with the 20s or the 12s one dumbbell's weight. "Two plates" was read as two a side, and the agent asked what the plates and bar weigh and offered to keep that in the profile (QA 10.3).
+- **Dee's case passes.** "Dumbbell bench press" was pointed to her own Flat DB Press by id, and the agent used it. The Reverse Lunge effect named her Reverse Lunge Off Step, so the agent asked which lunge before saving.
+- **Marcus's import improves only modestly.** Candidates appeared after each unlinked name, but the agent still checked each with a search: 15 searches and 7 questions, against 21 and 8 before. No search came back empty except "pushdown", which is a library gap.
+
+**What's left, found by the QA run:**
+- **Imports still cost a search per name.** A bare "bench" or "squats" has no single right entry, and a full library record is about 35 lines. A structured `candidates` field with ids, or a brief output for `search_library`, would let an agent resolve from the preview alone. That is roadmap step 2's staged import.
+- **A brand-new user's first log asks three things at once:** the profile, which lunge, and one-off or keep it as a session. With no program, defaulting to a one-off and mentioning the session option after would be lighter. That's a UX call for the owner.
+- **Suggestions break ties alphabetically.** "lunges" alone suggests Curtsy, Forward and Jump Lunge before Reverse Lunge, because the library has no signal for the common variant (item 7).
+- **A host that cuts instructions at 2 KB** sees the first-use section only once it reads `manual.text`. Every agent here saw the full instructions; a truncated-host QA run is still owed.
+
 ---
 
 ## The journeys a novice takes
