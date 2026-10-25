@@ -253,7 +253,7 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		"done as another movement": {hewntest.Week1Day1().Perf(map[string]any{"slot": 2, "status": "done", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
 			"invalid_input: performances[1].movement: Chin Up is not slot 2's movement (BB Bent Over Row)"},
 		"an unknown movement": {hewntest.Week1Day1().Added(hewntest.Movement().Name("Mystery Lift"), "other", hewntest.Sets(1, 5, 5)),
-			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry. Nothing was changed. Next: use {create: …} or a movement id`},
+			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry. Nothing was changed. Next: search_library may know it by another name; or use {create: …} or a movement id`},
 		"a created movement's name over 200 characters": {hewntest.Week1Day1().Added(hewntest.Movement().Create(strings.Repeat("x", 201)).RepUnit("reps").Laterality("bilateral"), "other", hewntest.Sets(1, 5, 5)),
 			"invalid_input: performances[6].movement.create.name: the name is 201 characters; the limit is 200"},
 	} {
@@ -2048,4 +2048,34 @@ func loadDescriptions(t *testing.T, schema json.RawMessage) []string {
 		walk(v)
 	}
 	return out
+}
+
+func TestA81_ANameThatMatchesNothingSuggestsTheClosest(t *testing.T) {
+	t.Parallel()
+	// Given a user new to the gym who has pressed dumbbells before, as Flat DB Press
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(hewntest.Movement().Name("Flat DB Press"), hewntest.Sets(3, 8, 20)).Build())
+	press := movementNamed(t, aaron, "Flat DB Press")
+
+	// When they log it in their own words, as a name that is neither one of their movements nor a library entry
+	res := aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Dumbbell Bench Press"), hewntest.Sets(3, 8, 20)).Build())
+
+	// Then nothing is written, and the hint names their own movement first, with its id, then the library's closest
+	want := `invalid_input: performances[0].movement.name: "Dumbbell Bench Press" matches none of your movements and no library entry. ` +
+		`Nothing was changed. Next: maybe your Flat DB Press (` + press.ID + `), or the library's `
+	if !res.IsError || !strings.HasPrefix(res.Text, want) {
+		t.Fatalf("result = %+v\nwant it to start %q", res, want)
+	}
+	if !strings.HasSuffix(res.Text, "pass the one meant as {id} or its exact {name}, or {create: …} for a new movement") {
+		t.Errorf("hint = %q", res.Text)
+	}
+
+	// When the name shares no word with anything
+	res = aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Mystery Lift"), hewntest.Sets(1, 5, 5)).Build())
+	// Then the hint points at the library search before creating a movement
+	if want := "Next: search_library may know it by another name; or use {create: …} or a movement id"; !res.IsError || !strings.HasSuffix(res.Text, want) {
+		t.Errorf("result = %+v\nwant it to end %q", res, want)
+	}
 }

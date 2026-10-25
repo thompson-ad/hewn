@@ -1028,7 +1028,7 @@ func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Erro
 	switch res.Status {
 	case ResolvedUnresolved:
 		return Movement{}, MovementTarget{}, Invalid("movement.name", fmt.Sprintf("%q matches none of your movements and no library entry", ref.Name)).
-			WithHint("use {create: …} or a movement id")
+			WithHint(unmatchedHint(ref.Name, p.ms, p.lib))
 	case ResolvedLibraryNew, ResolvedUnlinkedNew:
 		if p.planned == nil {
 			p.planned = map[string]int{}

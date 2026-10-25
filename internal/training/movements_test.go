@@ -48,6 +48,9 @@ func TestMatchesQuery(t *testing.T) {
 		{"dumbbell", []string{"Barbell Curl"}, false},
 		{"pull downs", []string{"Pull Up"}, false},
 		{"squats", []string{"Split Lunge"}, false},
+		{"dumb", []string{"Dumbbell RDL"}, true}, // a name's words still match as written, so matches only widen
+		{"bar", []string{"Barbell Back Squat"}, true},
+		{"later", []string{"Lateral Lunge"}, true},
 	}
 	for _, tt := range tests {
 		if got := MatchesQuery(tt.query, tt.names...); got != tt.want {

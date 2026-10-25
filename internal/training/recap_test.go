@@ -267,7 +267,7 @@ func TestPlanWorkoutSlotsAndMovements(t *testing.T) {
 		{"a negative slot", plus(PerformanceIn{Slot: -1, Status: Dropped, Reason: Time}),
 			"invalid_input: performances[4].slot: there is no slot -1: the session has slots 1–4"},
 		{"an unresolved name", plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Mystery Lift"}, Reason: Other, Sets: tenReps}),
-			`invalid_input: performances[4].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+			`invalid_input: performances[4].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: search_library may know it by another name; or use {create: …} or a movement id`},
 		{"an id of another kind", plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: "wo_" + strings.Repeat("0", 26)}, Reason: Other, Sets: tenReps}),
 			"invalid_input: performances[4].movement.id: expected a movement id (mov_…), got wo_…"},
 		{"an id that is not the user's", plus(PerformanceIn{Status: Added, Movement: &MovementRef{ID: NewID(KindMovement)}, Reason: Other, Sets: tenReps}),

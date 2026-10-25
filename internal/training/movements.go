@@ -39,10 +39,7 @@ func MatchesQuery(query string, names ...string) bool {
 		return true
 	}
 	for _, name := range names {
-		w := matchWords(name)
-		for i := range len(w) - 1 {
-			w = append(w, w[i]+w[i+1])
-		}
+		w := nameWords(name)
 		if len(w) > 0 && slices.ContainsFunc(qs, func(q []string) bool { return allBegin(q, w) }) {
 			return true
 		}
@@ -68,6 +65,17 @@ var (
 	spellings    = map[string]string{"dumbbell": "db", "barbell": "bb", "lateral": "lat", "kb": "kettlebell", "flye": "fly"}
 	queryPhrases = strings.NewReplacer("romanian deadlift", "rdl", "overhead press", "shoulder press", "military press", "shoulder press")
 )
+
+// nameWords is a name's words as a query word may begin them: as matching
+// reads them, each with the next joined on, and as written, so "dumb" still
+// begins Dumbbell and matches only widen.
+func nameWords(name string) []string {
+	w := matchWords(name)
+	for i := range len(w) - 1 {
+		w = append(w, w[i]+w[i+1])
+	}
+	return append(w, words(name)...)
+}
 
 // matchWords is s's words as matching reads them: singular, and spelled as
 // the library spells them.
