@@ -86,6 +86,7 @@ type ImportPlan struct {
 	UniqueNames            int              `json:"unique_names" jsonschema:"distinct exercise names in the document"`
 	Resolved               ResolvedCounts   `json:"resolved" jsonschema:"how the distinct names resolved"`
 	Unlinked               []string         `json:"unlinked" jsonschema:"names that will become movements linked to no library entry"`
+	Candidates             []NameCandidates `json:"candidates" jsonschema:"for each name that matches none of the user's movements and no library entry, in the document's order, what it most likely means; a name a resolution makes unlinked is not listed"`
 	AliasesToAdd           int              `json:"aliases_to_add" jsonschema:"document names that will become new aliases of the movements they resolved to"`
 	ResumeAt               SessionOut       `json:"resume_at" jsonschema:"the session the user resumes at"`
 	SessionsMarkedComplete int              `json:"sessions_marked_complete" jsonschema:"sessions before the resume point, which count as completed"`
@@ -364,6 +365,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		UniqueNames:            len(names),
 		Resolved:               counts,
 		Unlinked:               unlinked,
+		Candidates:             []NameCandidates{},
 		AliasesToAdd:           len(imp.Aliases),
 		ResumeAt:               resume.SessionOut,
 		SessionsMarkedComplete: resume.Ordinal - 1,
@@ -388,7 +390,8 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	imp.Warnings = append([]string{}, req.ParseWarnings...)
 	listed := make([]string, len(unresolved))
 	for i, n := range unresolved {
-		listed[i] = withClosest(n, ms, lib)
+		imp.Plan.Candidates = append(imp.Plan.Candidates, closestCandidates(n, ms, lib))
+		listed[i] = withClosest(imp.Plan.Candidates[i])
 	}
 	switch len(unresolved) {
 	case 0:

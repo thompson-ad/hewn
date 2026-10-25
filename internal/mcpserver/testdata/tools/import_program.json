@@ -224,6 +224,120 @@
             "description": "document names that will become new aliases of the movements they resolved to",
             "type": "integer"
           },
+          "candidates": {
+            "description": "for each name that matches none of the user's movements and no library entry, in the document's order, what it most likely means; a name a resolution makes unlinked is not listed",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "description": "library entries it may mean, closest first, apart from any a listed movement links to; empty when none is close",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equipment": {
+                        "description": "everything the movement needs",
+                        "items": {
+                          "enum": [
+                            "back_extension_bench",
+                            "band",
+                            "barbell",
+                            "bench",
+                            "bodyweight",
+                            "box",
+                            "cable",
+                            "dip_station",
+                            "dumbbell",
+                            "ez_bar",
+                            "ghd",
+                            "kettlebell",
+                            "machine",
+                            "preacher_bench",
+                            "pull_up_bar",
+                            "rack",
+                            "smith_machine",
+                            "trap_bar",
+                            "trx"
+                          ],
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "id": {
+                        "description": "the library entry's id",
+                        "type": "string"
+                      },
+                      "laterality": {
+                        "description": "unilateral movements are recorded per side",
+                        "enum": [
+                          "bilateral",
+                          "unilateral",
+                          "alternating"
+                        ],
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "the library entry's name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "equipment",
+                      "laterality"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "movements": {
+                  "description": "the user's movements it may mean, by name or alias, closest first; empty when none is close",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "description": "the movement's id",
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "the movement's name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "name": {
+                  "description": "the name as the document writes it",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "movements",
+                "library"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "movements_created": {
             "additionalProperties": false,
             "description": "movements the import created",
@@ -409,6 +523,7 @@
           "unique_names",
           "resolved",
           "unlinked",
+          "candidates",
           "aliases_to_add",
           "resume_at",
           "sessions_marked_complete",

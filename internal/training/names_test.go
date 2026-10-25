@@ -286,3 +286,42 @@ func TestClosest(t *testing.T) {
 		})
 	}
 }
+
+func TestClosestCandidates(t *testing.T) {
+	t.Parallel()
+	lib, _ := LoadLibrary()
+	ms := Movements{
+		List:    []Movement{{ID: "mov_press", Name: "Flat DB Press", LibraryID: "flat-db-press", RepUnit: Reps, Laterality: Bilateral}},
+		Aliases: map[string]string{"flat db press": "mov_press"},
+	}
+	bench := []Equipment{"barbell", "bench", "rack"}
+	tests := []struct {
+		name string
+		want NameCandidates
+	}{
+		// what Closest finds, the user's with ids, the library's with what tells them apart
+		{"Dumbbell Bench Press", NameCandidates{Name: "Dumbbell Bench Press",
+			Movements: []MovementName{{ID: "mov_press", Name: "Flat DB Press"}},
+			Library: []LibraryCandidate{
+				{ID: "decline-db-press", Name: "Decline DB Press", Equipment: []Equipment{"bench", "dumbbell"}, Laterality: Bilateral},
+				{ID: "decline-bb-bench-press", Name: "Decline BB Bench Press", Equipment: bench, Laterality: Bilateral},
+				{ID: "flat-bb-bench-press", Name: "Flat BB Bench Press", Equipment: bench, Laterality: Bilateral},
+			}}},
+		// a unilateral entry says so
+		{"db rows", NameCandidates{Name: "db rows", Movements: []MovementName{}, Library: []LibraryCandidate{
+			{ID: "3-point-db-row", Name: "3-Point DB Row", Equipment: []Equipment{"dumbbell"}, Laterality: Unilateral},
+			{ID: "bent-over-db-row", Name: "Bent Over DB Row", Equipment: []Equipment{"dumbbell"}, Laterality: Bilateral},
+			{ID: "incline-lying-db-row", Name: "Incline Lying DB Row", Equipment: []Equipment{"bench", "dumbbell"}, Laterality: Bilateral},
+		}}},
+		// nothing close: empty lists, never null
+		{"Mystery Lift", NameCandidates{Name: "Mystery Lift", Movements: []MovementName{}, Library: []LibraryCandidate{}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, closestCandidates(tt.name, ms, lib)); diff != "" {
+				t.Errorf("closestCandidates(%q) (-want +got):\n%s", tt.name, diff)
+			}
+		})
+	}
+}

@@ -108,8 +108,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   Exercise and "Sets × Reps" columns. Prescriptions look like "3 × 8–10" or "2 × 30–45 s". Without week
   headers, the days form a rotation in day order. Keep exercise names exactly as written. Leave out
   link-only columns such as demo videos: each movement's demo link comes from the library. The preview
-  lists names that would become unlinked movements: search the library for them and pass resolutions, or
-  ask the user.
+  lists names that would become unlinked movements, and its candidates give each one's closest movements
+  and library entries with their ids: pass the one meant as a resolution, search the library only for a
+  name whose candidates don't fit, or ask the user.
 - The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
   reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
   program is too long, import a block of weeks now and the next block later, with resume_at at that block's

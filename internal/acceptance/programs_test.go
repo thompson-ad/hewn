@@ -40,15 +40,35 @@ type importPlan struct {
 		LibraryNew      int `json:"library_new"`
 		UnlinkedNew     int `json:"unlinked_new"`
 	} `json:"resolved"`
-	Unlinked               []string `json:"unlinked"`
-	AliasesToAdd           int      `json:"aliases_to_add"`
-	ResumeAt               session  `json:"resume_at"`
-	SessionsMarkedComplete int      `json:"sessions_marked_complete"`
+	Unlinked               []string         `json:"unlinked"`
+	Candidates             []nameCandidates `json:"candidates"`
+	AliasesToAdd           int              `json:"aliases_to_add"`
+	ResumeAt               session          `json:"resume_at"`
+	SessionsMarkedComplete int              `json:"sessions_marked_complete"`
 	Replaces               *struct {
 		ID                string `json:"id"`
 		Title             string `json:"title"`
 		CompletedSessions int    `json:"completed_sessions"`
 	} `json:"replaces"`
+}
+
+// nameCandidates is what an import plan says an unmatched name may mean.
+type nameCandidates struct {
+	Name      string             `json:"name"`
+	Movements []movementName     `json:"movements"`
+	Library   []libraryCandidate `json:"library"`
+}
+
+type movementName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type libraryCandidate struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Equipment  []string `json:"equipment"`
+	Laterality string   `json:"laterality"`
 }
 
 type importPreview struct {
@@ -1203,5 +1223,61 @@ func TestA81_AnImportsUnlinkedNamesComeWithTheClosestEntries(t *testing.T) {
 	}
 	if strings.Contains(unlinked, "Mystery Lift (") {
 		t.Errorf("Mystery Lift has candidates: %q", unlinked)
+	}
+}
+
+func TestA83_AnImportsUnmatchedNamesCarryTheirCandidatesWithIds(t *testing.T) {
+	t.Parallel()
+	// Given a user new to the gym who has pressed dumbbells before, as Flat DB Press,
+	// and a plan in their own words
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(hewntest.Movement().Name("Flat DB Press"), hewntest.Sets(3, 8, 20)).Build())
+	press := movementNamed(t, aaron, "Flat DB Press")
+	md := hewntest.Program().Day(1, "Full Body").Slot("Squats", "4 × 8").Slot("Dumbbell Bench Press", "3 × 10").Slot("Mystery Lift", "3 × 5").Markdown()
+
+	// When they preview its import
+	var pre importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
+
+	// Then the plan says, for each name that matches nothing and in the document's order, what it most likely
+	// means: their own movements with ids, then library entries with ids, equipment and laterality.
+	// A name with nothing close has empty lists
+	bench := []string{"barbell", "bench", "rack"}
+	want := []nameCandidates{
+		{Name: "Squats", Movements: []movementName{}, Library: []libraryCandidate{
+			{ID: "goblet-squat", Name: "Goblet Squat", Equipment: []string{"dumbbell"}, Laterality: "bilateral"},
+			{ID: "hack-squat", Name: "Hack Squat", Equipment: []string{"machine"}, Laterality: "bilateral"},
+			{ID: "barbell-back-squat", Name: "Barbell Back Squat", Equipment: []string{"barbell", "rack"}, Laterality: "bilateral"},
+		}},
+		{Name: "Dumbbell Bench Press", Movements: []movementName{{ID: press.ID, Name: "Flat DB Press"}}, Library: []libraryCandidate{
+			{ID: "decline-db-press", Name: "Decline DB Press", Equipment: []string{"bench", "dumbbell"}, Laterality: "bilateral"},
+			{ID: "decline-bb-bench-press", Name: "Decline BB Bench Press", Equipment: bench, Laterality: "bilateral"},
+			{ID: "flat-bb-bench-press", Name: "Flat BB Bench Press", Equipment: bench, Laterality: "bilateral"},
+		}},
+		{Name: "Mystery Lift", Movements: []movementName{}, Library: []libraryCandidate{}},
+	}
+	if diff := cmp.Diff(want, pre.Record.Candidates); diff != "" {
+		t.Fatalf("candidates (-want +got):\n%s", diff)
+	}
+
+	// When they preview again, resolving names with ids taken from the candidates alone,
+	// and making Mystery Lift a new movement on purpose
+	resolutions := []map[string]any{
+		{"name": "Squats", "movement": map[string]any{"create": map[string]any{"library_id": pre.Record.Candidates[0].Library[0].ID}}},
+		{"name": "Dumbbell Bench Press", "movement": map[string]any{"id": pre.Record.Candidates[1].Movements[0].ID}},
+		{"name": "Mystery Lift", "movement": map[string]any{"create": map[string]any{}}},
+	}
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md, "resolutions": resolutions}), &pre)
+
+	// Then the squats link to Goblet Squat and the press is theirs; a name made unlinked on purpose
+	// has no candidates, so the list is empty, and no warning lists unmatched names
+	if r := pre.Record.Resolved; r.Alias != 1 || r.LibraryNew != 1 || r.UnlinkedNew != 1 {
+		t.Errorf("resolved = %+v, want 1 by id, 1 from the library, 1 unlinked", r)
+	}
+	if pre.Record.Candidates == nil || len(pre.Record.Candidates) != 0 {
+		t.Errorf("candidates = %#v, want an empty list", pre.Record.Candidates)
+	}
+	if slices.ContainsFunc(pre.Warnings, func(w string) bool { return strings.Contains(w, "match none") }) {
+		t.Errorf("warnings = %q, want none about unmatched names", pre.Warnings)
 	}
 }
