@@ -1970,3 +1970,82 @@ func TestA76_AKeyIsUpTo100LettersDigitsUnderscoresOrHyphens(t *testing.T) {
 		t.Errorf("a 100-character key: %s", res.Text)
 	}
 }
+
+func TestA79_ALoadSaysWhatItWeighs(t *testing.T) {
+	t.Parallel()
+	// Given a connected client: a novice's "lunges with the 10s" or "two plates" is a number only once
+	// something says which number, and every host loads the tool schemas, even one that cuts the instructions
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When it reads the set's load in every tool that takes or returns sets
+	descriptions := map[string][]string{}
+	for _, raw := range aaron.Tools(t) {
+		var tool struct {
+			Name         string          `json:"name"`
+			InputSchema  json.RawMessage `json:"inputSchema"`
+			OutputSchema json.RawMessage `json:"outputSchema"`
+		}
+		if err := json.Unmarshal(raw, &tool); err != nil {
+			t.Fatal(err)
+		}
+		descriptions[tool.Name] = append(loadDescriptions(t, tool.InputSchema), loadDescriptions(t, tool.OutputSchema)...)
+	}
+
+	// Then each says it is the weight the working limb or limbs move: one dumbbell when each arm moves its own,
+	// every dumbbell together when the legs or hips move them, a barbell with its bar, a machine's plates added
+	for _, name := range []string{"record_workout", "update_workout", "get_workout", "get_progression", "get_next_session"} {
+		if len(descriptions[name]) == 0 {
+			t.Errorf("%s has no set load", name)
+		}
+		for _, d := range descriptions[name] {
+			for _, want := range []string{"the weight the working limb or limbs move", "one dumbbell or kettlebell when each arm moves its own",
+				"every dumbbell or kettlebell together when the legs or hips move them", "a barbell with its bar and plates", "a plate-loaded machine's plates"} {
+				if !strings.Contains(d, want) {
+					t.Errorf("%s: load %q lacks %q", name, d, want)
+				}
+			}
+		}
+	}
+
+	// And the manual says how to read a plate count and what to ask once
+	for _, want := range []string{"never a count of plates or a pin number", "a plate count on a bar is per side",
+		"offer to keep it in the profile under that gym"} {
+		if !strings.Contains(aaron.Instructions(), want) {
+			t.Errorf("the manual lacks %q", want)
+		}
+	}
+}
+
+// loadDescriptions finds the description of every "load" property in a schema: a set's, wherever it nests.
+func loadDescriptions(t *testing.T, schema json.RawMessage) []string {
+	t.Helper()
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if props, ok := v["properties"].(map[string]any); ok {
+				if load, ok := props["load"].(map[string]any); ok {
+					if d, ok := load["description"].(string); ok && props["load_unit"] != nil {
+						out = append(out, d)
+					}
+				}
+			}
+			for _, x := range v {
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	if len(schema) > 0 {
+		var v any
+		if err := json.Unmarshal(schema, &v); err != nil {
+			t.Fatal(err)
+		}
+		walk(v)
+	}
+	return out
+}

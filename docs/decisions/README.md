@@ -84,3 +84,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0059](0059-smaller-review-fixes.md) | Smaller review fixes: free text may hold a carriage return, an import strips only known tags, and a key's result is a 7-day copy |
 | [0060](0060-lists-page-and-a-duplicate-shares-a-movement.md) | The movement list pages with an offset, and a one-off is a duplicate only when it shares a movement |
 | [0061](0061-hardening-plan-retired.md) | The hardening plan is retired, its ledger complete |
+| [0062](0062-a-load-is-what-the-working-limb-moves.md) | A load is the weight the working limb or limbs move, and a new user is asked the basics first |

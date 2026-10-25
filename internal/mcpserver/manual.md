@@ -28,6 +28,12 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A set the user can't remember: record it with no load and a note.
 - Bodyweight movements: load is external load — omit or 0 when unloaded, positive when added, negative
   when assisted. If no bodyweight entry exists, record the load anyway and tell the user.
+- A load is a weight, never a count of plates or a pin number: the weight the working limb or limbs move.
+  One dumbbell's weight when each arm moves its own ("db bench with the 20s" is 20), every dumbbell together
+  when the legs or hips move them ("lunges with the 10s" is 20). A barbell load is the bar and its plates, and
+  a plate count on a bar is per side, as gyms say it: "two plates" on a 20 kg bar with 20 kg plates is 100. A
+  plate-loaded machine's load is the plates added. If the user speaks in plates or pins, ask once what they
+  weigh, and offer to keep it in the profile under that gym.
 - Workout notes stay on the workout. Only standing rules belong in the profile. Keep the profile condensed:
   rewrite it rather than appending indefinitely. If a note recurs across workouts, ask whether it belongs
   in the profile.
@@ -38,6 +44,13 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A recap sent with program_id is refused if another program became active since its preview: preview
   again. A correction or delete sent with expected_updated_at is refused if the workout changed since you
   fetched it: fetch it again and preview again.
+
+## First use
+- If the profile body is empty and its timezone is UTC, the user is probably new. Say in a sentence or two what
+  Hewn does: they ask you for the next session before training and tell you how it went after, and you record it
+  once they confirm. Then, before the first write, ask for their units, their timezone and where they train,
+  and keep them in the profile. Until then loads default to kg, and dates to today in UTC, which is already
+  tomorrow during an evening in the Americas.
 
 ## The two moments
 1. Session read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
@@ -75,8 +88,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A skip counts for the current pass only. Ask first, as always.
 
 ## Building a program or a one-off
-- Only when the user asks, and only for strength or hypertrophy. Decline running, conditioning and other
-  goals: Hewn tracks strength and hypertrophy.
+- Only when the user asks, and only for strength or hypertrophy. Losing weight or toning up are fine reasons for
+  one. Hewn doesn't build or track running, conditioning or other goals: say so plainly, and help with them in
+  chat without Hewn if the user wants.
 - Use library movements only. Find them with search_library (movement_pattern, family, uses_equipment, and
   available_equipment from the gym in the profile) and write each name exactly as the library does. The
   import preview's unlinked list must be empty before you show it.

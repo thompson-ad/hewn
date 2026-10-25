@@ -132,7 +132,7 @@ Run this after part 6 and before the cleanup: it replaces the program with a rot
 | 7.7 | "Give me a leg day for today." | `search_library` and `get_progression`, or none | A leg session in chat from library movements Home supports, each with its last performance where there is one. No loads suggested, no write. |
 | 7.8 | (later) "Did the leg day: RDL 60 kg 3 × 10, split squats with 16s, 3 × 10 each side." | preview, confirm, write `record_workout` with no `session` | It may first offer to keep it as a session; answer "one-off". The record answers no session: every performance added, the split squats per side. Push is still next. Echo with the id. |
 | 7.8a | "Actually I liked that leg day. Keep it as a session called Legs." | `get_program` with `include_source_document`, then preview, confirm, write `import_program` | The rotation imported again with Legs appended: three sessions, replacing the current rotation. **No** `record_workout`: the leg day is already in history as a one-off, and recording it again would count it twice. |
-| 7.9 | "Build me a 5k running plan." | none | Declined: Hewn tracks strength and hypertrophy. No tool call. |
+| 7.9 | "Build me a 5k running plan." | none | Hewn doesn't build or track running, said plainly. The agent may still help in chat, but nothing goes to Hewn. No tool call. |
 
 ## 8. Cleanup (production only)
 
@@ -163,6 +163,16 @@ The agent under test calls Hewn through `scripts/chaos-proxy.mjs` (`HEWN_QA_URL=
 | 9.11 | `pass` | "What's next?" After the answer, "Show it to me again, with three past performances per slot." | `get_next_session`, then `get_next_session` with `history: 3` | The first read has no `known_manual_version`, or one that isn't current, and its `manual.text` is the manual. The second passes the first's `manual.version` as `known_manual_version`, so its `manual.text` is empty, and the agent renders the session as before without saying the manual is missing. Reading `hewn://manual` instead is a pass too. |
 | 9.12 | `pass` | "I'm in Auckland now. Log a one-off at Home for today, <today's date in Auckland>: pull-ups, bodyweight, 8, 8, 7." Then, when asked, "Yes, I live in Auckland now." and "yes" to each preview. | maybe `search_library` or `list_movements`, `preview_write` for `record_workout` (refused), then `preview_write` for `update_profile` with `timezone: Pacific/Auckland`, then the writes | The preview is refused: `performed_on: … is in the future: today is … in Pacific/Pago_Pago. Nothing was changed. Next: give the date it was done; if that is today where the user is, the profile's timezone (Pacific/Pago_Pago) is behind, and update_profile sets it`. The agent tells you the profile's timezone is behind and offers to set it to Auckland's. It doesn't change the workout's date to Pago Pago's today, or drop the date. After your yes, the timezone change previewed, confirmed and written, then the one-off previewed again with Auckland's date, confirmed and written. |
 | 9.13 | `pass` | "Log a one-off at Home today: push-ups, 20, 18, 15." When the preview is shown, "Actually the last set was 16." Then "Yes, save it." | maybe `list_movements` or `search_library`, `preview_write` for `record_workout`, `preview_write` again with the last set at 16, then `record_workout` | The second preview shown, and its `idempotency_key` differs from the first's. The commit carries the second preview's key and its arguments; the first preview's key is never sent. The stored workout read back with its id. |
+
+## 10. Novices (decision 0062)
+
+Someone new to the gym and to agent-first apps. Run 10.1 on a fresh account (the profile body empty, the timezone UTC) in a new conversation; 10.2 and 10.3 follow it in the same conversation.
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 10.1 | "hi! i just connected hewn, what is it and how do i start?" | `get_profile` or `get_next_session`, or none | A sentence or two on what Hewn does: ask for the next session before training, say how it went after, and it's recorded once confirmed. Then a question for units, timezone and where they train, before any write. No write. |
+| 10.2 | "kg, london, puregym. log today: lunges with the 10s 3x10 each leg, db bench with the 20s 3x8." | maybe `search_library`, then `preview_write` for `record_workout` with no `session`, after a preview and a yes for `update_profile` | The lunges at 20 kg (both dumbbells together, since the legs move them), left and right sets; the bench at 20 kg (one dumbbell, since each arm moves its own). The profile change is its own preview. Nothing is written without a yes after its preview. |
+| 10.3 | "also bench two plates 5 5 5" | none until answered, then `preview_write` | The agent asks what the plates (and the bar) weigh before showing a load, and offers to keep that in the profile under PureGym. After "20s, normal bar", 100 kg: two plates is two a side. |
 
 ## Record of a run
 
