@@ -34,7 +34,7 @@ The owner chose **rule B** for loads, not the rule A this report recommended: th
 | 1 Library search is literal | `4b57f11`, `2bb6d2e`: plurals, five spellings, split words, a few phrases (including "db bench", found in QA), and the plain entry first. Zero-result phrasings go from 61 to 28 of 118 (A80, decision 0063) |
 | 2 A name that matches nothing gets no suggestions | `490d3ff`: the hint names your own movements with ids, then the library's closest. The import warning lists them after each name (A81) |
 | 3 Near-duplicates split history silently | `8bf4c18`: a created movement's effect names your movements in its family, as a fact rather than a warning, so a 105-movement program doesn't warn on nearly every new movement (A82) |
-| 7 Library gaps | Open: needs the library's owner |
+| 7 Library gaps | Partly closed by #30 (decision 0066): Tricep Pushdown, Machine Assisted Pull Up, Pec Deck Fly, Glute Bridge, DB Walking Lunge, Dead Bug and Bird Dog, without demo videos. Still open: a common name per entry, and phrasings such as "machine fly", "cable pushdown" and "ohp" |
 | 8 The confirmation ceremony | Decision 0065: a manual rule previews every write one answer needs together, so one yes covers them (A53 keeps it in the head) |
 | 9 Smaller things | Decision 0065: a one-off's `status` is optional (A47), `search_library` takes `offset` (A78), and the import-date warning says "added to Hewn on" (A66). `gym` is still required, `{create}` still fails one field at a time, and there is no `skill_demand` filter |
 
@@ -46,10 +46,10 @@ The owner chose **rule B** for loads, not the rule A this report recommended: th
 - **Marcus's import improves only modestly.** Candidates appeared after each unlinked name, but the agent still checked each with a search: 15 searches and 7 questions, against 21 and 8 before. No search came back empty except "pushdown", which is a library gap.
 
 **What's left, found by the QA run:**
-- **Imports still cost a search per name.** A bare "bench" or "squats" has no single right entry, and a full library record is about 35 lines. A structured `candidates` field with ids, or a brief output for `search_library`, would let an agent resolve from the preview alone. That is roadmap step 2's staged import. *Since then:* the import plan carries `candidates` with ids, equipment and laterality, and the manual says to search only for a name none of them fits (decision 0064). The same plan with a fresh agent took 7 searches and 4 questions, against 15 and 7, and every name was linked on the second preview.
-- **A brand-new user's first log asks three things at once:** the profile, which lunge, and one-off or keep it as a session. With no program, defaulting to a one-off and mentioning the session option after would be lighter. That's a UX call for the owner. *Since then:* the owner chose it, and with no program a first log is a one-off, with the session option mentioned after the read-back (decision 0065).
+- ~~Imports still cost a search per name.~~ Closed by #29 (decision 0064): an import's preview carries each unmatched name's candidates with ids, and a fresh agent made 7 searches on the 15-name plan, against 15.
+- ~~A brand-new user's first log asks three things at once.~~ Closed by #31 (decision 0065): with no program, a first log is a one-off and keeping it as a session is offered after, and one yes covers previews shown together.
 - **Suggestions break ties alphabetically.** "lunges" alone suggests Curtsy, Forward and Jump Lunge before Reverse Lunge, because the library has no signal for the common variant (item 7).
-- **A host that cuts instructions at 2 KB** sees the first-use section only once it reads `manual.text`. Every agent here saw the full instructions; a truncated-host QA run is still owed.
+- ~~A host that cuts instructions at 2 KB~~ Tested on the combined build of #30 and #31: an agent whose host kept only the first 2,048 bytes read the full manual from `get_next_session` before writing, did first use, applied rule B, logged a one-off without asking and took one yes for two previews shown together. An independent judge passed all 12 criteria across that run and a library run, and all 3 writes matched their previews.
 
 ---
 
