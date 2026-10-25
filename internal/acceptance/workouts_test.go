@@ -229,7 +229,8 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		"Swaps slot 1 Pull Up for Chin Up (equipment_busy)",
 		"Drops slot 5 Cable Face Pulls (time)",
 		"Adds Plank (preference)",
-		"Creates movement Plank (linked to library plank)",
+		"Creates movement Plank (linked to library plank), in the plank family with your Plank - Long Lever (" +
+			movementNamed(t, aaron, "Plank - Long Lever").ID + ") and Plank - With Shoulder Tap (" + movementNamed(t, aaron, "Plank - With Shoulder Tap").ID + ")",
 		"Next session becomes Week 1 Day 2",
 	}
 	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" {
@@ -1283,7 +1284,8 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 		"Updates workout " + oneOff.ID + ": a one-off workout on 2026-10-12 at Home",
 		"Changes added Flat BB Bench Press: set 3 7 → 8",
 		"Adds Plank",
-		"Creates movement Plank (linked to library plank)",
+		"Creates movement Plank (linked to library plank), in the plank family with your Plank - Long Lever (" +
+			movementNamed(t, aaron, "Plank - Long Lever").ID + ") and Plank - With Shoulder Tap (" + movementNamed(t, aaron, "Plank - With Shoulder Tap").ID + ")",
 	}
 	if diff := cmp.Diff(want, updated.Effects); diff != "" {
 		t.Errorf("effects (-want +got):\n%s", diff)
@@ -2077,5 +2079,34 @@ func TestA81_ANameThatMatchesNothingSuggestsTheClosest(t *testing.T) {
 	// Then the hint points at the library search before creating a movement
 	if want := "Next: search_library may know it by another name; or use {create: …} or a movement id"; !res.IsError || !strings.HasSuffix(res.Text, want) {
 		t.Errorf("result = %+v\nwant it to end %q", res, want)
+	}
+}
+
+func TestA82_ANewMovementInAFamilyTheUserTrainsSaysSo(t *testing.T) {
+	t.Parallel()
+	// Given a user whose coach's plan gave them Reverse Lunge Off Step, with history
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(hewntest.Movement().Name("Reverse Lunge Off Step"), hewntest.Sets(2, 10, 6).PerSide()).Build())
+	offStep := movementNamed(t, aaron, "Reverse Lunge Off Step")
+
+	// When they log "reverse lunges", which is the library's plain Reverse Lunge, a movement they don't have yet
+	var pre workoutPreview
+	aaron.Decode(t, "preview_write", map[string]any{"tool": "record_workout", "arguments": hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Reverse Lunge"), hewntest.Holds(3, 10).PerSide()).Build()}, &pre)
+
+	// Then the preview still creates it, and its effect says it joins a family they already train, naming the
+	// movement and its id, so a novice who means the same lift can keep its history in one place. It is a fact,
+	// not a warning: a program of many movements covers most families
+	want := "Creates movement Reverse Lunge (linked to library reverse-lunge), in the lunge family with your Reverse Lunge Off Step (" + offStep.ID + ")"
+	if !slices.Contains(pre.Effects, want) || len(pre.Warnings) != 0 {
+		t.Errorf("effects = %q, warnings = %q\nwant effect %q", pre.Effects, pre.Warnings, want)
+	}
+
+	// When they log a movement in a family they don't train
+	aaron.Decode(t, "preview_write", map[string]any{"tool": "record_workout", "arguments": hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Goblet Squat"), hewntest.Sets(3, 10, 16)).Build()}, &pre)
+	// Then its effect names no family
+	if !slices.Contains(pre.Effects, "Creates movement Goblet Squat (linked to library goblet-squat)") {
+		t.Errorf("effects = %q", pre.Effects)
 	}
 }

@@ -327,7 +327,7 @@ func TestPlanWorkoutPlansCreations(t *testing.T) {
 		"Adds Plank - Kneeling (pain)",
 		"Creates movement Push Up (linked to library push-up)",
 		"Creates movement Sled Push (unlinked)",
-		"Creates movement Plank - Kneeling (linked to library plank-kneeling)",
+		"Creates movement Plank - Kneeling (linked to library plank-kneeling), in the plank family with your Plank (" + plank.ID + ")",
 		"Next session becomes Week 1 Day 2",
 	}
 	if diff := cmp.Diff(wantEffects, p.Effects); diff != "" {
@@ -776,6 +776,9 @@ func TestPlanWorkoutEffects(t *testing.T) {
 	inactive.Program.Active = false
 
 	unreasoned := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}})
+	// A movement created in a library family the user trains (decision 0063): a novice's near-duplicate, said as a fact
+	sibling := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "D Handle Pull Up"}, Sets: tenReps})
+	unlinked := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "Pull Thing", RepUnit: Reps, Laterality: Bilateral}}, Sets: tenReps})
 
 	tests := []struct {
 		name string
@@ -798,6 +801,14 @@ func TestPlanWorkoutEffects(t *testing.T) {
 			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "The program becomes complete",
 		}},
 		{"an inactive program has no next", inactive, []string{"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1"}},
+		{"a created movement names the user's movements in its family", recap(sibling), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds D Handle Pull Up",
+			"Creates movement D Handle Pull Up (linked to library d-handle-pull-up), in the pull_up family with your Chin Up (" + chinUp.ID + ") and Pull Up (" + pullUp.ID + ")",
+			"Next session becomes Week 1 Day 2",
+		}},
+		{"an unlinked movement has no family", recap(unlinked), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds Pull Thing", "Creates movement Pull Thing (unlinked)", "Next session becomes Week 1 Day 2",
+		}},
 		{"added work with no reason gives none", recap(unreasoned), []string{
 			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds Plank", "Next session becomes Week 1 Day 2",
 		}},

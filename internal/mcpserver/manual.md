@@ -61,6 +61,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
    the session still in context: one performance per slot (done, swapped or dropped with a reason) plus
    any added work, with actual reps or seconds and external load, per side for unilateral movements.
    If anything is ambiguous, ask before showing a record. Then preview, show, confirm, write, read back.
+   When a preview creates a movement, its effect names any of the user's movements in the same library family;
+   if the user's words could mean one of those, ask which, and preview again with its id if so.
    If what they did doesn't answer that session, it is an off-plan workout.
 
 ## Off-plan workouts
