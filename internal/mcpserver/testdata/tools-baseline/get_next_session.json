@@ -5,20 +5,24 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.",
+  "description": "Session read. Returns the next session to train (or a requested one) with each slot's movement, sets and rep/seconds range, demo link, and the last performances per side with the gym they were done at, plus the user's profile and the Hewn manual, whose text is left out when known_manual_version is its version. Returns facts only and never suggests loads. It does not check equipment against a gym; search_library filters the library by available_equipment and family for that. Not for building or editing programs.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
       "history": {
-        "description": "how many last performances to return per slot, 1–5; default 2",
+        "description": "how many last performances to return per slot, 1–5; 0 or omitted: 2",
         "type": "integer"
+      },
+      "known_manual_version": {
+        "description": "the manual.version of a manual already read; when it is the current version, manual.text is empty",
+        "type": "string"
       },
       "session": {
         "additionalProperties": false,
         "description": "a session to read instead of the next one, by ordinal or by week and day",
         "properties": {
           "day": {
-            "description": "the session's day within its week; give with week",
+            "description": "the session's day within its week, from 1; give with week",
             "type": "integer"
           },
           "ordinal": {
@@ -26,7 +30,7 @@
             "type": "integer"
           },
           "week": {
-            "description": "the session's week; give with day",
+            "description": "the session's week, from 1; give with day",
             "type": "integer"
           }
         },
@@ -75,14 +79,14 @@
       },
       "manual": {
         "additionalProperties": false,
-        "description": "the Hewn manual for agents, the same text as the server instructions",
+        "description": "the Hewn manual for agents, the same text as the server instructions and the resource hewn://manual",
         "properties": {
           "text": {
-            "description": "the manual, as markdown",
+            "description": "the manual, as markdown; empty when known_manual_version is this version",
             "type": "string"
           },
           "version": {
-            "description": "the manual's version",
+            "description": "the manual's version, which changes whenever its text does",
             "type": "string"
           }
         },
@@ -389,7 +393,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "load": {
-                              "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                              "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                               "type": [
                                 "null",
                                 "number"
@@ -523,7 +527,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -533,6 +537,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -544,6 +549,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"

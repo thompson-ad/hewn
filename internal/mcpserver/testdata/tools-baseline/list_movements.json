@@ -5,10 +5,18 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Lists the user's movements, the identities their history attaches to, in name order: each with its other names (aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose name or an alias has its words. Not for the movement library, which search_library covers.",
+  "description": "Lists the user's movements, the identities their history attaches to, in name order: each with its other names (aliases), laterality, rep unit, library link, how many times it has been done and when last. A query keeps those whose name or an alias has its words. Returns at most limit of them from offset, and the total that match. Not for the movement library, which search_library covers.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "limit": {
+        "description": "how many movements to return, 1–100; 0 or omitted: 50",
+        "type": "integer"
+      },
+      "offset": {
+        "description": "how many of the matching movements to skip, to read the next page; 0 or omitted: none",
+        "type": "integer"
+      },
       "query": {
         "description": "words that a movement's name or one of its aliases must have",
         "type": "string"
@@ -21,7 +29,7 @@
     "additionalProperties": false,
     "properties": {
       "movements": {
-        "description": "the matching movements, in name order",
+        "description": "the matching movements, in name order; at most limit",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -70,7 +78,7 @@
                   ]
                 },
                 "demo_url": {
-                  "description": "demo video",
+                  "description": "demo video URL; empty when the entry has none",
                   "type": "string"
                 },
                 "equipment": {
@@ -80,6 +88,7 @@
                       "back_extension_bench",
                       "band",
                       "barbell",
+                      "bench",
                       "bodyweight",
                       "box",
                       "cable",
@@ -91,6 +100,7 @@
                       "machine",
                       "preacher_bench",
                       "pull_up_bar",
+                      "rack",
                       "smith_machine",
                       "trap_bar",
                       "trx"
@@ -168,7 +178,7 @@
         ]
       },
       "total": {
-        "description": "how many movements match",
+        "description": "how many movements match in all",
         "type": "integer"
       }
     },

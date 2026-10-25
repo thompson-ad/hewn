@@ -14,7 +14,7 @@
         "type": "string"
       },
       "limit": {
-        "description": "how many performances to return, 1–100; default 10",
+        "description": "how many performances to return, 1–100; 0 or omitted: 10",
         "type": "integer"
       },
       "movement_id": {
@@ -76,7 +76,7 @@
                   ]
                 },
                 "demo_url": {
-                  "description": "demo video",
+                  "description": "demo video URL; empty when the entry has none",
                   "type": "string"
                 },
                 "equipment": {
@@ -86,6 +86,7 @@
                       "back_extension_bench",
                       "band",
                       "barbell",
+                      "bench",
                       "bodyweight",
                       "box",
                       "cable",
@@ -97,6 +98,7 @@
                       "machine",
                       "preacher_bench",
                       "pull_up_bar",
+                      "rack",
                       "smith_machine",
                       "trap_bar",
                       "trx"
@@ -298,7 +300,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "load": {
-                    "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                    "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                     "type": [
                       "null",
                       "number"

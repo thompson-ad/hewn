@@ -1,7 +1,7 @@
 {
   "annotations": {
     "destructiveHint": true,
-    "idempotentHint": false,
+    "idempotentHint": true,
     "openWorldHint": false,
     "readOnlyHint": false
   },
@@ -9,6 +9,14 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "expected_updated_at": {
+        "description": "the workout's updated_at as get_workout returned it (UTC RFC 3339); when given and the workout has changed since, the delete is refused",
+        "type": "string"
+      },
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "workout_id": {
         "description": "the workout's id (wo_…)",
         "type": "string"
@@ -201,7 +209,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -211,6 +219,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -222,6 +231,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"
@@ -332,7 +342,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -342,6 +352,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -353,6 +364,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"
@@ -443,7 +455,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "load": {
-                        "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                        "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                         "type": [
                           "null",
                           "number"
@@ -598,7 +610,7 @@
             ]
           },
           "updated_at": {
-            "description": "when it last changed, UTC RFC 3339; absent in a preview",
+            "description": "when it last changed, UTC RFC 3339; update_workout and delete_workout take it as expected_updated_at; absent in a preview of record_workout or update_workout, which stores a new version",
             "type": "string"
           }
         },

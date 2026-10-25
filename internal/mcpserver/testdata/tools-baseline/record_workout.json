@@ -38,6 +38,10 @@
         "description": "where it was done, as the user names the gym",
         "type": "string"
       },
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "notes": {
         "description": "anything about the workout as a whole",
         "type": "string"
@@ -105,7 +109,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped, dropped or added to a session; optional for a one-off's added work; absent when done",
+              "description": "why it deviates: required when swapped or dropped; optional for added work; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -123,7 +127,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "load": {
-                    "description": "external load: omitted or null when not recorded, 0 unloaded, negative assisted",
+                    "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); omitted or null when not recorded, 0 unloaded, negative assisted",
                     "type": [
                       "null",
                       "number"
@@ -174,11 +178,11 @@
               ]
             },
             "slot": {
-              "description": "the slot's position in the session; required unless added, absent when added",
+              "description": "the slot's position in the session, from 1; required unless added, absent when added",
               "type": "integer"
             },
             "status": {
-              "description": "done as prescribed, swapped for another movement, dropped, or added with no slot",
+              "description": "done as prescribed, swapped for another movement, dropped, or added with no slot; required against a session; in a one-off workout, omitted means added",
               "enum": [
                 "done",
                 "swapped",
@@ -188,9 +192,6 @@
               "type": "string"
             }
           },
-          "required": [
-            "status"
-          ],
           "type": "object"
         },
         "type": [
@@ -202,12 +203,16 @@
         "description": "the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future",
         "type": "string"
       },
+      "program_id": {
+        "description": "the program the session belongs to (prg_…), as a preview's record.program_id shows it: the active program, or in update_workout the workout's own; a recap naming another is refused; absent for a one-off",
+        "type": "string"
+      },
       "session": {
         "additionalProperties": false,
         "description": "the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session",
         "properties": {
           "day": {
-            "description": "the session's day within its week; give with week",
+            "description": "the session's day within its week, from 1; give with week",
             "type": "integer"
           },
           "ordinal": {
@@ -215,7 +220,7 @@
             "type": "integer"
           },
           "week": {
-            "description": "the session's week; give with day",
+            "description": "the session's week, from 1; give with day",
             "type": "integer"
           }
         },
@@ -413,7 +418,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -423,6 +428,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -434,6 +440,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"
@@ -544,7 +551,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -554,6 +561,7 @@
                               "back_extension_bench",
                               "band",
                               "barbell",
+                              "bench",
                               "bodyweight",
                               "box",
                               "cable",
@@ -565,6 +573,7 @@
                               "machine",
                               "preacher_bench",
                               "pull_up_bar",
+                              "rack",
                               "smith_machine",
                               "trap_bar",
                               "trx"
@@ -655,7 +664,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "load": {
-                        "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                        "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                         "type": [
                           "null",
                           "number"
@@ -810,7 +819,7 @@
             ]
           },
           "updated_at": {
-            "description": "when it last changed, UTC RFC 3339; absent in a preview",
+            "description": "when it last changed, UTC RFC 3339; update_workout and delete_workout take it as expected_updated_at; absent in a preview of record_workout or update_workout, which stores a new version",
             "type": "string"
           }
         },

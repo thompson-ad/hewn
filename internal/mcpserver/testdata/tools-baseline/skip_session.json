@@ -9,6 +9,10 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "reason": {
         "description": "why it is skipped, in the user's words",
         "type": "string"
@@ -18,7 +22,7 @@
         "description": "the session, by ordinal or by week and day",
         "properties": {
           "day": {
-            "description": "the session's day within its week; give with week",
+            "description": "the session's day within its week, from 1; give with week",
             "type": "integer"
           },
           "ordinal": {
@@ -26,7 +30,7 @@
             "type": "integer"
           },
           "week": {
-            "description": "the session's week; give with day",
+            "description": "the session's week, from 1; give with day",
             "type": "integer"
           }
         },

@@ -1,7 +1,7 @@
 {
   "annotations": {
     "destructiveHint": false,
-    "idempotentHint": false,
+    "idempotentHint": true,
     "openWorldHint": false,
     "readOnlyHint": false
   },
@@ -9,6 +9,10 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "idempotency_key": {
+        "description": "a key for this write, 1–100 letters, digits, _ or -, such as the idempotency_key preview_write returns; the same key with the same arguments within 7 days returns the first call's result instead of writing again. Empty or omitted: no key",
+        "type": "string"
+      },
       "library_id": {
         "description": "the library entry to link it to; null unlinks it",
         "type": [
@@ -87,7 +91,7 @@
                 ]
               },
               "demo_url": {
-                "description": "demo video",
+                "description": "demo video URL; empty when the entry has none",
                 "type": "string"
               },
               "equipment": {
@@ -97,6 +101,7 @@
                     "back_extension_bench",
                     "band",
                     "barbell",
+                    "bench",
                     "bodyweight",
                     "box",
                     "cable",
@@ -108,6 +113,7 @@
                     "machine",
                     "preacher_bench",
                     "pull_up_bar",
+                    "rack",
                     "smith_machine",
                     "trap_bar",
                     "trx"
