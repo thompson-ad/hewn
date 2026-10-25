@@ -45,6 +45,9 @@ func TestMatchesQuery(t *testing.T) {
 		{"romanian deadlift", []string{"Romanian Deadlift"}, true}, // a name as the user wrote it still matches itself
 		{"romanian", []string{"Romanian Deadlift"}, true},
 		{"overhead press", []string{"Seated DB Shoulder Press"}, true},
+		{"db bench", []string{"Flat DB Press"}, true}, // the library names dumbbell presses without "bench"
+		{"dumbbell bench press", []string{"Flat DB Press"}, true},
+		{"bench press", []string{"Flat DB Press"}, false},
 		{"dumbbell", []string{"Barbell Curl"}, false},
 		{"pull downs", []string{"Pull Up"}, false},
 		{"squats", []string{"Split Lunge"}, false},

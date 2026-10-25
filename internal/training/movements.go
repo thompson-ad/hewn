@@ -63,7 +63,8 @@ func allBegin(q, w []string) bool {
 // a query's whole phrases it names another way.
 var (
 	spellings    = map[string]string{"dumbbell": "db", "barbell": "bb", "lateral": "lat", "kb": "kettlebell", "flye": "fly"}
-	queryPhrases = strings.NewReplacer("romanian deadlift", "rdl", "overhead press", "shoulder press", "military press", "shoulder press")
+	queryPhrases = strings.NewReplacer("romanian deadlift", "rdl", "overhead press", "shoulder press", "military press", "shoulder press",
+		"dumbbell bench press", "db press", "db bench press", "db press", "dumbbell bench", "db press", "db bench", "db press")
 )
 
 // nameWords is a name's words as a query word may begin them: as matching

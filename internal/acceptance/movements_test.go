@@ -689,6 +689,7 @@ func TestA80_EverydayWordsFindTheLibrarysNames(t *testing.T) {
 		{"overhead press", "Seated DB Shoulder Press"},
 		{"barbell row", "BB Bent Over Row"},
 		{"crunches", "Ab Crunch (No Core Pad)"},
+		{"db bench", "Flat DB Press"}, // found in agent QA: the library names dumbbell presses without "bench"
 	} {
 		if s := search(tt.query); !slices.Contains(names(s.Results), tt.has) {
 			t.Errorf("%q: %d results %v; want %s among them", tt.query, s.Total, names(s.Results), tt.has)
