@@ -122,9 +122,11 @@ func TestA38_UnknownSubjectIsForbiddenAndLogged(t *testing.T) {
 	// When they call a tool
 	res := stranger.Call(t, "get_profile", nil)
 
-	// Then the tool refuses, naming the subject and the command that enables it
+	// Then the tool refuses, naming the subject and what the person in the chat can do about it,
+	// as the landing page says: send the id to whoever invited them, then ask again
 	want := `forbidden: this account isn't enabled on this server (subject user_01STRANGER). ` +
-		`Next: the owner runs  hewn user add --subject user_01STRANGER --name "<name>"`
+		`Next: the user sends this id to the person who invited them; once it is enabled, ` +
+		`the same request works, with nothing to reconnect`
 	if !res.IsError || res.Text != want {
 		t.Errorf("result = %+v\nwant error %q", res, want)
 	}

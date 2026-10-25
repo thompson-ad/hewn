@@ -932,7 +932,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - **Middleware**: `auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: "https://app.hewn.me/.well-known/oauth-protected-resource/mcp", ClockSkew: 60*time.Second})`. A missing or invalid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"`.
 - **Metadata**: `auth.ProtectedResourceMetadataHandler` at `GET /.well-known/oauth-protected-resource/mcp` (Claude probes this first) and `GET /.well-known/oauth-protected-resource`. Body: `{"resource":"https://app.hewn.me/mcp","authorization_servers":["<OAUTH_ISSUER>"],"bearer_methods_supported":["header"],"resource_name":"Hewn"}`. `resource` is exactly the MCP URL; exactly one authorization server.
 - **Allowlist**: a valid token for an unknown subject passes HTTP auth, but every tool returns
-  `forbidden: this account isn't enabled on this server (subject <sub>). Next: the owner runs  hewn user add --subject <sub> --name "<name>"`,
+  `forbidden: this account isn't enabled on this server (subject <sub>). Next: the user sends this id to the person who invited them; once it is enabled, the same request works, with nothing to reconnect`,
   and the server logs `unknown subject <sub>` at **warn** once per subject per hour (it remembers only the last hour's subjects), so the owner can enable it from the journal (`make logs`) without asking the user to read the id off a screen. A subject is not a secret.
 - **Never** log tokens, `Authorization` headers, profile bodies or notes.
 - **Dev auth** only when `HEWN_ENV=development`: `HEWN_DEV_TOKEN` is accepted for `HEWN_DEV_SUBJECT` (default `dev`). The process refuses to start if `HEWN_DEV_TOKEN` is set while `HEWN_ENV=production`.
