@@ -30,7 +30,7 @@ Value proposition: **track any program.** The user engages with a program throug
 
 Two inputs exist and are the canonical examples the design must handle:
 
-- **Movement library** — 588 movements, schema v1.1.0 (separate document). Fields the UX relies on: `id`, `name`, `family` (substitution group), `equipment`, `rep_unit` (`reps` or `seconds`), `laterality` (`bilateral`, `unilateral`, `alternating`), `load_progression`, `caution_tags`, `client_demo` (video URL).
+- **Movement library** — 595 movements, schema v1.2.0 (separate document). Fields the UX relies on: `id`, `name`, `family` (substitution group), `equipment`, `rep_unit` (`reps` or `seconds`), `laterality` (`bilateral`, `unilateral`, `alternating`), `load_progression`, `caution_tags`, `client_demo` (video URL, empty for the few entries that have none).
 - **A 30-week program** in markdown, generated from that library. One `index.md` plus `week-01.md` … `week-30.md`. Each week has three days; each day is a table of `# | Exercise | Sets × Reps | Demo`. Prescriptions look like `3 × 5–8` or `2 × 30–45 s`. No loads are prescribed. Every exercise name matches a library name exactly.
 
 ---
@@ -219,6 +219,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 |---|---|
 | Movement name in a program is ambiguous | Agent asks at import; the answer becomes an alias. |
 | Movement not in the library | Created as an unlinked movement. Tracks normally; no demo, family or equipment metadata. Can be linked later. |
+| Library entry with no demo video | Links and tracks like any other, with its family and equipment; its demo link is empty, so none is shown. |
 | Mapping discovered wrong later | Merge or re-link. History follows the movement. |
 | Two movements turn out to be the same lift | Merge. The agent may propose it; the user confirms. |
 | Variant the user wants tracked separately (e.g. paused bench) | A separate movement, linked to the same library family. Family view still aggregates. |

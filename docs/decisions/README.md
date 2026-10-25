@@ -87,3 +87,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0062](0062-a-load-is-what-the-working-limb-moves.md) | A load is the weight the working limb or limbs move, and a new user is asked the basics first |
 | [0063](0063-a-novices-words-find-the-librarys-names.md) | A novice's words find the library's names, a name that matches nothing says what it may mean, and a new movement names its family |
 | [0064](0064-an-imports-unmatched-names-carry-their-candidates.md) | An import's unmatched names carry their candidates, with ids |
+| [0066](0066-the-library-adds-beginner-staples-without-demos.md) | The library adds the beginner staples a commercial gym starts with, without demo videos |

@@ -94,7 +94,7 @@ func TestA10_TheSessionReadReturnsTheNextSessionWhole(t *testing.T) {
 	aaron.Decode(t, "get_next_session", nil, &read)
 
 	// Then it is Week 1 Day 1 of the active program, with its week's title and notes
-	if read.Status != "ok" || read.Program == nil || read.Program.ID != imp.ProgramID || read.Program.LibraryVersion != "1.1.0+2026-10-24" {
+	if read.Status != "ok" || read.Program == nil || read.Program.ID != imp.ProgramID || read.Program.LibraryVersion != "1.2.0+2026-10-25" {
 		t.Fatalf("status %q, program %+v", read.Status, read.Program)
 	}
 	if p := read.Position; p == nil || p.Next == nil || p.Next.Ordinal != 1 || p.CompletedSessions != 0 || p.TotalSessions != 90 {

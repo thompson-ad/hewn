@@ -1,0 +1,41 @@
+# 0066 — The library adds the beginner staples a commercial gym starts with, without demo videos
+
+- **Status:** accepted; adds seven library entries (`1.2.0+2026-10-25`), and two output descriptions say a demo link may be empty (design §5.8, §7.4)
+- **Date:** 2026-10-25
+- **Context:**
+  - The novice stress test (`docs/stress-test-2026-10-25-novices.md`, item 7) found the library missing a commercial gym's first-week machines and floor moves: a tricep pushdown, a pec deck, an assisted pull-up machine, a machine shoulder press, a glute bridge on the floor, a walking lunge, a farmer's carry, a dead bug, a bird dog and mountain climbers.
+  - After decision 0063, "tricep pushdown", "pec deck", "assisted pull-up" and "dead bug" were still among the 28 phrasings that found nothing. In QA for decision 0064, "pushdown" was the one search that came back empty. Jess's floor glute bridge became an unlinked movement outside any family, because the library had only barbell bridges.
+  - The owner decided on 2026-10-25 to add them without demo videos. Every existing `client_demo` is byte-identical to the owner's source export, so a link can't be borrowed from a neighbour or made up.
+  - `client_demo` in `search_library`'s results and `demo_url` in every brief are strings that are always present. Making either nullable or optional would retype or drop a field the contract promises (roadmap §3, `TestToolContractsCompatible`).
+- **Decision:**
+  - Seven entries, each in an existing family, with every field copied from its closest neighbours except where noted below:
+    - Tricep Pushdown (`triceps_pushdown`, cable): the straight bar or V-bar, as Lat Pulldown is the plain bar beside its handle variants.
+    - Machine Assisted Pull Up (`pull_up`, machine). It is named like Band Assisted Dips.
+    - Pec Deck Fly (`chest_fly`, machine).
+    - Dead Bug and Bird Dog (`plank`, bodyweight).
+    - Glute Bridge (`hip_thrust`, bodyweight).
+    - DB Walking Lunge (`lunge`, dumbbell).
+  - The names use the words a gym uses, in the library's style. An exact name matters beyond search, because a recap's `{name}` that matches an entry's name exactly becomes a movement linked to it. So "Glute Bridge" and "Tricep Pushdown" now link instead of being refused. Pec Deck Fly is preferred to "Pec Deck" so the name says what the movement is, and "pec fly" finds it too.
+  - Where an entry differs from its neighbours:
+    - Machine Assisted Pull Up has no `grip_demanding`, because the counterweight takes load off the hands as well, as on a pulldown. Its `skill_demand` is low. Its `load_progression` is `fixed_increments`, for a pin-loaded stack. Its load is recorded as negative (assisted), and the assisted-load warning stays quiet because its equipment is `machine`.
+    - Glute Bridge has low `fatigue_cost` and low `skill_demand`: it is done on the floor, with no bar.
+    - DB Walking Lunge, Dead Bug and Bird Dog are `alternating`, because the sides take turns, so their sets are not recorded per side. Their neighbours are `unilateral` or `bilateral`.
+    - Bird Dog is in `plank` with `anti_extension`, like Plank - With Shoulder Tap, which also holds the trunk still while a limb moves. The library has no anti-rotation pattern. Its primary muscle is `spinal_erectors`.
+  - An entry without a demo has an empty string. `client_demo` and the brief's `demo_url` are then `""`. This is the least surprising value the contract allows: the type doesn't change and the field is still there. Both descriptions now say "empty when the entry has none".
+  - The library becomes `1.2.0+2026-10-25`. A minor version adds entries (§5.8). Ids, names and every existing entry are unchanged, byte for byte.
+  - Four of the stress test's moves are not added:
+    - **Machine shoulder press.** It is already in the library as Seated Shoulder Press and Seated Shoulder Press Neutral Grip, both `machine`. "machine shoulder press" still finds nothing, because "machine" isn't in either name. The fix for that is a common-name alias, not a duplicate entry.
+    - **Rope pushdown.** Rope Tricep Extension is the rope pushdown: `triceps_pushdown`, cable, bilateral. The new entry is the bar.
+    - **Farmer's carry.** A timed carry fits `rep_unit: seconds`, but no `movement_pattern` or `family` fits it. The library has no carry. Its grip and trap work would have to borrow a shrug's or a plank's slot, and a substitution would then trust that slot. Distance is the most common prescription, and Hewn has no unit for it. A carry pattern and family would change the vocabulary, which is the owner's call.
+    - **Mountain climbers.** These were in the stress test's list but not in this change, so they are left for the owner.
+- **Consequences:**
+  - A80 gains rows for the everyday words: "tricep pushdown" and "pushdown", "pec deck", "assisted pull up", "glute bridge", "walking lunge", "dead bug" and "bird dog". Each now finds its entry first, and Glute Bridge leads the barbell bridges. The same scenario checks that an entry without a demo has an empty link and still names its family.
+  - `TestLibraryDemos` checks that only these seven have no demo, and that every other demo is a YouTube link.
+  - These tests change deliberately:
+    - A54's list of hip thrusts for a gym without a bench gains Glute Bridge.
+    - `TestLibrarySearch`'s `pull_up` family gains Machine Assisted Pull Up.
+    - The library version changes in five tests.
+  - The contract keeps its shape. Ten tool snapshots change one description each, and `TestToolContractsCompatible` passes against the untouched baseline.
+  - No migration is needed, because a brief is read from the embedded library on every request. A program keeps the library version it was imported against. A user who already created an unlinked Glute Bridge can link it with `link_movement`.
+  - Some phrasings still find nothing: "machine fly", "chest fly machine", "cable pushdown", "machine shoulder press", "farmer's carry" and "mountain climbers". A common-name alias per entry (stress test item 7) would fix most of them. That alias is a schema change for the library's owner.
+- **Links:** design §5.8, §7.4; `docs/movement-schema.md` 1.2.0; `docs/ux-spec.md` §1, §7; decisions 0043, 0062, 0063, 0064; A54, A80; `docs/stress-test-2026-10-25-novices.md` item 7.

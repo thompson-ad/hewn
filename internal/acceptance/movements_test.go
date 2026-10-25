@@ -264,7 +264,7 @@ func TestA30_SearchLibraryFiltersAndReportsATotal(t *testing.T) {
 		t.Helper()
 		var s librarySearch
 		aaron.Decode(t, "search_library", args, &s)
-		if s.LibraryVersion != "1.1.0+2026-10-24" || len(s.Results) > s.Total {
+		if s.LibraryVersion != "1.2.0+2026-10-25" || len(s.Results) > s.Total {
 			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
 		}
 		return s
@@ -357,7 +357,7 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 		t.Helper()
 		var s librarySearch
 		aaron.Decode(t, "search_library", args, &s)
-		if s.LibraryVersion != "1.1.0+2026-10-24" || len(s.Results) != s.Total {
+		if s.LibraryVersion != "1.2.0+2026-10-25" || len(s.Results) != s.Total {
 			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
 		}
 		return s
@@ -387,7 +387,7 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 		names(map[string]any{"family": "chest_press_flat", "available_equipment": without("bench"), "limit": 50})); diff != "" {
 		t.Errorf("flat presses without a bench (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"Barbell Glute Bridge", "Barbell B Stance Glute Bridge"},
+	if diff := cmp.Diff([]string{"Glute Bridge", "Barbell Glute Bridge", "Barbell B Stance Glute Bridge"},
 		names(map[string]any{"family": "hip_thrust", "available_equipment": without("bench"), "limit": 50})); diff != "" {
 		t.Errorf("hip thrusts without a bench (-want +got):\n%s", diff)
 	}
@@ -698,6 +698,28 @@ func TestA80_EverydayWordsFindTheLibrarysNames(t *testing.T) {
 	// And the library's own spelling still finds what it did
 	if s := search("db split"); s.Total < 10 {
 		t.Errorf("db split: total %d", s.Total)
+	}
+
+	// When they search for a commercial gym's first-week machines and floor moves
+	// Then the library has them, under the names a gym uses (decision 0066)
+	for _, tt := range []struct{ query, first string }{
+		{"tricep pushdown", "Tricep Pushdown"},
+		{"pushdown", "Tricep Pushdown"}, // found nothing in the novice stress test
+		{"pec deck", "Pec Deck Fly"},
+		{"assisted pull up", "Machine Assisted Pull Up"},
+		{"glute bridge", "Glute Bridge"}, // on the floor, before the barbell ones
+		{"walking lunge", "DB Walking Lunge"},
+		{"dead bug", "Dead Bug"},
+		{"bird dog", "Bird Dog"},
+	} {
+		s := search(tt.query)
+		if len(s.Results) == 0 || s.Results[0].Name != tt.first {
+			t.Errorf("%q: %d results, first %v; want %s first", tt.query, s.Total, names(s.Results), tt.first)
+		}
+	}
+	// And an entry without a demo video has an empty link rather than a made-up one, and still names its family
+	if s := search("glute bridge"); len(s.Results) == 0 || s.Results[0].ClientDemo != "" || s.Results[0].Family != "hip_thrust" {
+		t.Errorf("glute bridge: %+v", s.Results)
 	}
 
 	// When they look for one of their own movements in the same words

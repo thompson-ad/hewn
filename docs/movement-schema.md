@@ -1,17 +1,17 @@
 # Movement Library Schema
 
-**Schema version 1.1.0 · 588 movements**
+**Schema version 1.2.0 · 595 movements**
 
-This document describes `movement_library.json`: a flat, enriched movement dataset designed so an AI agent (or a human coach) can select, substitute, sequence, and dose exercises programmatically. Every movement retains its original demo video URL from the source Hewn library.
+This document describes `movement_library.json`: a flat, enriched movement dataset designed so an AI agent (or a human coach) can select, substitute, sequence, and dose exercises programmatically. Every movement from the source Hewn library retains its original demo video URL. The seven beginner staples added in 1.2.0 have none yet.
 
 ## Root structure
 
 ```json
 {
-  "schema_version": "1.1.0",
-  "generated": "2026-10-24",
+  "schema_version": "1.2.0",
+  "generated": "2026-10-25",
   "source": "…",
-  "movement_count": 588,
+  "movement_count": 595,
   "movements": [ { …movement… } ]
 }
 ```
@@ -66,7 +66,7 @@ The original export nested movements under six body-part groups with a single ov
 | `rep_unit` | enum | `reps` or `seconds`. Timed holds (planks, Copenhagen holds) use `seconds`. |
 | `load_progression` | enum | How load advances: `microloadable · fixed_increments · loadable_bodyweight · bodyweight_only`. |
 | `caution_tags` | enum[] | Screening flags for injury history and constraints. Empty array means no notable flags. |
-| `client_demo` | string | YouTube demo URL. **Byte-identical to the source export — never regenerated or edited.** A few URLs are intentionally shared between closely related movements, as in the source. |
+| `client_demo` | string | YouTube demo URL. **Byte-identical to the source export — never regenerated or edited.** A few URLs are intentionally shared between closely related movements, as in the source. An empty string when the movement has no demo: only the seven entries added in 1.2.0, which are not in the source export. |
 
 ## Enums
 
@@ -145,5 +145,6 @@ These are screening aids, not medical judgments. A client note like "lumbar disc
 
 ## Changes
 
+- **1.2.0 (2026-10-25).** Seven beginner staples that a commercial gym's first week uses, each in an existing family: Tricep Pushdown (`triceps_pushdown`, the straight bar or V-bar; the rope is Rope Tricep Extension), Machine Assisted Pull Up (`pull_up`), Pec Deck Fly (`chest_fly`), Dead Bug and Bird Dog (`plank`), Glute Bridge (`hip_thrust`, on the floor with no bar) and DB Walking Lunge (`lunge`). They are not in the source export, so they have no `source_name` and an empty `client_demo`. The vocabularies, and every existing entry, are unchanged (decision 0066).
 - **1.1.0 (2026-10-24).** `bench` and `rack` join the equipment vocabulary. 146 entries gain `bench` and 23 gain `rack` (8 gain both). The two goblet squats list `dumbbell` instead of `bodyweight`. Ids, names and every other field are unchanged (decision 0043).
 - **1.0.0 (2026-07-04).** The first version.

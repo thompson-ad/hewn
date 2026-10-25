@@ -212,7 +212,7 @@ hewn/
 ├── README.md
 └── docs/
     ├── ux-spec.md, system-design.md, roadmap.md
-    ├── movement-schema.md               the library's schema (v1.1.0)
+    ├── movement-schema.md               the library's schema (v1.2.0)
     ├── decisions/                       one record per decision that changed a shape; frozen once written
     ├── runbook.md                       production and local operations, the host
     └── qa-script.md                     the agent QA script and its run log
@@ -612,7 +612,8 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 - Loaded once from the embedded `library.json` with `sync.OnceValues`.
 - Loading fails if `schema_version` is not `1.x`; an `id` is duplicated; two entries share a `Key(name)` or `Key(source_name)`; or an `equipment`, `laterality` or `rep_unit` value is unknown.
-- Version string `<schema_version>+<generated>`, now `1.1.0+2026-10-24`. A minor version adds values or fixes data; ids and names stay.
+- Version string `<schema_version>+<generated>`, now `1.2.0+2026-10-25`. A minor version adds values, entries or fixes data; ids and names stay.
+- 595 entries. 588 are the owner's export, each with its demo link byte-identical to the source; 1.2.0 added seven beginner staples with an empty `client_demo`, so a brief's `demo_url` is empty for them too (decision 0066).
 - Equipment vocabulary (19): `back_extension_bench band barbell bench bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar rack smith_machine trap_bar trx`. `bench` and `rack` came in 1.1.0 (decision 0043); a bench-press station is both.
 - `UsableWith(m, available)` is true when every value in `m.equipment` is in `available ∪ {bodyweight}`.
 
@@ -698,7 +699,7 @@ type Laterality = "bilateral" | "unilateral" | "alternating"; type Status = "don
 type Reason = "equipment_busy" | "equipment_unavailable" | "time" | "pain" | "preference" | "fatigue" | "other"
 type Equipment = /* 19 values, §5.8 */ string
 
-type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_progression, caution_tags: string[] }
+type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_progression, caution_tags: string[] }  // demo_url is "" when the entry has none (decision 0066)
 type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }  // id is "" only in a preview, for a movement the write would create (decision 0033)
 type MovementRef   = { id?: ID, name?: string, create?: { name?, library_id?, rep_unit?, laterality? } }  // exactly one
 type Prescription  = { sets, min, max, unit: MeasureUnit }
