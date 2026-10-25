@@ -220,8 +220,9 @@ func TestA30_ListMovementsShowsAliasesLinksAndHistory(t *testing.T) {
 		"markdown":    hewntest.Program().Week(1).Day(1, "").Slot("Pull-ups (bodyweight)", "3 × 5").Markdown(),
 		"resolutions": []any{map[string]any{"name": "Pull-ups (bodyweight)", "movement": map[string]any{"id": pullUp.ID}}},
 	})
-	// Then the new name is one of its aliases, and the query finds it by the alias
-	aaron.Decode(t, "list_movements", map[string]any{"query": "pull-ups"}, &list)
+	// Then the new name is one of its aliases, and the query finds it by a word only the alias has
+	// ("pull-ups" alone also finds D Handle Pull Up since a plural reads as singular, A80)
+	aaron.Decode(t, "list_movements", map[string]any{"query": "pull-ups bodyweight"}, &list)
 	if len(list.Movements) != 1 || list.Movements[0].ID != pullUp.ID {
 		t.Fatalf("query by alias = %+v", list)
 	}
@@ -372,7 +373,7 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 
 	// When they look for flat chest presses and hip thrusts Home supports
 	// Then the bench presses and the hip thrusts are there
-	if diff := cmp.Diff([]string{"Barbell Floor Press", "Flat BB Bench Press", "Flat DB Press"},
+	if diff := cmp.Diff([]string{"Barbell Floor Press", "Flat DB Press", "Flat BB Bench Press"}, // the fewest words first (A80)
 		names(map[string]any{"family": "chest_press_flat", "available_equipment": home, "limit": 50})); diff != "" {
 		t.Errorf("flat presses at Home (-want +got):\n%s", diff)
 	}
@@ -386,7 +387,7 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 		names(map[string]any{"family": "chest_press_flat", "available_equipment": without("bench"), "limit": 50})); diff != "" {
 		t.Errorf("flat presses without a bench (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"Barbell B Stance Glute Bridge", "Barbell Glute Bridge"},
+	if diff := cmp.Diff([]string{"Barbell Glute Bridge", "Barbell B Stance Glute Bridge"},
 		names(map[string]any{"family": "hip_thrust", "available_equipment": without("bench"), "limit": 50})); diff != "" {
 		t.Errorf("hip thrusts without a bench (-want +got):\n%s", diff)
 	}
@@ -651,4 +652,66 @@ func TestA24_PreviewingALinkWritesNothing(t *testing.T) {
 	if m := movementNamed(t, aaron, "Zercher Hold"); m.Library != nil {
 		t.Errorf("after the preview the movement is linked: %+v", m)
 	}
+}
+
+func TestA80_EverydayWordsFindTheLibrarysNames(t *testing.T) {
+	t.Parallel()
+	// Given a user new to the gym, with the reference program, whose words for a lift are plural, spelled out
+	// or split where the library's are singular, abbreviated or joined
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	search := func(query string) librarySearch {
+		t.Helper()
+		var s librarySearch
+		aaron.Decode(t, "search_library", map[string]any{"query": query, "limit": 50}, &s)
+		return s
+	}
+
+	// When they search the library in their own words
+	// Then each finds the entry they mean, the simplest first: an exact name, then the fewest words
+	for _, tt := range []struct{ query, first string }{
+		{"pull ups", "Pull Up"},
+		{"goblet squats", "Goblet Squat"},
+		{"leg extensions", "Leg Extension"},
+		{"lat pull down", "Lat Pulldown"},
+		{"squats", "Goblet Squat"},
+		{"skull crushers", "Barbell Skull Crusher"},
+	} {
+		s := search(tt.query)
+		if len(s.Results) == 0 || s.Results[0].Name != tt.first {
+			t.Errorf("%q: %d results, first %v; want %s first", tt.query, s.Total, names(s.Results), tt.first)
+		}
+	}
+	for _, tt := range []struct{ query, has string }{
+		{"dumbbell curl", "DB Standing Bicep Curl"},
+		{"lateral raises", "Standing DB Lat Raise (Single Arm)"},
+		{"romanian deadlift", "Barbell RDL"},
+		{"overhead press", "Seated DB Shoulder Press"},
+		{"barbell row", "BB Bent Over Row"},
+		{"crunches", "Ab Crunch (No Core Pad)"},
+	} {
+		if s := search(tt.query); !slices.Contains(names(s.Results), tt.has) {
+			t.Errorf("%q: %d results %v; want %s among them", tt.query, s.Total, names(s.Results), tt.has)
+		}
+	}
+	// And the library's own spelling still finds what it did
+	if s := search("db split"); s.Total < 10 {
+		t.Errorf("db split: total %d", s.Total)
+	}
+
+	// When they look for one of their own movements in the same words
+	var mine movementList
+	aaron.Decode(t, "list_movements", map[string]any{"query": "pull ups"}, &mine)
+	// Then it is found too
+	if !slices.ContainsFunc(mine.Movements, func(m listedMovement) bool { return m.Name == "Pull Up" }) {
+		t.Errorf("list_movements pull ups: %+v", mine.Movements)
+	}
+}
+
+func names(rs []libraryResult) []string {
+	out := []string{}
+	for _, r := range rs {
+		out = append(out, r.Name)
+	}
+	return out
 }

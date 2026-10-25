@@ -27,6 +27,27 @@ func TestMatchesQuery(t *testing.T) {
 		{"pull bodyweight", []string{"Pull Up", "Pull-ups (bodyweight)"}, true},
 		{"pull squat", []string{"Pull Up", "Squat"}, false}, // every word in one name
 		{"bench", []string{}, false},
+		// A novice's words (decision 0063): plurals, words the library spells another way, and split words
+		{"squats", []string{"Barbell Back Squat"}, true},
+		{"pull ups", []string{"Pull Up"}, true},
+		{"crunches", []string{"Ab Crunch"}, true},
+		{"presses", []string{"Flat DB Press"}, true},
+		{"press", []string{"Flat DB Presses"}, true},
+		{"dumbbell curl", []string{"DB Standing Bicep Curl"}, true},
+		{"db rdl", []string{"Dumbbell RDL"}, true},
+		{"barbell row", []string{"BB Bent Over Row"}, true},
+		{"lateral raises", []string{"Standing DB Lat Raise"}, true},
+		{"kb swing", []string{"Kettlebell Swing"}, true},
+		{"flyes", []string{"Flat DB Fly"}, true},
+		{"lat pull down", []string{"Lat Pulldown"}, true},
+		{"pushups", []string{"Push Up"}, true},
+		{"romanian deadlift", []string{"Barbell RDL"}, true},
+		{"romanian deadlift", []string{"Romanian Deadlift"}, true}, // a name as the user wrote it still matches itself
+		{"romanian", []string{"Romanian Deadlift"}, true},
+		{"overhead press", []string{"Seated DB Shoulder Press"}, true},
+		{"dumbbell", []string{"Barbell Curl"}, false},
+		{"pull downs", []string{"Pull Up"}, false},
+		{"squats", []string{"Split Lunge"}, false},
 	}
 	for _, tt := range tests {
 		if got := MatchesQuery(tt.query, tt.names...); got != tt.want {
@@ -77,7 +98,7 @@ func TestLibrarySearch(t *testing.T) {
 		check func(LibraryMovement) bool
 		want  []string // when the whole result is known
 	}{
-		{name: "family", f: LibraryFilter{Family: "pull_up"}, want: []string{"chin-up", "d-handle-pull-up", "pull-up"}},
+		{name: "family, the fewest words first", f: LibraryFilter{Family: "pull_up"}, want: []string{"chin-up", "pull-up", "d-handle-pull-up"}},
 		{name: "an exact name comes first", f: LibraryFilter{Query: "pull up"}, check: func(m LibraryMovement) bool { return MatchesQuery("pull up", m.Name, m.SourceName) }},
 		{name: "uses kettlebell", f: LibraryFilter{UsesEquipment: "kettlebell"},
 			want: []string{"kettlebell-swing", "kettlebell-swing-alt-arm", "kettlebell-swing-partner-spiked", "kettlebell-swing-single-arm"}},
@@ -111,9 +132,15 @@ func TestLibrarySearch(t *testing.T) {
 			}
 		})
 	}
-	got, _ := lib.Search(LibraryFilter{Query: "pull up"})
-	if got[0].ID != "pull-up" {
-		t.Errorf("pull up: first result %s, want the exact name first", got[0].ID)
+	for _, tt := range []struct{ query, first string }{
+		{"pull up", "pull-up"},
+		{"pull ups", "pull-up"},    // exact once a plural is read as singular
+		{"squats", "goblet-squat"}, // no exact name: the fewest words, then by name
+		{"bench press", "decline-bb-bench-press"},
+	} {
+		if got, _ := lib.Search(LibraryFilter{Query: tt.query}); len(got) == 0 || got[0].ID != tt.first {
+			t.Errorf("%s: first result %v, want %s", tt.query, ids(got)[:min(3, len(got))], tt.first)
+		}
 	}
 	all, _ := lib.Search(LibraryFilter{})
 	if len(all) != lib.Len() {

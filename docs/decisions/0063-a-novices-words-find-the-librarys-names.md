@@ -1,0 +1,25 @@
+# 0063 — A novice's words find the library's names
+
+- **Status:** accepted; widens `MatchesQuery` (`search_library`, `list_movements`) and reorders `search_library`'s results (design §7.4)
+- **Date:** 2026-10-25
+- **Context:**
+  - The novice stress test (`docs/stress-test-2026-10-25-novices.md`, item 1) sent 118 everyday gym phrasings to `search_library`, and 61 found nothing. Most of those entries are in the library under another spelling:
+    - plurals: squats, lunges, curls, rows, pull ups, leg extensions
+    - full words where the library abbreviates: dumbbell for DB, barbell for BB, lateral for Lat
+    - a split compound: lat pull down for Pulldown
+    - a phrase it names another way: romanian deadlift for RDL, overhead press for shoulder press
+  - Results were sorted by name, so the plain entry rarely led. "bench press" put Close Grip Decline BB Bench Press first.
+  - In conversation, agents made up the difference with volume: 13 searches to build one 10-slot program, 21 to import another, and 71 across nine agents to map seven lifts.
+- **Decision:**
+  - Matching still asks that every query word begin a word of the name. Words are now compared singular: a trailing `s` goes, `es` after ch, sh, ss or x, and never from `ss`. Five words take the library's spelling: dumbbell → db, barbell → bb, lateral → lat, kb → kettlebell, flye → fly.
+  - Two adjacent words, of the name or of the query, may read as one, so "pull down" matches Pulldown and "pushups" matches Push Up. A query word joined to the next is tried when alone it fails the rest.
+  - A query is tried as typed, and also with three phrases renamed: romanian deadlift → rdl, overhead press and military press → shoulder press. The as-typed try keeps a user's own "Romanian Deadlift" alias matching itself.
+  - `search_library` sorts an exact name first, as matching reads both, so "pull ups" finds Pull Up first. Then the fewest words, then by name, so the plain entry leads its variants.
+  - The same matching serves `list_movements`, so "squats" finds the user's own squats too.
+- **Consequences:**
+  - On the same 118 phrasings, zero-result queries go from 61 to 28. None of the 28 regressed: they are entries the library lacks (tricep pushdown, pec deck, assisted pull-up, cardio, dead bug) or words it has no spelling for (ohp, abductor, hyperextension). That list belongs to the library's owner.
+  - Matches only widen. A word that began a name word still does, because a name word is read the same way as the query's. A71's refusal of a wordless query is unchanged.
+  - A broader word can find more than it used to. "pull-ups" now finds D Handle Pull Up as well as Pull Up, so A30's alias check uses a word only the alias has.
+  - The order of `search_library`'s results changes for every query. A54's two expected lists follow it, and the description says so. The contract doesn't change shape, and `TestToolContractsCompatible` passes against the untouched baseline.
+  - The spelling list is deliberately five words. A longer synonym table is the library's job: a common name per entry (stress test item 7).
+- **Links:** design §7.4; decisions 0052, 0060; A30, A54, A71, A80; `docs/stress-test-2026-10-25-novices.md` items 1 and 7.

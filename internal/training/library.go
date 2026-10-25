@@ -1,6 +1,7 @@
 package training
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -188,7 +189,8 @@ type LibraryFilter struct {
 }
 
 // Search returns the entries that pass every filter: an entry whose name is
-// the query itself first, then by name. An unknown family or movement
+// the query itself first (as MatchesQuery reads both), then the fewest words,
+// then by name, so the plain entry leads its variants. An unknown family or movement
 // pattern is invalid_input naming the known ones, and so is a query with no
 // words (CheckQuery).
 func (l *Library) Search(f LibraryFilter) ([]LibraryMovement, *Error) {
@@ -213,16 +215,16 @@ func (l *Library) Search(f LibraryFilter) ([]LibraryMovement, *Error) {
 		}
 		out = append(out, m)
 	}
-	exact := Key(f.Query)
+	exact := strings.Join(matchWords(f.Query), " ")
 	slices.SortStableFunc(out, func(a, b LibraryMovement) int {
-		ae, be := Key(a.Name) == exact, Key(b.Name) == exact
+		ae, be := strings.Join(matchWords(a.Name), " ") == exact, strings.Join(matchWords(b.Name), " ") == exact
 		switch {
 		case ae && !be:
 			return -1
 		case be && !ae:
 			return 1
 		}
-		return strings.Compare(Key(a.Name), Key(b.Name))
+		return cmp.Or(cmp.Compare(len(words(a.Name)), len(words(b.Name))), strings.Compare(Key(a.Name), Key(b.Name)))
 	})
 	return out, nil
 }
