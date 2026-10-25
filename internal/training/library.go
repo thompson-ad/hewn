@@ -32,7 +32,7 @@ type LibraryMovement struct {
 	RepUnit           MeasureUnit `json:"rep_unit" jsonschema:"what its sets count"`
 	LoadProgression   string      `json:"load_progression" jsonschema:"how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only"`
 	CautionTags       []string    `json:"caution_tags" jsonschema:"screening flags for injuries and constraints; empty when none"`
-	ClientDemo        string      `json:"client_demo" jsonschema:"demo video URL"`
+	ClientDemo        string      `json:"client_demo" jsonschema:"demo video URL; empty when the entry has none"`
 }
 
 // Brief is the part of the entry a read returns with a movement.
@@ -145,7 +145,7 @@ func ParseLibrary(data []byte) (*Library, error) {
 	return lib, nil
 }
 
-// Version is "<schema_version>+<generated>", e.g. 1.1.0+2026-10-24.
+// Version is "<schema_version>+<generated>", e.g. 1.2.0+2026-10-25.
 func (l *Library) Version() string { return l.version }
 
 // Len is the number of entries.

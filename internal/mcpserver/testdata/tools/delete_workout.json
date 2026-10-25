@@ -209,7 +209,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {
@@ -342,7 +342,7 @@
                           ]
                         },
                         "demo_url": {
-                          "description": "demo video",
+                          "description": "demo video URL; empty when the entry has none",
                           "type": "string"
                         },
                         "equipment": {

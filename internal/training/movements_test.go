@@ -104,7 +104,7 @@ func TestLibrarySearch(t *testing.T) {
 		check func(LibraryMovement) bool
 		want  []string // when the whole result is known
 	}{
-		{name: "family, the fewest words first", f: LibraryFilter{Family: "pull_up"}, want: []string{"chin-up", "pull-up", "d-handle-pull-up"}},
+		{name: "family, the fewest words first", f: LibraryFilter{Family: "pull_up"}, want: []string{"chin-up", "pull-up", "d-handle-pull-up", "machine-assisted-pull-up"}},
 		{name: "an exact name comes first", f: LibraryFilter{Query: "pull up"}, check: func(m LibraryMovement) bool { return MatchesQuery("pull up", m.Name, m.SourceName) }},
 		{name: "uses kettlebell", f: LibraryFilter{UsesEquipment: "kettlebell"},
 			want: []string{"kettlebell-swing", "kettlebell-swing-alt-arm", "kettlebell-swing-partner-spiked", "kettlebell-swing-single-arm"}},

@@ -14,8 +14,8 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lib.Len() != 588 {
-		t.Errorf("Len = %d, want 588", lib.Len())
+	if lib.Len() != 595 {
+		t.Errorf("Len = %d, want 595", lib.Len())
 	}
 	if got := len(lib.Families()); got != 71 {
 		t.Errorf("families = %d, want 71", got)
@@ -34,12 +34,40 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 			t.Errorf("equipment %s is in the vocabulary but no movement uses it", e)
 		}
 	}
-	if lib.Version() != "1.1.0+2026-10-24" {
+	if lib.Version() != "1.2.0+2026-10-25" {
 		t.Errorf("Version = %q", lib.Version())
 	}
 	again, _ := LoadLibrary()
 	if again != lib {
 		t.Error("LoadLibrary loaded twice")
+	}
+}
+
+// The owner's demo links are byte-identical to the source export, and the
+// beginner staples came without one (decision 0066): an entry has a YouTube
+// link or none, and only the staples have none.
+func TestLibraryDemos(t *testing.T) {
+	t.Parallel()
+	lib, err := LoadLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var none []string
+	for _, m := range lib.All() {
+		switch {
+		case m.ClientDemo == "":
+			none = append(none, m.ID)
+		case !strings.Contains(m.ClientDemo, "youtube.com/watch?v="):
+			t.Errorf("%s: demo %q is not a YouTube link", m.ID, m.ClientDemo)
+		}
+	}
+	slices.Sort(none)
+	want := []string{"bird-dog", "db-walking-lunge", "dead-bug", "glute-bridge", "machine-assisted-pull-up", "pec-deck-fly", "tricep-pushdown"}
+	if diff := cmp.Diff(want, none); diff != "" {
+		t.Errorf("entries without a demo (-want +got):\n%s", diff)
+	}
+	if m, _ := lib.ByID("glute-bridge"); m.Brief().DemoURL != "" {
+		t.Errorf("glute-bridge brief demo = %q, want empty", m.Brief().DemoURL)
 	}
 }
 

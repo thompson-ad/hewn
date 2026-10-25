@@ -90,7 +90,7 @@ type LibraryBrief struct {
 	Name            string      `json:"name" jsonschema:"the library entry's name"`
 	Family          string      `json:"family" jsonschema:"substitution group: movements in one family fill the same slot"`
 	Equipment       []Equipment `json:"equipment" jsonschema:"everything the movement needs"`
-	DemoURL         string      `json:"demo_url" jsonschema:"demo video"`
+	DemoURL         string      `json:"demo_url" jsonschema:"demo video URL; empty when the entry has none"`
 	LoadProgression string      `json:"load_progression" jsonschema:"how load advances: microloadable, fixed_increments, loadable_bodyweight or bodyweight_only"`
 	CautionTags     []string    `json:"caution_tags" jsonschema:"screening flags such as axial_compression or deep_knee_flexion; empty when none"`
 }
