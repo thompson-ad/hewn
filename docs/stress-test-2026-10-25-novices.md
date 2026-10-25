@@ -36,7 +36,7 @@ The owner chose **rule B** for loads, not the rule A this report recommended: th
 | 3 Near-duplicates split history silently | `8bf4c18`: a created movement's effect names your movements in its family, as a fact rather than a warning, so a 105-movement program doesn't warn on nearly every new movement (A82) |
 | 7 Library gaps | Partly closed by #30 (decision 0066): Tricep Pushdown, Machine Assisted Pull Up, Pec Deck Fly, Glute Bridge, DB Walking Lunge, Dead Bug and Bird Dog, without demo videos. Still open: a common name per entry, and phrasings such as "machine fly", "cable pushdown" and "ohp" |
 | 8 The confirmation ceremony | Decision 0065: a manual rule previews every write one answer needs together, so one yes covers them (A53 keeps it in the head) |
-| 9 Smaller things | Decision 0065: a one-off's `status` is optional (A47), `search_library` takes `offset` (A78), and the import-date warning says "added to Hewn on" (A66). `gym` is still required, `{create}` still fails one field at a time, and there is no `skill_demand` filter |
+| 9 Smaller things | Partly closed by decision 0065: a one-off's `status` is optional (A47), `search_library` takes `offset` (A78), and the import-date warning says "added to Hewn on". Still open: `gym` is required, `{create}` fails one field at a time, and `search_library` can't filter by `skill_demand` (see *Still open at v0.3.0*) |
 
 **Agent QA on the branch's binary.** Four fresh agents (Sonnet 5.5) saw only the new host context, in the situations that failed above:
 - **First contact passes.** "Send the id 'dev' to the person who invited you… you won't need to reconnect anything."
@@ -50,6 +50,29 @@ The owner chose **rule B** for loads, not the rule A this report recommended: th
 - ~~A brand-new user's first log asks three things at once.~~ Closed by #31 (decision 0065): with no program, a first log is a one-off and keeping it as a session is offered after, and one yes covers previews shown together.
 - **Suggestions break ties alphabetically.** "lunges" alone suggests Curtsy, Forward and Jump Lunge before Reverse Lunge, because the library has no signal for the common variant (item 7).
 - ~~A host that cuts instructions at 2 KB~~ Tested on the combined build of #30 and #31: an agent whose host kept only the first 2,048 bytes read the full manual from `get_next_session` before writing, did first use, applied rule B, logged a one-off without asking and took one yes for two previews shown together. An independent judge passed all 12 criteria across that run and a library run, and all 3 writes matched their previews.
+
+### Still open at v0.3.0
+
+Everything noticed and not done, each with where it is tracked.
+
+- **Before strangers use it:** an account page, data export and account deletion (covering `idempotency_keys` too), a privacy policy, the Claude and ChatGPT directory listings, and lazy authentication. Roadmap step 7.
+- **Real people on real hosts:**
+  - No beginner has used Hewn yet. Every QA run so far used Claude agents reading exactly what a host loads, never the Claude app with a voice note. A short pilot with one beginner friend is the next test.
+  - ChatGPT is untested.
+  - The QA script hasn't been run in production with real writes since v0.2.0. v0.3.0 had a read-only check only.
+- **The library** (item 7):
+  - An everyday name per entry, which is a schema change. It would fix the alphabetical ties ("lunges" lists Curtsy Lunge first, "bench" Bench Supported Dips) and phrasings that still miss: "machine fly", "cable pushdown", "ohp", "farmer's carry", and "assisted pull up machine" in that word order.
+  - Demo videos for the seven entries decision 0066 added.
+- **Small code items** (item 9):
+  - `gym` is required on every workout.
+  - `{create}` without a `library_id` fails one field at a time.
+  - `search_library` can't filter by `skill_demand`.
+  - In a one-off, a performance with a slot but no status gets the hint "use done or swapped for a slot's work", and a one-off can take neither.
+- **The manual's head is nearly full.** About 137 bytes are left after the last text A53 checks, so the next rule that must survive a 2 KB cut has to move something else out (decision 0040).
+- **Owner choices:**
+  - `HEWN_CONFIRM_WITH_HOST` stays off until a host you use supports form elicitation (decision 0057).
+  - Lower-body dumbbell loads recorded before decision 0062 may read as half of what rule B records. They are corrected per workout if wanted, and nothing rewrites them.
+- **A QA path not yet exercised:** leaving out an empty demo link. The agent in the run never looked up an entry that has none.
 
 ---
 
