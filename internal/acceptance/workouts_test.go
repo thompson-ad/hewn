@@ -1640,7 +1640,7 @@ func TestA66_AnEarlyDateOrAnAssistedLoadThatCantBeWarns(t *testing.T) {
 	// Then the preview and the commit warn that it is dated before the import, and that the bench press can't be
 	// assisted (the pull-up can), and it is stored as given
 	want := []string{
-		"the workout is dated 2026-10-20, before this program was imported (2026-10-24)",
+		"the workout is dated 2026-10-20, before this program was added to Hewn on 2026-10-24",
 		"Flat BB Bench Press has an assisted (negative) load, but it isn't a bodyweight or machine movement",
 	}
 	if diff := cmp.Diff(want, c.Warnings); diff != "" {

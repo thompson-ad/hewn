@@ -684,10 +684,10 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 	}{
 		{"a first workout", recap(day1()), nil},
 		{"a date before the program was imported", imported("2026-10-05T10:00:00Z", "2026-10-04", "UTC"),
-			[]string{"the workout is dated 2026-10-04, before this program was imported (2026-10-05)"}},
+			[]string{"the workout is dated 2026-10-04, before this program was added to Hewn on 2026-10-05"}},
 		{"the day the program was imported", imported("2026-10-05T10:00:00Z", "2026-10-05", "UTC"), nil},
 		{"the import's local date", imported("2026-10-04T12:00:00Z", "2026-10-04", "Pacific/Auckland"),
-			[]string{"the workout is dated 2026-10-04, before this program was imported (2026-10-05)"}},
+			[]string{"the workout is dated 2026-10-04, before this program was added to Hewn on 2026-10-05"}},
 		{"the import's date in UTC", imported("2026-10-04T12:00:00Z", "2026-10-04", "UTC"), nil},
 		{"a date more than a year back says only that", imported("2026-10-05T10:00:00Z", "1900-01-01", "UTC"),
 			[]string{"the workout is dated 1900-01-01, more than a year before today (2026-10-12); the date may be a mistake"}},

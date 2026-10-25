@@ -420,7 +420,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	case performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone):
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", performedOn, today))
 	case performedOn < imported:
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was imported (%s)", performedOn, imported))
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was added to Hewn on %s", performedOn, imported))
 	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
 	if bw != nil {
