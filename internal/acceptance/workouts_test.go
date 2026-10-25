@@ -1236,6 +1236,60 @@ func TestA47_AOneOffLeavesTheProgramWhereItWas(t *testing.T) {
 	}
 }
 
+func TestA47_AOneOffsPerformancesMayLeaveOutTheirStatus(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	bench := hewntest.Movement().Name("Flat BB Bench Press")
+
+	// When they record a one-off whose performances give no status: bench "8, 8, 7 at 80", and pull-ups 3 × 8
+	rec := aaron.RecordWorkout(t, hewntest.Workout().
+		Perf(map[string]any{"movement": bench.Ref(), "sets": hewntest.Reps(80, 8, 8, 7)}).
+		Perf(map[string]any{"movement": hewntest.Movement().Name("Pull Up").Ref(), "sets": hewntest.Holds(3, 8)}).
+		Build())
+	c := committedWorkout(t, rec)
+
+	// Then each is stored as added work, as if it had said so, in the preview and the commit
+	var got []string
+	for _, p := range c.Record.Performances {
+		got = append(got, p.Status+" "+p.Movement.Name)
+	}
+	if diff := cmp.Diff([]string{"added Flat BB Bench Press", "added Pull Up"}, got); diff != "" {
+		t.Errorf("performances (-want +got):\n%s", diff)
+	}
+	wantEffects := []string{"Records a one-off workout on 2026-10-12 at Home", "Adds Flat BB Bench Press", "Adds Pull Up"}
+	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// When they correct the one-off, still giving no status
+	updated := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Workout().
+		Perf(map[string]any{"movement": bench.Ref(), "sets": hewntest.Reps(80, 8, 8, 8)}).Build()))
+	// Then the correction is a one-off of added work too
+	if w := updated.Record; w.Session != nil || len(w.Performances) != 1 || w.Performances[0].Status != "added" {
+		t.Errorf("correction = %+v", w)
+	}
+
+	// When a recap against Week 1 Day 1 leaves a slot's status out, in a preview, a recap or a correction
+	noStatus := hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "sets": hewntest.Sets(3, 6, 0)})
+	day1 := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	correction := noStatus.Build()
+	correction["workout_id"] = day1.ID
+	for name, res := range map[string]hewntest.Result{
+		"preview":    aaron.Preview(t, "record_workout", noStatus.Build()),
+		"recap":      aaron.Call(t, "record_workout", noStatus.Build()),
+		"correction": aaron.Call(t, "update_workout", correction),
+	} {
+		// Then it is refused, naming the statuses a slot's performance takes
+		want := "invalid_input: performances[0].status: a performance against a session needs its status"
+		if !res.IsError || !strings.HasPrefix(res.Text, want) || !strings.Contains(res.Text, "Next: give done, swapped or dropped for a slot's work, or added for work with no slot") {
+			t.Errorf("%s with no status = %+v, want %s… Next: …", name, res, want)
+		}
+	}
+}
+
 func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 	t.Parallel()
 	// Given a user on the reference program with a one-off and a Week 1 Day 1 workout

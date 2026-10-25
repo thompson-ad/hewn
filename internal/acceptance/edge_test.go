@@ -637,8 +637,8 @@ func TestA46_ArgumentsTheSchemaRefusesAreInvalidInputWithAFieldAndAHint(t *testi
 			"session.month", []string{"is not a field of session", "Next: its fields are day, ordinal and week"}},
 		"a missing required field": {"get_workout", map[string]any{},
 			"workout_id", []string{"is required", "Next: give a string: the workout's id (wo_…)"}},
-		"a missing required field in an array": {"record_workout", hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "sets": []any{map[string]any{"value": 6}}}).Build(),
-			"performances[0].status", []string{"is required", "Next: give one of done, swapped, dropped or added"}},
+		"a missing required field in an array": {"record_workout", hewntest.Week1Day1().Done(2, hewntest.Sets(3, 8, 60).With("value", nil)).Build(),
+			"performances[1].sets[0].value", []string{"is required", "Next: give a number: reps or seconds actually done"}},
 		"arguments that are not an object": {"get_profile", []any{1},
 			"arguments", []string{"must be an object, not an array", "Next: "}},
 	} {

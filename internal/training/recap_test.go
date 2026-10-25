@@ -225,6 +225,10 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 		// status and reason values
 		{"an unknown status", with(0, PerformanceIn{Slot: 1, Status: "partial", Sets: tenReps}),
 			`invalid_input: performances[0].status: "partial" is not done, swapped, dropped or added`},
+		{"no status for a slot", with(0, PerformanceIn{Slot: 1, Sets: tenReps}),
+			"invalid_input: performances[0].status: a performance against a session needs its status Next: give done, swapped or dropped for a slot's work, or added for work with no slot"},
+		{"no status for work with no slot", plus(PerformanceIn{Movement: byName("Plank"), Sets: []SetIn{{Value: 60}}}),
+			"invalid_input: performances[4].status: a performance against a session needs its status Next: give done, swapped or dropped for a slot's work, or added for work with no slot"},
 		{"an unknown reason", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: "bored"}),
 			`invalid_input: performances[3].reason: "bored" is not a reason: use equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other Next: use other, with the details in notes`},
 		{"every reason is accepted", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Other}), ""},
@@ -1220,6 +1224,10 @@ func TestPlanWorkoutOneOff(t *testing.T) {
 		}{
 			{"no program, and no reason", noProgram(oneOff(press(""))),
 				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"}, nil, 0},
+			{"no status is added", noProgram(oneOff(PerformanceIn{Movement: &MovementRef{Name: "Paused Bench"}, Sets: tenReps})),
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench"}, nil, 0},
+			{"no status is added with a program too, and a reason is kept", recap(oneOff(PerformanceIn{Movement: &MovementRef{Name: "Plank"}, Reason: Preference, Sets: []SetIn{{Value: 60}}})),
+				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Plank (preference)"}, nil, 1},
 			{"a program, which stays where it was; a reason is kept", recap(oneOff(press(Preference))),
 				[]string{"Records a one-off workout on 2026-10-12 at Home", "Adds Paused Bench (preference)"}, nil, 1},
 			{"a second one-off that day", secondThatDay,

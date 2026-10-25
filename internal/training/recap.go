@@ -865,6 +865,13 @@ type recapPlanner struct {
 // performance normalises one performance. Error fields are relative to it.
 func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, MovementTarget, *Error) {
 	none := MovementTarget{New: -1}
+	if in.Status == "" { // a one-off's work is all added, so it may leave its status out (decision 0065)
+		if !p.oneOff {
+			return StoredPerformance{}, none, Invalid("status", "a performance against a session needs its status").
+				WithHint("give done, swapped or dropped for a slot's work, or added for work with no slot")
+		}
+		in.Status = Added
+	}
 	if p.oneOff && (in.Status == Done || in.Status == Swapped || in.Status == Dropped) {
 		return StoredPerformance{}, none, Invalid("status", "a one-off workout has no slots, so every performance is added").
 			WithHint("give a session to record against its slots, or record the work as added")
