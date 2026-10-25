@@ -24,8 +24,8 @@ func (s *server) addMovementTools() {
 		name:  "search_library",
 		title: "Search the movement library",
 		description: "Searches the shared movement library by name words, family, movement pattern, a piece of equipment used, or the " +
-			"equipment available (entries needing nothing else). Returns full library records, each with the user's movements linked " +
-			"to it, and the total that match. Not for the user's own movements, which list_movements covers.",
+			"equipment available (entries needing nothing else). Returns at most limit full library records from offset, each with the " +
+			"user's movements linked to it, and the total that match. Not for the user's own movements, which list_movements covers.",
 		kind: kindRead,
 	}, s.searchLibrary)
 
@@ -90,6 +90,7 @@ type searchLibraryIn struct {
 	UsesEquipment      training.Equipment   `json:"uses_equipment,omitzero" jsonschema:"only entries that use this equipment"`
 	AvailableEquipment []training.Equipment `json:"available_equipment,omitzero" jsonschema:"the equipment a gym has: only entries that need nothing else (bodyweight is always available)"`
 	Limit              int                  `json:"limit,omitzero" jsonschema:"how many entries to return, 1–50; 0 or omitted: 20"`
+	Offset             int                  `json:"offset,omitzero" jsonschema:"how many of the matching entries to skip, in result order, to read the next page; 0 or omitted: none"`
 }
 
 // searchLibraryOut is search_library's output (design §7.4).
@@ -114,6 +115,10 @@ func (s *server) searchLibrary(ctx context.Context, c call, in searchLibraryIn) 
 	if serr != nil {
 		return searchLibraryOut{}, serr
 	}
+	page, perr := training.Page(found, limit, in.Offset)
+	if perr != nil {
+		return searchLibraryOut{}, perr
+	}
 	var ms training.Movements
 	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
 		ms, err = tx.UserMovements(c.userID)
@@ -123,7 +128,7 @@ func (s *server) searchLibrary(ctx context.Context, c call, in searchLibraryIn) 
 		return searchLibraryOut{}, err
 	}
 	out := searchLibraryOut{LibraryVersion: s.lib.Version(), Total: len(found), Results: []libraryResult{}}
-	for _, e := range found[:min(limit, len(found))] {
+	for _, e := range page {
 		r := libraryResult{LibraryMovement: e, UserMovements: []training.MovementName{}}
 		for _, m := range ms.List {
 			if m.LibraryID == e.ID {

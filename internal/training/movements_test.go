@@ -88,6 +88,40 @@ func TestLimit(t *testing.T) {
 	}
 }
 
+func TestPage(t *testing.T) {
+	t.Parallel()
+	items := []int{1, 2, 3, 4, 5}
+	tests := []struct {
+		name          string
+		limit, offset int
+		want          []int
+		err           string
+	}{
+		{"no offset is the first page", 2, 0, []int{1, 2}, ""},
+		{"an offset skips that many", 2, 2, []int{3, 4}, ""},
+		{"the last page holds what is left", 2, 4, []int{5}, ""},
+		{"an offset at the end is an empty page", 2, 5, []int{}, ""},
+		{"an offset past the end is an empty page", 2, 50, []int{}, ""},
+		{"a negative offset is refused", 2, -1, nil,
+			"invalid_input: offset: must be 0 or more, not -1 Next: give how many matches to skip: 0 for the first page, then how many have been shown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Page(items, tt.limit, tt.offset)
+			if tt.err != "" {
+				if err == nil || err.Error() != tt.err {
+					t.Errorf("Page(%d, %d) = %v, %v; want %s", tt.limit, tt.offset, got, err, tt.err)
+				}
+				return
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" || err != nil {
+				t.Errorf("Page(%d, %d) (-want +got):\n%s, err %v", tt.limit, tt.offset, diff, err)
+			}
+		})
+	}
+}
+
 func TestLibrarySearch(t *testing.T) {
 	t.Parallel()
 	lib, _ := LoadLibrary()

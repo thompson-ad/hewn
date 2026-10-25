@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -536,6 +537,59 @@ func TestA78_ListMovementsPagesPastItsLimitWithAnOffset(t *testing.T) {
 
 	// When the offset is negative
 	r := aaron.Call(t, "list_movements", map[string]any{"offset": -1})
+	// Then it is refused, saying what it takes
+	if want := "invalid_input: offset: must be 0 or more, not -1 Next:"; !r.IsError || !strings.HasPrefix(r.Text, want) {
+		t.Errorf("offset -1 = %+v, want %s…", r, want)
+	}
+}
+
+func TestA78_SearchLibraryPagesPastItsLimitWithAnOffset(t *testing.T) {
+	t.Parallel()
+	// Given a user whose gym has only dumbbells, for which the library has more entries than one page holds
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	dumbbells := func(more map[string]any) map[string]any {
+		args := map[string]any{"available_equipment": []string{"dumbbell"}, "limit": 50}
+		maps.Copy(args, more)
+		return args
+	}
+	var all librarySearch
+	aaron.Decode(t, "search_library", dumbbells(nil), &all)
+	if all.Total <= 50 || len(all.Results) != 50 {
+		t.Fatalf("dumbbell entries: total %d, %d results; this row is about more than a page", all.Total, len(all.Results))
+	}
+
+	// When they ask for the next page, from offset 50
+	var rest librarySearch
+	aaron.Decode(t, "search_library", dumbbells(map[string]any{"offset": 50}), &rest)
+	// Then the rest come back, in result order after the first 50, with the same total
+	if rest.Total != all.Total || len(rest.Results) != min(all.Total-50, 50) {
+		t.Fatalf("offset 50: total %d, %d results, want %d and %d", rest.Total, len(rest.Results), all.Total, all.Total-50)
+	}
+	seen := map[string]bool{}
+	for _, r := range append(all.Results, rest.Results...) {
+		if seen[r.ID] {
+			t.Errorf("%s is on both pages", r.ID)
+		}
+		seen[r.ID] = true
+	}
+	if len(seen) != all.Total {
+		t.Errorf("the two pages hold %d entries, want %d", len(seen), all.Total)
+	}
+
+	// When the offset is 0, or past the end
+	var first, past librarySearch
+	aaron.Decode(t, "search_library", dumbbells(map[string]any{"offset": 0, "limit": 20}), &first)
+	aaron.Decode(t, "search_library", dumbbells(map[string]any{"offset": 500}), &past)
+	// Then 0 is the first page, and past the end is an empty page that still says how many there are
+	if len(first.Results) != 20 || first.Results[0].ID != all.Results[0].ID {
+		t.Errorf("offset 0: %d results, first %s", len(first.Results), first.Results[0].ID)
+	}
+	if past.Total != all.Total || len(past.Results) != 0 {
+		t.Errorf("offset 500: total %d, %d results", past.Total, len(past.Results))
+	}
+
+	// When the offset is negative
+	r := aaron.Call(t, "search_library", map[string]any{"query": "squat", "offset": -1})
 	// Then it is refused, saying what it takes
 	if want := "invalid_input: offset: must be 0 or more, not -1 Next:"; !r.IsError || !strings.HasPrefix(r.Text, want) {
 		t.Errorf("offset -1 = %+v, want %s…", r, want)

@@ -109,6 +109,18 @@ func Limit(field string, n, def, maxN int) (int, *Error) {
 	return n, nil
 }
 
+// Page is the page of items that skips offset of them and holds at most
+// limit (decisions 0060, 0065). An offset at or past the end is an empty
+// page; a negative one is invalid_input.
+func Page[T any](items []T, limit, offset int) ([]T, *Error) {
+	if offset < 0 {
+		return nil, Invalid("offset", fmt.Sprintf("must be 0 or more, not %d", offset)).
+			WithHint("give how many matches to skip: 0 for the first page, then how many have been shown")
+	}
+	from := min(offset, len(items))
+	return items[from:min(from+limit, len(items))], nil
+}
+
 // ProgressionQuery is what get_progression asks for (design §7.4): one
 // movement by id or name, or a library family.
 type ProgressionQuery struct {
@@ -239,10 +251,6 @@ func ListMovements(rows []MovementSummary, query string, limit, offset int) (pag
 	if err != nil {
 		return nil, 0, err
 	}
-	if offset < 0 {
-		return nil, 0, Invalid("offset", fmt.Sprintf("must be 0 or more, not %d", offset)).
-			WithHint("give how many matches to skip: 0 for the first page, then how many have been shown")
-	}
 	out := []MovementSummary{}
 	for _, r := range rows {
 		if !MatchesQuery(query, append([]string{r.Name}, r.Aliases...)...) {
@@ -252,8 +260,11 @@ func ListMovements(rows []MovementSummary, query string, limit, offset int) (pag
 		out = append(out, r)
 	}
 	slices.SortStableFunc(out, func(a, b MovementSummary) int { return cmp.Compare(Key(a.Name), Key(b.Name)) })
-	from := min(offset, len(out))
-	return out[from:min(from+limit, len(out))], len(out), nil
+	page, err = Page(out, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return page, len(out), nil
 }
 
 // otherNames is aliases without the ones that are name itself.
