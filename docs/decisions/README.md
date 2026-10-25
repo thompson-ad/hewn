@@ -86,3 +86,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0061](0061-hardening-plan-retired.md) | The hardening plan is retired, its ledger complete |
 | [0062](0062-a-load-is-what-the-working-limb-moves.md) | A load is the weight the working limb or limbs move, and a new user is asked the basics first |
 | [0063](0063-a-novices-words-find-the-librarys-names.md) | A novice's words find the library's names, a name that matches nothing says what it may mean, and a new movement names its family |
+| [0064](0064-an-imports-unmatched-names-carry-their-candidates.md) | An import's unmatched names carry their candidates, with ids |

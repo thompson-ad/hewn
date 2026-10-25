@@ -62,6 +62,7 @@ func TestPlanImportFreshUser(t *testing.T) {
 		Title: "Test Program", Weeks: 1, Sessions: 2, Slots: 3, UniqueNames: 2,
 		Resolved:     ResolvedCounts{LibraryNew: 2},
 		Unlinked:     []string{},
+		Candidates:   []NameCandidates{},
 		ResumeAt:     Labelled(1, 1, 1, ""),
 		AliasesToAdd: 0,
 	}
@@ -113,6 +114,7 @@ func TestPlanImportRotation(t *testing.T) {
 		Title: "Freestyle", Repeats: true, Weeks: 0, Sessions: 2, Slots: 2, UniqueNames: 2,
 		Resolved:               ResolvedCounts{LibraryNew: 2},
 		Unlinked:               []string{},
+		Candidates:             []NameCandidates{},
 		ResumeAt:               Unlabelled(2, ""),
 		SessionsMarkedComplete: 1,
 	}
@@ -201,6 +203,14 @@ func TestPlanImportUnresolvedNamesBecomeUnlinked(t *testing.T) {
 	if diff := cmp.Diff(wantCreate, imp.Create); diff != "" {
 		t.Errorf("create (-want +got):\n%s", diff)
 	}
+	// Each unmatched name has its candidates, in the document's order, and here nothing is close.
+	wantCandidates := []NameCandidates{
+		{Name: "Sled Hold", Movements: []MovementName{}, Library: []LibraryCandidate{}},
+		{Name: "Banded Wobble", Movements: []MovementName{}, Library: []LibraryCandidate{}},
+	}
+	if diff := cmp.Diff(wantCandidates, imp.Plan.Candidates); diff != "" {
+		t.Errorf("candidates (-want +got):\n%s", diff)
+	}
 	wantWarning := "2 names match none of your movements and no library entry, so they will become unlinked movements (no demo, family or equipment): Sled Hold, Banded Wobble"
 	if diff := cmp.Diff([]string{wantWarning}, imp.Warnings); diff != "" {
 		t.Errorf("warnings (-want +got):\n%s", diff)
@@ -228,9 +238,12 @@ func TestPlanImportResolutions(t *testing.T) {
 	if diff := cmp.Diff(ResolvedCounts{Alias: 1, LibraryNew: 2, UnlinkedNew: 1}, imp.Plan.Resolved); diff != "" {
 		t.Errorf("resolved (-want +got):\n%s", diff)
 	}
-	// Wobble becomes an unlinked movement on purpose: it is listed, but raises no warning (below).
+	// Wobble becomes an unlinked movement on purpose: it is listed, but has no candidates and raises no warning (below).
 	if diff := cmp.Diff([]string{"Wobble"}, imp.Plan.Unlinked); diff != "" {
 		t.Errorf("unlinked (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]NameCandidates{}, imp.Plan.Candidates); diff != "" {
+		t.Errorf("candidates (-want +got):\n%s", diff)
 	}
 	wantCreate := []Movement{
 		{Name: "Side Plank", LibraryID: "side-plank", RepUnit: Seconds, Laterality: Unilateral},

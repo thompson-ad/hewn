@@ -335,20 +335,50 @@ func unmatchedHint(name string, ms Movements, lib *Library) string {
 	return "maybe " + strings.Join(parts, ", or ") + ": pass the one meant as {id} or its exact {name}, or {create: …} for a new movement"
 }
 
-// withClosest is an unmatched name as a warning lists it: followed by what
-// Closest finds, as "Squats (maybe Goblet Squat, Hack Squat, Barbell Back
-// Squat)", or alone when nothing is close.
-func withClosest(name string, ms Movements, lib *Library) string {
+// NameCandidates is what one name that matches nothing most likely means,
+// as Closest finds it (decision 0064).
+type NameCandidates struct {
+	Name      string             `json:"name" jsonschema:"the name as the document writes it"`
+	Movements []MovementName     `json:"movements" jsonschema:"the user's movements it may mean, by name or alias, closest first; empty when none is close"`
+	Library   []LibraryCandidate `json:"library" jsonschema:"library entries it may mean, closest first, apart from any a listed movement links to; empty when none is close"`
+}
+
+// LibraryCandidate is a library entry as a candidate lists it: what tells
+// one entry from the next.
+type LibraryCandidate struct {
+	ID         string      `json:"id" jsonschema:"the library entry's id"`
+	Name       string      `json:"name" jsonschema:"the library entry's name"`
+	Equipment  []Equipment `json:"equipment" jsonschema:"everything the movement needs"`
+	Laterality Laterality  `json:"laterality" jsonschema:"unilateral movements are recorded per side"`
+}
+
+// closestCandidates is what Closest finds for name, as an import plan
+// lists it.
+func closestCandidates(name string, ms Movements, lib *Library) NameCandidates {
 	mine, entries := Closest(name, ms, lib)
-	var s []string
+	c := NameCandidates{Name: name, Movements: []MovementName{}, Library: []LibraryCandidate{}}
 	for _, m := range mine {
-		s = append(s, "your "+m.Name)
+		c.Movements = append(c.Movements, MovementName{ID: m.ID, Name: m.Name})
 	}
 	for _, e := range entries {
+		c.Library = append(c.Library, LibraryCandidate{ID: e.ID, Name: e.Name, Equipment: nonNil(e.Equipment), Laterality: e.Laterality})
+	}
+	return c
+}
+
+// withClosest is an unmatched name as a warning lists it: followed by its
+// candidates, as "Squats (maybe Goblet Squat, Hack Squat, Barbell Back
+// Squat)", or alone when nothing is close.
+func withClosest(c NameCandidates) string {
+	var s []string
+	for _, m := range c.Movements {
+		s = append(s, "your "+m.Name)
+	}
+	for _, e := range c.Library {
 		s = append(s, e.Name)
 	}
 	if len(s) == 0 {
-		return name
+		return c.Name
 	}
-	return name + " (maybe " + strings.Join(s, ", ") + ")"
+	return c.Name + " (maybe " + strings.Join(s, ", ") + ")"
 }
