@@ -203,6 +203,7 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 	head := strings.Join(strings.Fields(got[:2048]), " ") // bytes: never more text than 2,048 characters; lines joined
 
 	// Then the head says where the full manual is, both places, and holds the whole confirm-before-every-write rule
+	// And the rule that one yes covers several previews only when they were shown together (decision 0065)
 	// And the whole rule for a write whose result was lost: one sent with a key is sent again exactly, one sent without is
 	// checked first, and one whose error says nothing was changed did not land
 	for _, want := range []string{
@@ -210,6 +211,8 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 		"get_next_session result holds it as manual.text",
 		"Confirm before every write: call preview_write",
 		"Zero silent writes.",
+		"preview them all and show them together, so that one yes covers them",
+		"A yes covers only the previews already shown.",
 		"send again exactly the call you sent: its key and every argument, program_id included",
 		"A write sent without a key may have landed: check (list_recent_workouts, get_program, list_movements) before sending it again.",
 		"A write whose error says nothing was changed did not land.",

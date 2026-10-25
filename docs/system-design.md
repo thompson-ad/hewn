@@ -811,7 +811,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 Final copy. It is the server's `instructions`, the resource `hewn://manual`, and part of `get_next_session` until the caller names its version (§7.4). The behavioural rules live here and nowhere else: tool descriptions describe (decision 0015), and roadmap step 7 ships this text as the plugin skill on both platforms.
 
-**The first 2,048 bytes stand alone** (A53). On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters; v1 lost everything after "Record unilateral movements per side (sep…", the program format included. `get_next_session` returns the full text, even with no active program, and so does the resource `hewn://manual`. So the manual opens with the line that names both, then the confirm-before-every-write rule, the never-advise rule, what a commit adds, the rule for a write whose result was lost and the correction rule, and the guidance that only matters for a program or an off-plan workout comes after. A test keeps that line, the whole confirm rule and the whole lost-write rule (a keyed write sent again exactly, the read-back for one without a key, and an error that says nothing was changed) inside the first 2,048 bytes (decision 0058). The recap rules that follow are in every session read's `manual.text`, which a recap against a session always has.
+**The first 2,048 bytes stand alone** (A53). On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters; v1 lost everything after "Record unilateral movements per side (sep…", the program format included. `get_next_session` returns the full text, even with no active program, and so does the resource `hewn://manual`. So the manual opens with the line that names both, then the confirm-before-every-write rule, the rule that one yes covers several previews shown together, the never-advise rule, what a commit adds, the rule for a write whose result was lost and the correction rule, and the guidance that only matters for a program or an off-plan workout comes after. A test keeps that line, the whole confirm rule, the several-previews rule (decision 0065) and the whole lost-write rule (a keyed write sent again exactly, the read-back for one without a key, and an error that says nothing was changed) inside the first 2,048 bytes (decision 0058). The recap rules that follow are in every session read's `manual.text`, which a recap against a session always has.
 
 ```markdown
 # Hewn — manual for agents (v2)
@@ -830,6 +830,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
+- When one answer needs several writes (a profile change and a workout, say), preview them all and show them
+  together, so that one yes covers them; a write that needs another to land first is previewed after it. A yes
+  covers only the previews already shown.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - At the commit add only the preview's idempotency_key and, for a recap against a session, its
   record.program_id as program_id.
@@ -884,8 +887,10 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 ## Off-plan workouts
 - A workout that answers no session (the user freestyled, or did a one-off you built) is a one-off:
   record_workout with no session. Every performance is added; a reason is optional.
-- Offer two choices: log it as a one-off, or keep it as a session. If a program is active, first say that
-  only one program can be active. Write nothing until they choose.
+- With no active program, log it as a one-off without asking first. After the read-back, say it can also be
+  kept as a repeating session.
+- If a program is active, say that only one program can be active, and offer two choices: log it as a
+  one-off, or keep it as a session. Write nothing until they choose.
 - To keep it: if the active program is a rotation, ask whether to add the session to it or start a new
   rotation; otherwise a new rotation replaces the active program, as the import preview's replaces shows.
   Then two writes, each previewed and confirmed: import_program with the rotation, then record_workout
@@ -1242,7 +1247,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A50 | §6 | Rotation position follows §5.4's example step by step. A rotation is never `program_complete`; a backdated workout lands in its date's pass; `resume_at` counts in pass 1 only; a second workout against a session done this pass warns that it is a repeat; deleting a workout recomputes the position. |
 | A51 | §5.6, §6 | In a rotation a skip counts for the current pass only, and the session is next again in the following pass. A session done or skipped this pass can't be skipped (`conflict`); `skipped: false` removes this pass's skip. Skips in a weekly program are unchanged. |
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
-| A53 | §8 | The manual is `v2`, its version `v2.` and a hash (A72), and its first 2,048 bytes hold the line pointing to the full text in the resource `hewn://manual` and in `get_next_session`, the confirm-before-every-write rule, and the whole lost-write rule: a write sent with a key is sent again as exactly the call sent, `program_id` included; one sent without a key is checked first (`list_recent_workouts`, `get_program`, `list_movements`); one whose error says nothing was changed did not land. |
+| A53 | §8 | The manual is `v2`, its version `v2.` and a hash (A72), and its first 2,048 bytes hold the line pointing to the full text in the resource `hewn://manual` and in `get_next_session`, the confirm-before-every-write rule, the rule that one yes covers several previews only when they were shown together (decision 0065), and the whole lost-write rule: a write sent with a key is sent again as exactly the call sent, `program_id` included; one sent without a key is checked first (`list_recent_workouts`, `get_program`, `list_movements`); one whose error says nothing was changed did not land. |
 | A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
 | A55 | §5.3 | A recap with no performances (`[]` or `null`), a correction that empties a one-off, more than 50 performances, or a performance with more than 50 sets is `invalid_input` naming the field, in the preview and the commit; nothing is stored. |
 | A56 | §5.3 | A date more than a year back, a load over 500 kg (1100 lb) and a bodyweight outside 30–300 kg (66–660 lb) each warn in the preview and the commit, and the workout is stored as given. |
