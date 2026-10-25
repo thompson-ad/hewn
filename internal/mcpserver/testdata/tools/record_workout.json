@@ -182,7 +182,7 @@
               "type": "integer"
             },
             "status": {
-              "description": "done as prescribed, swapped for another movement, dropped, or added with no slot",
+              "description": "done as prescribed, swapped for another movement, dropped, or added with no slot; required against a session; in a one-off workout, omitted means added",
               "enum": [
                 "done",
                 "swapped",
@@ -192,9 +192,6 @@
               "type": "string"
             }
           },
-          "required": [
-            "status"
-          ],
           "type": "object"
         },
         "type": [

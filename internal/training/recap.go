@@ -420,7 +420,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	case performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone):
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", performedOn, today))
 	case performedOn < imported:
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was imported (%s)", performedOn, imported))
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was added to Hewn on %s", performedOn, imported))
 	}
 	plan.Warnings = append(plan.Warnings, p.warnings...)
 	if bw != nil {
@@ -865,6 +865,13 @@ type recapPlanner struct {
 // performance normalises one performance. Error fields are relative to it.
 func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, MovementTarget, *Error) {
 	none := MovementTarget{New: -1}
+	if in.Status == "" { // a one-off's work is all added, so it may leave its status out (decision 0065)
+		if !p.oneOff {
+			return StoredPerformance{}, none, Invalid("status", "a performance against a session needs its status").
+				WithHint("give done, swapped or dropped for a slot's work, or added for work with no slot")
+		}
+		in.Status = Added
+	}
 	if p.oneOff && (in.Status == Done || in.Status == Swapped || in.Status == Dropped) {
 		return StoredPerformance{}, none, Invalid("status", "a one-off workout has no slots, so every performance is added").
 			WithHint("give a session to record against its slots, or record the work as added")

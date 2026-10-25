@@ -167,14 +167,14 @@ A correction keeps the workout's kind. A one-off stays a one-off, and a workout 
 
 ### 5.7 Going off-plan and keeping a session
 
-Going off-plan is always allowed. When the recap doesn't answer the session in context, or the user says they freestyled, the agent says (when a program is active) that only one program can be active, and offers two choices:
+Going off-plan is always allowed. When the recap doesn't answer the session in context, or the user says they freestyled:
 
-1. **Log it as a one-off** (§5.3). History still lands on the movements.
-2. **Keep it as a session.**
-   - If the active program is a rotation, the user says whether to add the session to it or start a new rotation.
-   - Otherwise, or with no program, it starts a new rotation, which replaces the active program. The import preview names what is replaced.
+- **With no active program**, the agent logs it as a one-off (§5.3) without asking first, previewed and confirmed like any write. After the read-back, it mentions that the workout can also be kept as a repeating session. If the user wants that, the agent imports a rotation built from it and doesn't record the workout again: its history is already on the movements.
+- **With a program active**, the agent says that only one program can be active, and offers two choices. Nothing is written before the user chooses.
+  1. **Log it as a one-off** (§5.3). History still lands on the movements.
+  2. **Keep it as a session.** If the active program is a rotation, the user says whether to add the session to it or start a new rotation. Otherwise it starts a new rotation, which replaces the active program. The import preview names what is replaced.
 
-Keeping a session is two writes, each previewed and confirmed:
+Keeping a session the user hasn't logged yet is two writes, each previewed and confirmed:
 
 1. **Import the rotation.** A new rotation is one day. Adding a session means the active rotation's document with a day appended, imported again. The pass starts over.
 2. **Record the workout against the new session.** It counts as that session's first run.
@@ -247,7 +247,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Warm-ups | Ignored. Programs rarely prescribe them; if mentioned in a recap they are discarded. |
 | RPE / RIR | Not recorded. If mentioned, it goes in a note. |
 | Freestyled while a program is active | The agent says only one program can be active, and offers a one-off or keeping it as a session (§5.7). Nothing is written before the user chooses. |
-| Freestyled with no program | Logged as a one-off, or kept as the first session of a new rotation. |
+| Freestyled with no program | Logged as a one-off without asking first. After the read-back the agent mentions it can be kept as a repeating session; if the user wants that, a new rotation is built from it and the workout isn't recorded again. |
 | Kept a session, then another later that week | Added to the rotation by importing it again with the day appended. |
 | Rotation done out of order | Allowed. The session done counts for this pass; the earlier undone one stays next. |
 | Rotation session the user doesn't fancy | Skipped for this pass, after the agent asks. |
@@ -265,6 +265,7 @@ The manual is the behavioural floor so that different harnesses behave like one 
 **Rules**
 
 - Confirm before every write. Echo the stored record after.
+- When one answer needs several writes, preview them all and show them together, so that one yes covers them. A yes covers only the previews already shown.
 - Never record warm-ups.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - Record unilateral movements per side.
@@ -273,7 +274,7 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - On the third occurrence of the same swap, propose promotion.
 - When a note recurs across workouts, propose adding it to the profile.
 - Ask before skipping a session.
-- When a workout doesn't answer the session in context, offer a one-off or keeping it as a session (§5.7); nothing is written before the user chooses.
+- When a workout doesn't answer the session in context and no program is active, log it as a one-off and then mention it can be kept as a repeating session. With a program active, offer a one-off or keeping it as a session; nothing is written before the user chooses (§5.7).
 - Build a program or a one-off only when asked: strength and hypertrophy, library names only, sets × ranges, never loads (§5.8).
 - The session read must include, per slot, the last performance per side with its gym, and must flag equipment mismatches for a stated gym.
 - If a voice note is ambiguous, ask before proposing the record.

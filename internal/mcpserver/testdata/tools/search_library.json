@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
   },
-  "description": "Searches the shared movement library by name words, family, movement pattern, a piece of equipment used, or the equipment available (entries needing nothing else). Returns full library records, each with the user's movements linked to it, and the total that match. Not for the user's own movements, which list_movements covers.",
+  "description": "Searches the shared movement library by name words, family, movement pattern, a piece of equipment used, or the equipment available (entries needing nothing else). Returns at most limit full library records from offset, each with the user's movements linked to it, and the total that match. Not for the user's own movements, which list_movements covers.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -51,6 +51,10 @@
       "movement_pattern": {
         "description": "a movement pattern, such as hinge or vertical_pull",
         "type": "string"
+      },
+      "offset": {
+        "description": "how many of the matching entries to skip, in result order, to read the next page; 0 or omitted: none",
+        "type": "integer"
       },
       "query": {
         "description": "words the entry's name must have, each the start of a word, such as 'db split'; a plural, a spelled-out dumbbell, barbell or lateral, and a word split in two (pull down) match the library's spelling",

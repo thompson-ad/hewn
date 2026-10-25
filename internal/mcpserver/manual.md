@@ -14,6 +14,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   same arguments. A yes given before you showed the preview is not that confirmation, and if the
   arguments change after a preview, preview again and show it. Then read back what was stored, with its
   id. Zero silent writes.
+- When one answer needs several writes (a profile change and a workout, say), preview them all and show them
+  together, so that one yes covers them; a write that needs another to land first is previewed after it. A yes
+  covers only the previews already shown.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - At the commit add only the preview's idempotency_key and, for a recap against a session, its
   record.program_id as program_id.
@@ -68,8 +71,10 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 ## Off-plan workouts
 - A workout that answers no session (the user freestyled, or did a one-off you built) is a one-off:
   record_workout with no session. Every performance is added; a reason is optional.
-- Offer two choices: log it as a one-off, or keep it as a session. If a program is active, first say that
-  only one program can be active. Write nothing until they choose.
+- With no active program, log it as a one-off without asking first. After the read-back, say it can also be
+  kept as a repeating session.
+- If a program is active, say that only one program can be active, and offer two choices: log it as a
+  one-off, or keep it as a session. Write nothing until they choose.
 - To keep it: if the active program is a rotation, ask whether to add the session to it or start a new
   rotation; otherwise a new rotation replaces the active program, as the import preview's replaces shows.
   Then two writes, each previewed and confirmed: import_program with the rotation, then record_workout
