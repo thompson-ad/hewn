@@ -84,7 +84,7 @@ func (s *server) listMovements(ctx context.Context, c call, in listMovementsIn) 
 
 // searchLibraryIn is search_library's input (design §7.4).
 type searchLibraryIn struct {
-	Query              string               `json:"query,omitzero" jsonschema:"words the entry's name must have, each the start of a word, such as 'db split'"`
+	Query              string               `json:"query,omitzero" jsonschema:"words the entry's name must have, each the start of a word, such as 'db split'; a plural, a spelled-out dumbbell, barbell or lateral, and a word split in two (pull down) match the library's spelling"`
 	Family             string               `json:"family,omitzero" jsonschema:"a library family, such as single_leg_rdl"`
 	MovementPattern    string               `json:"movement_pattern,omitzero" jsonschema:"a movement pattern, such as hinge or vertical_pull"`
 	UsesEquipment      training.Equipment   `json:"uses_equipment,omitzero" jsonschema:"only entries that use this equipment"`
@@ -96,7 +96,7 @@ type searchLibraryIn struct {
 type searchLibraryOut struct {
 	LibraryVersion string          `json:"library_version" jsonschema:"the library's version"`
 	Total          int             `json:"total" jsonschema:"how many entries match in all"`
-	Results        []libraryResult `json:"results" jsonschema:"the matching entries, an exact name first, then by name; at most limit"`
+	Results        []libraryResult `json:"results" jsonschema:"the matching entries, an exact name first, then the fewest words, then by name; at most limit"`
 }
 
 type libraryResult struct {

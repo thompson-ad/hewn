@@ -131,7 +131,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "load": {
-                    "description": "external load: omitted or null when not recorded, 0 unloaded, negative assisted",
+                    "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); omitted or null when not recorded, 0 unloaded, negative assisted",
                     "type": [
                       "null",
                       "number"
@@ -676,7 +676,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "load": {
-                        "description": "external load; null when not recorded, 0 unloaded, negative assisted",
+                        "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                         "type": [
                           "null",
                           "number"

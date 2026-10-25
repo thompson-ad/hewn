@@ -458,7 +458,7 @@ func (s *server) resolve(ctx context.Context, req *mcp.CallToolRequest) (call, e
 			s.log.WarnContext(ctx, "unknown subject "+subject, "subject", subject, "request_id", c.requestID)
 		}
 		return c, training.Forbidden("this account isn't enabled on this server (subject " + subject + ").").
-			WithHint(`the owner runs  hewn user add --subject ` + subject + ` --name "<name>"`)
+			WithHint("the user sends this id to the person who invited them; once it is enabled, the same request works, with nothing to reconnect")
 	}
 	c.userID = u.ID
 	requestLogFrom(ctx).set(func(rl *requestLog) { rl.userID = u.ID })

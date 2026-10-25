@@ -82,7 +82,7 @@ curl -s https://loving-bud-20.authkit.app/.well-known/oauth-authorization-server
 5. Turn Hewn on in a chat and ask anything, for example "What's my Hewn profile?". The first answer is:
 
    ```
-   forbidden: this account isn't enabled on this server (subject user_01…). Next: the owner runs  hewn user add --subject user_01… --name "<name>"
+   forbidden: this account isn't enabled on this server (subject user_01…). Next: the user sends this id to the person who invited them; once it is enabled, the same request works, with nothing to reconnect
    ```
 
 ChatGPT should work the same way: developer mode, then a connector with OAuth (steps on the landing page). Only Claude has been tested.

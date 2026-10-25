@@ -62,7 +62,7 @@ Use these terms exactly.
 | **Workout** | What actually happened in one training session: against a session of the program, or a one-off. Has a date, a gym, performances and notes. |
 | **One-off workout** | A workout that answers no session. Every performance is added work. |
 | **Performance** | One movement done in one workout, with its sets. |
-| **Set** | Load, reps or seconds, side (left / right / none), optional note. |
+| **Set** | Load, reps or seconds, side (left / right / none), optional note. The load is the weight the working limb or limbs move (§7, decision 0062). |
 | **Movement** | The user's identity for a lift: a name, aliases, and an optional link to a library entry. All history attaches here. |
 | **Library** | The read-only, shared movement dataset. Supplies metadata (family, equipment, demo video, rep unit, laterality, caution tags). |
 | **Progression** | A movement's performances in order. A derived view, never a stored object. Day 0 has none; the first workout starts it. |
@@ -90,7 +90,7 @@ Use these terms exactly.
 
 ### 5.1 Onboarding
 
-**Profile.** Asked once, in one conversation: units, timezone, each gym and the equipment it has, injuries or constraints, standing rules (for example "never prescribe barbell squats"), and agent behaviour preferences. Stored as opaque text apart from units and timezone.
+**Profile.** Asked once, in one conversation, before the first write: a new user's profile is empty and defaults to kg and UTC, which dates an evening workout in the Americas a day late. Units, timezone, each gym and the equipment it has, injuries or constraints, standing rules (for example "never prescribe barbell squats"), and agent behaviour preferences. Stored as opaque text apart from units and timezone.
 
 **Program upload.** The user provides a document. The app:
 
@@ -185,7 +185,7 @@ The new session's slots come from what was done. The agent proposes sets × a ra
 
 The agent builds a program or a one-off when the user asks, and only then. The app supplies the library and stores the result; it never generates anything.
 
-- **Strength and hypertrophy only.** Other goals (running, conditioning) are declined: Hewn tracks strength and hypertrophy.
+- **Strength and hypertrophy only.** Losing weight or toning up are fine reasons for one. Hewn doesn't build or track other goals (running, conditioning): the agent says so plainly, and may still help in chat without Hewn.
 - **Library movements only.** Every exercise name is a library name exactly. The import preview lists any name that would become an unlinked movement, and that list is empty before the user sees it.
 - **The profile governs.** Each gym's equipment, injuries and standing rules; library caution tags inform choices.
 - **Sets × a rep or seconds range, never loads.** The library entry's rep range fit is a guide.
@@ -241,6 +241,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Re-upload of the same program mid-way | Upload asks where the user is; earlier sessions treated as complete. |
 | Re-upload of a different program | Replaces the active program. History untouched. |
 | Program complete | Session read says so. |
+| Dumbbells, plates and pins | A load is the weight the working limb or limbs move: one dumbbell when each arm moves its own (a press or curl, "the 20s" is 20), every dumbbell together when the legs or hips move them (a lunge, squat or RDL, "the 10s" is 20). A barbell load is the bar and its plates, and a plate count is per side ("two plates" is 100 on a 20 kg bar with 20 kg plates). A plate-loaded machine's load is the plates added. The agent asks once what a gym's plates or pins weigh and offers to keep it in the profile. |
 | First session for a movement | No progression to show. The user chooses a load in the gym and reports it. No onboarding question about starting loads. |
 | Warm-ups | Ignored. Programs rarely prescribe them; if mentioned in a recap they are discarded. |
 | RPE / RIR | Not recorded. If mentioned, it goes in a note. |
@@ -251,7 +252,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Rotation session the user doesn't fancy | Skipped for this pass, after the agent asks. |
 | Logged a one-off, later wants to keep it | Import a rotation built from it, without recording it again: its history is already on the movements. The one-off stays a one-off, and the new session is not yet done. |
 | Wants to go back to a replaced program | Upload it again with a resume point. History is unaffected. |
-| Asks for a running or conditioning plan | Declined. Hewn tracks strength and hypertrophy. |
+| Asks for a running or conditioning plan | Hewn doesn't build or track it, said plainly; the agent may still help in chat without Hewn. |
 | Asks for a program | The agent builds it from the library: library names only, no loads, previewed before import (§5.8). |
 
 ---
@@ -266,6 +267,7 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - Never record warm-ups.
 - Never volunteer load targets or progression advice. Show history; the user decides. Advise only if asked.
 - Record unilateral movements per side.
+- A load is a weight, never a count of plates or a pin number: the weight the working limb or limbs move (§7).
 - Workout notes stay on the workout. Only standing rules go in the profile. Condense the profile; do not append indefinitely.
 - On the third occurrence of the same swap, propose promotion.
 - When a note recurs across workouts, propose adding it to the profile.

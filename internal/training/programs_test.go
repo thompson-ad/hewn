@@ -381,7 +381,7 @@ func TestPlanImportErrors(t *testing.T) {
 			`invalid_input: resolutions[0].movement.create.library_id: there is no library entry "nope" Next: search_library finds entries and their ids`},
 		{"a resolution name that matches nothing", ImportRequest{Draft: draft([]DraftSlot{reps("Lift", 3, 5, 8)}), Resolutions: []NameResolution{
 			{Name: "Lift", Movement: MovementRef{Name: "Nothing Like It"}}}},
-			`invalid_input: resolutions[0].movement.name: "Nothing Like It" matches none of your movements and no library entry Next: use {create: …} or a movement id`},
+			`invalid_input: resolutions[0].movement.name: "Nothing Like It" matches none of your movements and no library entry Next: search_library may know it by another name; or use {create: …} or a movement id`},
 		{"a resolution that contradicts an alias", ImportRequest{Draft: draft([]DraftSlot{reps("Row", 3, 5, 8)}), Resolutions: []NameResolution{
 			{Name: "Row", Movement: MovementRef{ID: otherID}}}},
 			`conflict: resolutions[0]: "Row" already means your movement Row (` + rowRef.ID + `) Next: pass {id: "` + rowRef.ID + `"} or omit the resolution`},

@@ -1174,3 +1174,34 @@ func TestA60_ImportCellsAreReadAsWritten(t *testing.T) {
 		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), md)
 	}
 }
+
+func TestA81_AnImportsUnlinkedNamesComeWithTheClosestEntries(t *testing.T) {
+	t.Parallel()
+	// Given a user new to the gym with a plan in their own words
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	md := hewntest.Program().Day(1, "Legs").Slot("Squats", "4 × 8").Slot("Leg Press", "3 × 12").Slot("Mystery Lift", "3 × 5").Markdown()
+
+	// When they preview its import
+	res := aaron.Preview(t, "import_program", map[string]any{"markdown": md})
+	var out struct {
+		Warnings []string `json:"warnings"`
+	}
+	decode(t, res, &out)
+
+	// Then the unlinked warning names, after each name, the library entries it most likely means,
+	// and a name that shares no word with any entry stands alone
+	var unlinked string
+	for _, w := range out.Warnings {
+		if strings.Contains(w, "unlinked movements") {
+			unlinked = w
+		}
+	}
+	for _, want := range []string{"Squats (maybe Goblet Squat, Hack Squat, ", "Leg Press (maybe ", "Pin Loaded Leg Press", ", Mystery Lift"} {
+		if !strings.Contains(unlinked, want) {
+			t.Errorf("warnings %q lack %q", out.Warnings, want)
+		}
+	}
+	if strings.Contains(unlinked, "Mystery Lift (") {
+		t.Errorf("Mystery Lift has candidates: %q", unlinked)
+	}
+}

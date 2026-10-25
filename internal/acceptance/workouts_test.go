@@ -229,7 +229,8 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		"Swaps slot 1 Pull Up for Chin Up (equipment_busy)",
 		"Drops slot 5 Cable Face Pulls (time)",
 		"Adds Plank (preference)",
-		"Creates movement Plank (linked to library plank)",
+		"Creates movement Plank (linked to library plank), in the plank family with your Plank - Long Lever (" +
+			movementNamed(t, aaron, "Plank - Long Lever").ID + ") and Plank - With Shoulder Tap (" + movementNamed(t, aaron, "Plank - With Shoulder Tap").ID + ")",
 		"Next session becomes Week 1 Day 2",
 	}
 	if diff := cmp.Diff(wantEffects, c.Effects); diff != "" {
@@ -253,7 +254,7 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		"done as another movement": {hewntest.Week1Day1().Perf(map[string]any{"slot": 2, "status": "done", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
 			"invalid_input: performances[1].movement: Chin Up is not slot 2's movement (BB Bent Over Row)"},
 		"an unknown movement": {hewntest.Week1Day1().Added(hewntest.Movement().Name("Mystery Lift"), "other", hewntest.Sets(1, 5, 5)),
-			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry. Nothing was changed. Next: use {create: …} or a movement id`},
+			`invalid_input: performances[6].movement.name: "Mystery Lift" matches none of your movements and no library entry. Nothing was changed. Next: search_library may know it by another name; or use {create: …} or a movement id`},
 		"a created movement's name over 200 characters": {hewntest.Week1Day1().Added(hewntest.Movement().Create(strings.Repeat("x", 201)).RepUnit("reps").Laterality("bilateral"), "other", hewntest.Sets(1, 5, 5)),
 			"invalid_input: performances[6].movement.create.name: the name is 201 characters; the limit is 200"},
 	} {
@@ -1283,7 +1284,8 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 		"Updates workout " + oneOff.ID + ": a one-off workout on 2026-10-12 at Home",
 		"Changes added Flat BB Bench Press: set 3 7 → 8",
 		"Adds Plank",
-		"Creates movement Plank (linked to library plank)",
+		"Creates movement Plank (linked to library plank), in the plank family with your Plank - Long Lever (" +
+			movementNamed(t, aaron, "Plank - Long Lever").ID + ") and Plank - With Shoulder Tap (" + movementNamed(t, aaron, "Plank - With Shoulder Tap").ID + ")",
 	}
 	if diff := cmp.Diff(want, updated.Effects); diff != "" {
 		t.Errorf("effects (-want +got):\n%s", diff)
@@ -1968,5 +1970,143 @@ func TestA76_AKeyIsUpTo100LettersDigitsUnderscoresOrHyphens(t *testing.T) {
 	// And a key of 100 such characters, the agent's own, is taken
 	if res := aaron.Call(t, "record_workout", oneOff(strings.Repeat("a-Z_9", 20))); res.IsError {
 		t.Errorf("a 100-character key: %s", res.Text)
+	}
+}
+
+func TestA79_ALoadSaysWhatItWeighs(t *testing.T) {
+	t.Parallel()
+	// Given a connected client: a novice's "lunges with the 10s" or "two plates" is a number only once
+	// something says which number, and every host loads the tool schemas, even one that cuts the instructions
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When it reads the set's load in every tool that takes or returns sets
+	descriptions := map[string][]string{}
+	for _, raw := range aaron.Tools(t) {
+		var tool struct {
+			Name         string          `json:"name"`
+			InputSchema  json.RawMessage `json:"inputSchema"`
+			OutputSchema json.RawMessage `json:"outputSchema"`
+		}
+		if err := json.Unmarshal(raw, &tool); err != nil {
+			t.Fatal(err)
+		}
+		descriptions[tool.Name] = append(loadDescriptions(t, tool.InputSchema), loadDescriptions(t, tool.OutputSchema)...)
+	}
+
+	// Then each says it is the weight the working limb or limbs move: one dumbbell when each arm moves its own,
+	// every dumbbell together when the legs or hips move them, a barbell with its bar, a machine's plates added
+	for _, name := range []string{"record_workout", "update_workout", "get_workout", "get_progression", "get_next_session"} {
+		if len(descriptions[name]) == 0 {
+			t.Errorf("%s has no set load", name)
+		}
+		for _, d := range descriptions[name] {
+			for _, want := range []string{"the weight the working limb or limbs move", "one dumbbell or kettlebell when each arm moves its own",
+				"every dumbbell or kettlebell together when the legs or hips move them", "a barbell with its bar and plates", "a plate-loaded machine's plates"} {
+				if !strings.Contains(d, want) {
+					t.Errorf("%s: load %q lacks %q", name, d, want)
+				}
+			}
+		}
+	}
+
+	// And the manual says how to read a plate count and what to ask once
+	for _, want := range []string{"never a count of plates or a pin number", "a plate count on a bar is per side",
+		"offer to keep it in the profile under that gym"} {
+		if !strings.Contains(aaron.Instructions(), want) {
+			t.Errorf("the manual lacks %q", want)
+		}
+	}
+}
+
+// loadDescriptions finds the description of every "load" property in a schema: a set's, wherever it nests.
+func loadDescriptions(t *testing.T, schema json.RawMessage) []string {
+	t.Helper()
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if props, ok := v["properties"].(map[string]any); ok {
+				if load, ok := props["load"].(map[string]any); ok {
+					if d, ok := load["description"].(string); ok && props["load_unit"] != nil {
+						out = append(out, d)
+					}
+				}
+			}
+			for _, x := range v {
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	if len(schema) > 0 {
+		var v any
+		if err := json.Unmarshal(schema, &v); err != nil {
+			t.Fatal(err)
+		}
+		walk(v)
+	}
+	return out
+}
+
+func TestA81_ANameThatMatchesNothingSuggestsTheClosest(t *testing.T) {
+	t.Parallel()
+	// Given a user new to the gym who has pressed dumbbells before, as Flat DB Press
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(hewntest.Movement().Name("Flat DB Press"), hewntest.Sets(3, 8, 20)).Build())
+	press := movementNamed(t, aaron, "Flat DB Press")
+
+	// When they log it in their own words, as a name that is neither one of their movements nor a library entry
+	res := aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Dumbbell Bench Press"), hewntest.Sets(3, 8, 20)).Build())
+
+	// Then nothing is written, and the hint names their own movement first, with its id, then the library's closest
+	want := `invalid_input: performances[0].movement.name: "Dumbbell Bench Press" matches none of your movements and no library entry. ` +
+		`Nothing was changed. Next: maybe your Flat DB Press (` + press.ID + `), or the library's `
+	if !res.IsError || !strings.HasPrefix(res.Text, want) {
+		t.Fatalf("result = %+v\nwant it to start %q", res, want)
+	}
+	if !strings.HasSuffix(res.Text, "pass the one meant as {id} or its exact {name}, or {create: …} for a new movement") {
+		t.Errorf("hint = %q", res.Text)
+	}
+
+	// When the name shares no word with anything
+	res = aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Mystery Lift"), hewntest.Sets(1, 5, 5)).Build())
+	// Then the hint points at the library search before creating a movement
+	if want := "Next: search_library may know it by another name; or use {create: …} or a movement id"; !res.IsError || !strings.HasSuffix(res.Text, want) {
+		t.Errorf("result = %+v\nwant it to end %q", res, want)
+	}
+}
+
+func TestA82_ANewMovementInAFamilyTheUserTrainsSaysSo(t *testing.T) {
+	t.Parallel()
+	// Given a user whose coach's plan gave them Reverse Lunge Off Step, with history
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(hewntest.Movement().Name("Reverse Lunge Off Step"), hewntest.Sets(2, 10, 6).PerSide()).Build())
+	offStep := movementNamed(t, aaron, "Reverse Lunge Off Step")
+
+	// When they log "reverse lunges", which is the library's plain Reverse Lunge, a movement they don't have yet
+	var pre workoutPreview
+	aaron.Decode(t, "preview_write", map[string]any{"tool": "record_workout", "arguments": hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Reverse Lunge"), hewntest.Holds(3, 10).PerSide()).Build()}, &pre)
+
+	// Then the preview still creates it, and its effect says it joins a family they already train, naming the
+	// movement and its id, so a novice who means the same lift can keep its history in one place. It is a fact,
+	// not a warning: a program of many movements covers most families
+	want := "Creates movement Reverse Lunge (linked to library reverse-lunge), in the lunge family with your Reverse Lunge Off Step (" + offStep.ID + ")"
+	if !slices.Contains(pre.Effects, want) || len(pre.Warnings) != 0 {
+		t.Errorf("effects = %q, warnings = %q\nwant effect %q", pre.Effects, pre.Warnings, want)
+	}
+
+	// When they log a movement in a family they don't train
+	aaron.Decode(t, "preview_write", map[string]any{"tool": "record_workout", "arguments": hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Goblet Squat"), hewntest.Sets(3, 10, 16)).Build()}, &pre)
+	// Then its effect names no family
+	if !slices.Contains(pre.Effects, "Creates movement Goblet Squat (linked to library goblet-squat)") {
+		t.Errorf("effects = %q", pre.Effects)
 	}
 }

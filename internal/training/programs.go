@@ -254,7 +254,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 			if res.Status == ResolvedUnresolved {
 				return ProgramImport{}, Invalid(field+".movement.name",
 					fmt.Sprintf("%q matches none of your movements and no library entry", req.Resolutions[i].Movement.Name)).
-					WithHint("use {create: …} or a movement id")
+					WithHint(unmatchedHint(req.Resolutions[i].Movement.Name, ms, lib))
 			}
 			if owner, aliased := ms.Aliases[n.key]; aliased && (res.Planned() || res.Movement.ID != owner) {
 				m, _ := ms.byID(owner)
@@ -386,14 +386,18 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 
 	imp.Effects = importEffects(imp, ms)
 	imp.Warnings = append([]string{}, req.ParseWarnings...)
+	listed := make([]string, len(unresolved))
+	for i, n := range unresolved {
+		listed[i] = withClosest(n, ms, lib)
+	}
 	switch len(unresolved) {
 	case 0:
 	case 1:
 		imp.Warnings = append(imp.Warnings, "1 name matches none of your movements and no library entry, "+
-			"so it will become an unlinked movement (no demo, family or equipment): "+unresolved[0])
+			"so it will become an unlinked movement (no demo, family or equipment): "+listed[0])
 	default:
 		imp.Warnings = append(imp.Warnings, fmt.Sprintf("%d names match none of your movements and no library entry, "+
-			"so they will become unlinked movements (no demo, family or equipment): %s", len(unresolved), strings.Join(unresolved, ", ")))
+			"so they will become unlinked movements (no demo, family or equipment): %s", len(unresolved), strings.Join(listed, ", ")))
 	}
 	for _, n := range names {
 		m := imp.movement(targets[n.key], ms)

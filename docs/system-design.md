@@ -577,13 +577,13 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 
    - Each slot appears at most once. **Every slot of the session must appear.** The error lists each missing slot by position and document name.
    - **Size** (decision 0044): at least one performance and at most 50 (`MaxPerformances`), otherwise `invalid_input` on `performances`: `a workout needs at least one performance`, or `the workout has 2000 performances; the limit is 50`. A session's recap with none is refused first, for its missing slots.
-   - **Movement refs** resolve per §5.1. In a recap an `unresolved` `{name}` is `invalid_input` with the hint *use {create: …} or a movement id*. A `{create}` is planned and validated here, created only on commit.
+   - **Movement refs** resolve per §5.1. In a recap an `unresolved` `{name}` is `invalid_input`, and so is a resolution's in an import. Its hint names what the name most likely means (`training.Closest`, decision 0063): up to three of the user's movements by name or alias, with their ids, then up to three library entries, each sharing more than half the name's words as matching reads them. It reads *maybe your Flat DB Press (mov_…), or the library's … : pass the one meant as {id} or its exact {name}, or {create: …} for a new movement*. When nothing is close, the hint is *search_library may know it by another name; or use {create: …} or a movement id*. An import's unlinked-names warning puts the same suggestions after each name, as *Squats (maybe Goblet Squat, Hack Squat, Barbell Back Squat)* (A81). A `{create}` is planned and validated here, created only on commit.
    - **Reasons**: `equipment_busy | equipment_unavailable | time | pain | preference | fatigue | other`, validated in Go, extensible.
 5. **Sets**, each at position index + 1, at most 50 per performance (`MaxSets`; `the performance has 5000 sets; the limit is 50`): `unit` defaults to the movement's `rep_unit` and must equal it. Reps are whole numbers 0–1000; seconds 0–7200. A unilateral movement must give `side` `left` or `right` (error: *record left and right sets separately*); other movements use `none` or omit it. `load` is optional; null means not recorded. If present, `load_unit` defaults to the profile's units. `load_unit` without `load` is invalid. Negative load means assisted.
 6. **Bodyweight**: optional `{value > 0, unit = profile units by default}`; becomes a `bodyweight_entries` row dated `performed_on` and linked to the workout.
 7. **Notes**: trimmed; empty becomes null.
 8. **Warnings** (non-blocking): the session is already completed, or in a rotation already done in the pass the workout lands in (`Session 1 is already done in pass 2, so this one is a repeat`); a workout for the same session on the same date exists (possible duplicate); a one-off on the same date that shares a movement with this one exists (`there is already a one-off workout on <date> (<id>); this may be a duplicate`; one-offs of different movements on a day are no duplicate, decision 0060). Either warns once however many there are: with more than one it counts them and names the latest (`there are already 3 one-off workouts on <date> (the latest <id>); this may be a duplicate`), so a day with many workouts can't flood a preview; a swapped-in movement's rep unit differs from the slot's; a load unit differs from the profile's. Values that are possible but unlikely are stored with a warning (decision 0044): a date more than a year before today, unless a correction keeps its workout's date (`the workout is dated 1900-01-01, more than a year before today (2026-10-24); the date may be a mistake`); a load over 500 kg or 1100 lb (`Flat BB Bench Press has a load over 500 kg; the value or its unit may be a mistake`); a bodyweight outside 30–300 kg or 66–660 lb (`bodyweight 1000 kg is outside 30–300 kg; the value or its unit may be a mistake`). Three more need data beyond the recap (decision 0049): a workout against a session dated before its program was imported, as a local date, unless the date is more than a year back, which says only that, or a correction keeps it (`the workout is dated 2026-10-20, before this program was imported (2026-10-24)`); a negative load on a movement linked to a library entry whose equipment has none of `bodyweight`, `band`, `machine`, `pull_up_bar`, `dip_station` or `trx` (`Flat BB Bench Press has an assisted (negative) load, but it isn't a bodyweight or machine movement`); and, last, a load over 3× the movement's heaviest load above 0 in the user's other workouts, compared in kg, for a load not already over the 500 kg bound (`Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit`). The first comes with the program's snapshot and the second from the library in memory. The third needs one indexed query (`HeaviestLoads`, the heaviest per movement and unit, leaving out a correction's own workout), made after planning because only the plan knows which movements the recap does.
-9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2` (in a rotation, `Completes Session 1 in pass 1` when a backdated workout lands in an earlier pass than the rotation is in); `Drops slot 5 Hip Adduction Machine (time)`; `Adds Plank (preference)`, or `Adds Plank` with no reason; `Creates movement Landmine Press (linked to library landmine-press)`; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
+9. **Effects**, human-readable strings: `Records Week 3 Day 2 on 2026-10-01 at Home`, or `Records a one-off workout on 2026-10-01 at Home`; `Completes Week 3 Day 2` or `Repeats Week 3 Day 2` (in a rotation, `Completes Session 1 in pass 1` when a backdated workout lands in an earlier pass than the rotation is in); `Drops slot 5 Hip Adduction Machine (time)`; `Adds Plank (preference)`, or `Adds Plank` with no reason; `Creates movement Landmine Press (linked to library landmine-press)`, which names any of the user's movements in the same library family, as `Creates movement Reverse Lunge (linked to library reverse-lunge), in the lunge family with your Reverse Lunge Off Step (mov_…)` (`training.familyNote`, decision 0063, A82): a fact in the effect, not a warning, since a program of many movements covers most families; `Records bodyweight 82 kg`; `Next session becomes Week 3 Day 3`, or in a rotation when the pass ends, `Starts pass 2: next session becomes Session 1`.
 
 `update_workout` takes the same input plus `workout_id`. **It keeps the workout's kind**: on a one-off, a given `session` is `invalid_input` (a one-off can't be moved to a session); on a workout against a session, an absent `session` is `invalid_input` (give its session), and the session must be in the workout's own program (decision 0023), as must a given `program_id` (`invalid_input`, naming the workout's program). In one transaction it replaces all performances, sets and the linked bodyweight entry, keeps `id` and `created_at`, updates `updated_at`. Its effects say when the date changes (`Changes the date from 2026-10-10 to 2026-10-09`) and when an omitted bodyweight removes the stored one (`Removes the bodyweight recorded with it (82.5 kg)`) (decision 0029). In the same session they say only what the correction changes (decision 0032): `Changes the gym from Home to City Gym`, `Changes slot 3 Flat BB Bench Press: set 3 8 → 7`, `Changes slot 6 EZ Bar Preacher Curl: dropped (time) → dropped (preference)`, `Removes added Plank (preference)`, `Changes bodyweight from 82.5 kg to 83 kg`; an unchanged bodyweight is `Keeps bodyweight 82.5 kg`, and nothing changed is `Changes nothing: the recap matches the stored workout`. A move to another session keeps the recap's effects.
 
@@ -685,6 +685,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 - **Descriptions describe; the manual instructs** (decision 0015). The first sentence says what the tool is for and when to call it; a second may say what it is *not* for ("Not for …"), because both directories reward precision on negative cases. A description never tells the model how to behave, when to call another tool, or what to say to the user: the Claude review criteria and the ChatGPT plugin guidelines both reject descriptions that steer the model, and the behavioural rules already live in the manual (§8) and, later, the skill. Every write tool's description contains the **WRITE sentence**, which is descriptive: `Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.` Every field has a `jsonschema` description. Enums are declared through `TypeSchemas`.
 - **Sizes**: nothing returns the whole library; capped lists always report a `total`. `list_movements` returns at most 100 of the user's movements, 50 by default (decision 0052).
 - **Queries need a word.** A `query` matches names by their words (`MatchesQuery`): runs of letters and digits. One with none, such as `"💪"`, would match everything, so `list_movements` and `search_library` refuse it: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query` (`training.CheckQuery`, A71). An empty query is no query.
+- **A novice's words match** (decision 0063). Words are compared singular (`squats` is `squat`, `crunches` is `crunch`), with the library's spelling for five words (dumbbell → DB, barbell → BB, lateral → Lat, kb → Kettlebell, flye → fly). Two adjacent words of either side may read as one (`pull down` matches `Pulldown`). A query is also tried with a few phrases renamed (romanian deadlift → RDL, overhead or military press → shoulder press, db or dumbbell bench (press) → DB press) as well as as typed, so a user's own "Romanian Deadlift" still matches itself. `search_library` sorts an exact name first, as matching reads both, then the fewest words, then by name, so the plain entry leads its variants (A80).
 
 ### 7.3 Vocabulary (`internal/training/training.go`; JSON names in snake_case)
 
@@ -701,7 +702,7 @@ type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_
 type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }  // id is "" only in a preview, for a movement the write would create (decision 0033)
 type MovementRef   = { id?: ID, name?: string, create?: { name?, library_id?, rep_unit?, laterality? } }  // exactly one
 type Prescription  = { sets, min, max, unit: MeasureUnit }
-type SetIn  = { side?: Side, value: number, unit?: MeasureUnit, load?: number | null, load_unit?: LoadUnit, notes?: string }
+type SetIn  = { side?: Side, value: number, unit?: MeasureUnit, load?: number | null, load_unit?: LoadUnit, notes?: string }  // load: the weight the working limb or limbs move (decision 0062)
 type SetOut = { position, side: Side, value, unit: MeasureUnit, load: number | null, load_unit: LoadUnit | null, notes: string | null }
 type PerformanceIn  = { slot?: number, status: Status, movement?: MovementRef, reason?: Reason, notes?: string, sets?: SetIn[] }  // reason optional on added work in a one-off
 type PerformanceOut = { id?: ID, position, slot: number | null, status: Status, movement: MovementBrief | null,
@@ -792,7 +793,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 **Movements and library**
 
 - **`list_movements`** — Read. In: `{query?, limit?: 1..100 (0 or omitted: 50), offset?: ≥ 0 (0 or omitted: none)}`. Out: `{total, movements: [{id, name, aliases, laterality, rep_unit, library: LibraryBrief | null, performance_count, last_performed_on: LocalDate | null}]}`. The first `limit` in name order from `offset`; `total` counts every match (decisions 0052, 0060). An offset past the matches is an empty page with the total; a negative one is `invalid_input`.
-- **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (0 or omitted: 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`.
+- **`search_library`** — Read. In: `{query?, family?, movement_pattern?, uses_equipment?: Equipment, available_equipment?: Equipment[], limit?: 1..50 (0 or omitted: 20)}`. Out: `{library_version, total, results: [<full library record> & {user_movements: [{id, name}]}]}`, an exact name first, then the fewest words, then by name.
 - **`link_movement`** — Write. In: `{movement_id, library_id: string | null}`. Out: `Committed<MovementBrief & {aliases}>`.
 
 **Profile**
@@ -839,6 +840,12 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A set the user can't remember: record it with no load and a note.
 - Bodyweight movements: load is external load — omit or 0 when unloaded, positive when added, negative
   when assisted. If no bodyweight entry exists, record the load anyway and tell the user.
+- A load is a weight, never a count of plates or a pin number: the weight the working limb or limbs move.
+  One dumbbell's weight when each arm moves its own ("db bench with the 20s" is 20), every dumbbell together
+  when the legs or hips move them ("lunges with the 10s" is 20). A barbell load is the bar and its plates, and
+  a plate count on a bar is per side, as gyms say it: "two plates" on a 20 kg bar with 20 kg plates is 100. A
+  plate-loaded machine's load is the plates added. If the user speaks in plates or pins, ask once what they
+  weigh, and offer to keep it in the profile under that gym.
 - Workout notes stay on the workout. Only standing rules belong in the profile. Keep the profile condensed:
   rewrite it rather than appending indefinitely. If a note recurs across workouts, ask whether it belongs
   in the profile.
@@ -850,6 +857,13 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   again. A correction or delete sent with expected_updated_at is refused if the workout changed since you
   fetched it: fetch it again and preview again.
 
+## First use
+- If the profile body is empty and its timezone is UTC, the user is probably new. Say in a sentence or two what
+  Hewn does: they ask you for the next session before training and tell you how it went after, and you record it
+  once they confirm. Then, before the first write, ask for their units, their timezone and where they train,
+  and keep them in the profile. Until then loads default to kg, and dates to today in UTC, which is already
+  tomorrow during an evening in the Americas.
+
 ## The two moments
 1. Session read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
    link, and the last performance per side with the gym it was done at. If the user says where they're
@@ -859,6 +873,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
    the session still in context: one performance per slot (done, swapped or dropped with a reason) plus
    any added work, with actual reps or seconds and external load, per side for unilateral movements.
    If anything is ambiguous, ask before showing a record. Then preview, show, confirm, write, read back.
+   When a preview creates a movement, its effect names any of the user's movements in the same library family;
+   if the user's words could mean one of those, ask which, and preview again with its id if so.
    If what they did doesn't answer that session, it is an off-plan workout.
 
 ## Off-plan workouts
@@ -886,8 +902,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A skip counts for the current pass only. Ask first, as always.
 
 ## Building a program or a one-off
-- Only when the user asks, and only for strength or hypertrophy. Decline running, conditioning and other
-  goals: Hewn tracks strength and hypertrophy.
+- Only when the user asks, and only for strength or hypertrophy. Losing weight or toning up are fine reasons for
+  one. Hewn doesn't build or track running, conditioning or other goals: say so plainly, and help with them in
+  chat without Hewn if the user wants.
 - Use library movements only. Find them with search_library (movement_pattern, family, uses_equipment, and
   available_equipment from the gym in the profile) and write each name exactly as the library does. The
   import preview's unlinked list must be empty before you show it.
@@ -932,7 +949,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - **Middleware**: `auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: "https://app.hewn.me/.well-known/oauth-protected-resource/mcp", ClockSkew: 60*time.Second})`. A missing or invalid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"`.
 - **Metadata**: `auth.ProtectedResourceMetadataHandler` at `GET /.well-known/oauth-protected-resource/mcp` (Claude probes this first) and `GET /.well-known/oauth-protected-resource`. Body: `{"resource":"https://app.hewn.me/mcp","authorization_servers":["<OAUTH_ISSUER>"],"bearer_methods_supported":["header"],"resource_name":"Hewn"}`. `resource` is exactly the MCP URL; exactly one authorization server.
 - **Allowlist**: a valid token for an unknown subject passes HTTP auth, but every tool returns
-  `forbidden: this account isn't enabled on this server (subject <sub>). Next: the owner runs  hewn user add --subject <sub> --name "<name>"`,
+  `forbidden: this account isn't enabled on this server (subject <sub>). Next: the user sends this id to the person who invited them; once it is enabled, the same request works, with nothing to reconnect`,
   and the server logs `unknown subject <sub>` at **warn** once per subject per hour (it remembers only the last hour's subjects), so the owner can enable it from the journal (`make logs`) without asking the user to read the id off a screen. A subject is not a secret.
 - **Never** log tokens, `Authorization` headers, profile bodies or notes.
 - **Dev auth** only when `HEWN_ENV=development`: `HEWN_DEV_TOKEN` is accepted for `HEWN_DEV_SUBJECT` (default `dev`). The process refuses to start if `HEWN_DEV_TOKEN` is set while `HEWN_ENV=production`.

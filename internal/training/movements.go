@@ -26,21 +26,75 @@ func CheckQuery(query string) *Error {
 
 // MatchesQuery reports whether every word of query begins a word of one of
 // names: "db split" matches "RFE DB Split Squat", and "chin" does not match
-// "Machine". A query with no words (CheckQuery) matches anything.
+// "Machine". Words are compared as matchWords reads them, and two words of
+// either may read as one ("pull down" matches "Lat Pulldown"), so a
+// novice's "squats", "dumbbell curl" or "lat pull down" finds the library's
+// name (decision 0063). A query with no words (CheckQuery) matches anything.
 func MatchesQuery(query string, names ...string) bool {
-	q := words(query)
-	if len(q) == 0 {
+	qs := [][]string{matchWords(query)}
+	if p := queryPhrases.Replace(Key(query)); p != Key(query) {
+		qs = append(qs, matchWords(p))
+	}
+	if len(qs[0]) == 0 {
 		return true
 	}
 	for _, name := range names {
-		w := words(name)
-		if len(w) > 0 && !slices.ContainsFunc(q, func(qw string) bool {
-			return !slices.ContainsFunc(w, func(nw string) bool { return strings.HasPrefix(nw, qw) })
-		}) {
+		w := nameWords(name)
+		if len(w) > 0 && slices.ContainsFunc(qs, func(q []string) bool { return allBegin(q, w) }) {
 			return true
 		}
 	}
 	return false
+}
+
+// allBegin reports whether each of q, alone or joined to the next, begins
+// one of w.
+func allBegin(q, w []string) bool {
+	if len(q) == 0 {
+		return true
+	}
+	begins := func(s string) bool {
+		return slices.ContainsFunc(w, func(nw string) bool { return strings.HasPrefix(nw, s) })
+	}
+	return begins(q[0]) && allBegin(q[1:], w) || len(q) > 1 && begins(q[0]+q[1]) && allBegin(q[2:], w)
+}
+
+// spellings are words the library spells another way, and queryPhrases are
+// a query's whole phrases it names another way.
+var (
+	spellings    = map[string]string{"dumbbell": "db", "barbell": "bb", "lateral": "lat", "kb": "kettlebell", "flye": "fly"}
+	queryPhrases = strings.NewReplacer("romanian deadlift", "rdl", "overhead press", "shoulder press", "military press", "shoulder press",
+		"dumbbell bench press", "db press", "db bench press", "db press", "dumbbell bench", "db press", "db bench", "db press")
+)
+
+// nameWords is a name's words as a query word may begin them: as matching
+// reads them, each with the next joined on, and as written, so "dumb" still
+// begins Dumbbell and matches only widen.
+func nameWords(name string) []string {
+	w := matchWords(name)
+	for i := range len(w) - 1 {
+		w = append(w, w[i]+w[i+1])
+	}
+	return append(w, words(name)...)
+}
+
+// matchWords is s's words as matching reads them: singular, and spelled as
+// the library spells them.
+func matchWords(s string) []string {
+	w := words(s)
+	for i, x := range w {
+		switch {
+		case len(x) > 4 && (strings.HasSuffix(x, "ches") || strings.HasSuffix(x, "shes") || strings.HasSuffix(x, "sses") || strings.HasSuffix(x, "xes")):
+			x = x[:len(x)-2]
+		case len(x) > 2 && strings.HasSuffix(x, "s") && !strings.HasSuffix(x, "ss"):
+			x = x[:len(x)-1]
+		}
+		if s, ok := spellings[x]; ok {
+			x = s
+		}
+		w[i] = x
+	}
+	return w
 }
 
 // Limit checks a list's limit input: 1–max, and def when n is 0 (absent).

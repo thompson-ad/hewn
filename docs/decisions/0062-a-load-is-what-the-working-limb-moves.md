@@ -1,0 +1,23 @@
+# 0062 — A load is the weight the working limb or limbs move, and a new user is asked the basics first
+
+- **Status:** accepted; defines `SetIn.load` and `SetOut.load` (design §7.3) and adds to the manual (design §8, UX §5.1, §5.8, §7, §8)
+- **Date:** 2026-10-25
+- **Context:**
+  - The novice stress test (`docs/stress-test-2026-10-25-novices.md`) ran people new to the gym and to agent-first apps against Hewn, then nine fresh agents through one recap under three conventions.
+  - Nothing said what a load is. "Lunges with the 10s" could be 10 or 20, "two plates" could be 60 or 100, and a pin number could pass for kilos. Agents filled the gap sensibly. But "two plates" came out as 100 kg, 60 kg or blank, and a doubled or halved dumbbell load previews with no warning: only 3× the heaviest warns (0049).
+  - Given a rule in the `load` field's description and the manual, every agent applied it identically, rule B included, though it needs a call per movement. The owner chose rule B.
+  - A new account is kg and UTC with an empty body, and nothing marked those as defaults. A Texan's evening workout would be dated the next day with no check able to catch it, because the future-date check uses the profile's own timezone.
+  - "Decline running, conditioning and other goals" made an agent refuse a novice's "plan to lose weight" outright and send them to a doctor, when only Hewn's tracking is out of scope.
+- **Decision:**
+  - A load is the weight the working limb or limbs move. When each arm moves its own dumbbell or kettlebell (a press, a curl), it is one dumbbell's weight. When the legs or hips move them (a lunge, a squat, an RDL), it is every dumbbell together. A barbell load is the bar with its plates, and a plate-loaded machine's is the plates added. `load`'s schema description says so, in both `SetIn` and `SetOut`, because every host loads the schemas, including one that cuts the instructions at 2 KB.
+  - The manual adds how to hear it. A load is never a count of plates or a pin number. A plate count on a bar is per side, as gyms say it. If the user speaks in plates or pins, the agent asks once what they weigh and offers to keep that in the profile under the gym.
+  - The manual gains a first-use section. When the profile body is empty and the timezone is UTC, the user is probably new: the agent says what Hewn does, then asks units, timezone and where they train before the first write.
+  - The program-building rule says losing weight or toning up are fine reasons for a strength program. Hewn doesn't build or track other goals, and the agent says so and may still help in chat without Hewn.
+- **Consequences:**
+  - The contract only widens: two descriptions, no shape. `TestToolContractsCompatible` passes against the untouched baseline, and six tool snapshots change in the `load` description alone.
+  - Rule B stores 20 for "lunges with the 10s", so a read-back says "(both together)". The agent states which reading it used whenever it isn't obvious.
+  - A dumbbell RDL and a barbell RDL are comparable in a family's progression, which was the reason for the choice. A dumbbell press and a barbell press still aren't, under either rule.
+  - History recorded before this decision has no stated convention. The run found agents had chosen one dumbbell's weight unprompted, so older lower-body dumbbell loads may read as half of what this rule records. Nothing rewrites them (0014): the user can correct a workout.
+  - No new server warning. Agents converted plates and caught "40 total" every time. A warning for exactly double or half a dumbbell movement's last load is the next step if a run shows a flip landing.
+  - A79 checks the descriptions in every tool that takes or returns sets, and the manual's plate and pin line. QA part 10 checks the agent's behaviour, and 7.9's Expect follows the new scope wording.
+- **Links:** design §7.3, §8; UX §3, §5.1, §5.8, §7, §8; decisions 0015, 0040, 0044, 0049; `docs/stress-test-2026-10-25-novices.md`; `docs/qa-script.md` 7.9 and part 10.

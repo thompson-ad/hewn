@@ -241,3 +241,48 @@ func TestErrorUnder(t *testing.T) {
 		t.Error("Under did not reach the rendering")
 	}
 }
+
+func TestClosest(t *testing.T) {
+	t.Parallel()
+	lib, _ := LoadLibrary()
+	ms := Movements{
+		List: []Movement{
+			{ID: "mov_press", Name: "Flat DB Press", LibraryID: "flat-db-press", RepUnit: Reps, Laterality: Bilateral},
+			{ID: "mov_bridge", Name: "Glute Bridge", RepUnit: Reps, Laterality: Bilateral},
+		},
+		Aliases: map[string]string{"flat db press": "mov_press", "glute bridge": "mov_bridge", "floor bridge": "mov_bridge"},
+	}
+	names := func(mine []Movement, entries []LibraryMovement) []string {
+		var out []string
+		for _, m := range mine {
+			out = append(out, "your "+m.Name)
+		}
+		for _, e := range entries {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	tests := []struct {
+		name string
+		want []string
+	}{
+		// the user's own first; a library entry they already link to is theirs, not listed again
+		{"Dumbbell Bench Press", []string{"your Flat DB Press", "Decline DB Press", "Decline BB Bench Press", "Flat BB Bench Press"}},
+		// an alias counts as the movement's name
+		{"floor bridges", []string{"your Glute Bridge"}},
+		// the most words shared, then the fewest words, then by name
+		{"Leg Press", []string{"Leg Press Calf Raise", "Pin Loaded Leg Press", "Plate Loaded Leg Press"}},
+		{"squats", []string{"Goblet Squat", "Hack Squat", "Barbell Back Squat"}},
+		// more than half the words must be shared: Leg Press is not your Flat DB Press
+		{"Mystery Lift", nil},
+		{"the pink one", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, names(Closest(tt.name, ms, lib))); diff != "" {
+				t.Errorf("Closest(%q) (-want +got):\n%s", tt.name, diff)
+			}
+		})
+	}
+}

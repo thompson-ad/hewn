@@ -53,7 +53,7 @@
         "type": "string"
       },
       "query": {
-        "description": "words the entry's name must have, each the start of a word, such as 'db split'",
+        "description": "words the entry's name must have, each the start of a word, such as 'db split'; a plural, a spelled-out dumbbell, barbell or lateral, and a word split in two (pull down) match the library's spelling",
         "type": "string"
       },
       "uses_equipment": {
@@ -93,7 +93,7 @@
         "type": "string"
       },
       "results": {
-        "description": "the matching entries, an exact name first, then by name; at most limit",
+        "description": "the matching entries, an exact name first, then the fewest words, then by name; at most limit",
         "items": {
           "additionalProperties": false,
           "properties": {

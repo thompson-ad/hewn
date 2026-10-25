@@ -469,7 +469,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	}
 	for _, m := range plan.Create {
 		if m.LibraryID != "" {
-			effects = append(effects, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID))
+			effects = append(effects, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID)+familyNote(m, r.Movements, lib))
 		} else {
 			effects = append(effects, fmt.Sprintf("Creates movement %s (unlinked)", m.Name))
 		}
@@ -1028,7 +1028,7 @@ func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Erro
 	switch res.Status {
 	case ResolvedUnresolved:
 		return Movement{}, MovementTarget{}, Invalid("movement.name", fmt.Sprintf("%q matches none of your movements and no library entry", ref.Name)).
-			WithHint("use {create: …} or a movement id")
+			WithHint(unmatchedHint(ref.Name, p.ms, p.lib))
 	case ResolvedLibraryNew, ResolvedUnlinkedNew:
 		if p.planned == nil {
 			p.planned = map[string]int{}
@@ -1170,4 +1170,41 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// familyNote says, after a created movement's effect, which of the user's
+// movements share its library family (decision 0063): a novice's word for a
+// lift they already log, such as "reverse lunges" for their Reverse Lunge
+// Off Step, would otherwise split its history. It is a fact in the effect,
+// not a warning, because a program of many movements covers most families
+// and a warning would come with nearly every new movement. Up to three are
+// named, with their ids; an unlinked movement has no family.
+func familyNote(created Movement, ms Movements, lib *Library) string {
+	entry, ok := lib.ByID(created.LibraryID)
+	if created.LibraryID == "" || !ok {
+		return ""
+	}
+	var siblings []Movement
+	for _, m := range ms.List {
+		if e, ok := lib.ByID(m.LibraryID); ok && m.LibraryID != "" && e.Family == entry.Family {
+			siblings = append(siblings, m)
+		}
+	}
+	if len(siblings) == 0 {
+		return ""
+	}
+	slices.SortFunc(siblings, func(a, b Movement) int { return strings.Compare(Key(a.Name), Key(b.Name)) })
+	named := make([]string, min(3, len(siblings)))
+	for i := range named {
+		named[i] = fmt.Sprintf("%s (%s)", siblings[i].Name, siblings[i].ID)
+	}
+	return fmt.Sprintf(", in the %s family with your %s", entry.Family, andList(named))
+}
+
+// andList joins items as "A", "A and B", or "A, B and C".
+func andList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }

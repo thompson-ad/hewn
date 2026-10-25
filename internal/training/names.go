@@ -243,3 +243,112 @@ func listMovements(ms []Movement) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// Closest is what a name that matches nothing most likely means (decision
+// 0063): up to three of the user's movements, by name or alias, then up to
+// three library entries, each sharing more than half the name's words as
+// MatchesQuery reads them. Each list is ranked by the words shared, then the
+// fewest words, then by name. A library entry one of the listed movements
+// links to is that movement, so it isn't listed again.
+func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries []LibraryMovement) {
+	qs := [][]string{matchWords(name)}
+	if p := queryPhrases.Replace(Key(name)); p != Key(name) {
+		qs = append(qs, matchWords(p))
+	}
+	if len(qs[0]) == 0 {
+		return nil, nil
+	}
+	need := len(qs[0])/2 + 1
+	shared := func(n string) int {
+		w := nameWords(n)
+		best := 0
+		for _, q := range qs {
+			c := 0
+			for _, qw := range q {
+				if slices.ContainsFunc(w, func(nw string) bool { return strings.HasPrefix(nw, qw) }) {
+					c++
+				}
+			}
+			best = max(best, c)
+		}
+		return best
+	}
+	type scored struct {
+		name   string
+		shared int
+	}
+	rank := func(a, b scored) int {
+		return cmp.Or(cmp.Compare(b.shared, a.shared), cmp.Compare(len(words(a.name)), len(words(b.name))), strings.Compare(Key(a.name), Key(b.name)))
+	}
+
+	byID := map[string]scored{}
+	for _, m := range ms.List {
+		byID[m.ID] = scored{m.Name, shared(m.Name)}
+	}
+	for alias, id := range ms.Aliases {
+		if s, ok := byID[id]; ok {
+			byID[id] = scored{s.name, max(s.shared, shared(alias))}
+		}
+	}
+	for _, m := range ms.List {
+		if byID[m.ID].shared >= need {
+			mine = append(mine, m)
+		}
+	}
+	slices.SortFunc(mine, func(a, b Movement) int { return rank(byID[a.ID], byID[b.ID]) })
+	mine = mine[:min(3, len(mine))]
+
+	var found []LibraryMovement
+	for _, e := range lib.movements {
+		if s := shared(e.Name); s >= need && !slices.ContainsFunc(mine, func(m Movement) bool { return m.LibraryID == e.ID }) {
+			found = append(found, e)
+		}
+	}
+	slices.SortFunc(found, func(a, b LibraryMovement) int {
+		return rank(scored{a.Name, shared(a.Name)}, scored{b.Name, shared(b.Name)})
+	})
+	return mine, found[:min(3, len(found))]
+}
+
+// unmatchedHint is the hint for a name that matches nothing: what Closest
+// finds, or the library search when nothing is close.
+func unmatchedHint(name string, ms Movements, lib *Library) string {
+	mine, entries := Closest(name, ms, lib)
+	if len(mine)+len(entries) == 0 {
+		return "search_library may know it by another name; or use {create: …} or a movement id"
+	}
+	var parts []string
+	if len(mine) > 0 {
+		var s []string
+		for _, m := range mine {
+			s = append(s, fmt.Sprintf("%s (%s)", m.Name, m.ID))
+		}
+		parts = append(parts, "your "+strings.Join(s, ", "))
+	}
+	if len(entries) > 0 {
+		var s []string
+		for _, e := range entries {
+			s = append(s, e.Name)
+		}
+		parts = append(parts, "the library's "+strings.Join(s, ", "))
+	}
+	return "maybe " + strings.Join(parts, ", or ") + ": pass the one meant as {id} or its exact {name}, or {create: …} for a new movement"
+}
+
+// withClosest is an unmatched name as a warning lists it: followed by what
+// Closest finds, as "Squats (maybe Goblet Squat, Hack Squat, Barbell Back
+// Squat)", or alone when nothing is close.
+func withClosest(name string, ms Movements, lib *Library) string {
+	mine, entries := Closest(name, ms, lib)
+	var s []string
+	for _, m := range mine {
+		s = append(s, "your "+m.Name)
+	}
+	for _, e := range entries {
+		s = append(s, e.Name)
+	}
+	if len(s) == 0 {
+		return name
+	}
+	return name + " (maybe " + strings.Join(s, ", ") + ")"
+}
