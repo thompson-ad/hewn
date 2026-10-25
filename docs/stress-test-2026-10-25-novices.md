@@ -47,7 +47,7 @@ The owner chose **rule B** for loads, not the rule A this report recommended: th
 
 **What's left, found by the QA run:**
 - ~~Imports still cost a search per name.~~ Closed by #29 (decision 0064): an import's preview carries each unmatched name's candidates with ids, and a fresh agent made 7 searches on the 15-name plan, against 15.
-- **A brand-new user's first log asks three things at once:** the profile, which lunge, and one-off or keep it as a session. With no program, defaulting to a one-off and mentioning the session option after would be lighter. That's a UX call for the owner. *Since then:* the owner chose it, and with no program a first log is a one-off, with the session option mentioned after the read-back (decision 0065).
+- ~~A brand-new user's first log asks three things at once.~~ Closed by #31 (decision 0065): with no program, a first log is a one-off and keeping it as a session is offered after, and one yes covers previews shown together.
 - **Suggestions break ties alphabetically.** "lunges" alone suggests Curtsy, Forward and Jump Lunge before Reverse Lunge, because the library has no signal for the common variant (item 7).
 - ~~A host that cuts instructions at 2 KB~~ Tested on the combined build of #30 and #31: an agent whose host kept only the first 2,048 bytes read the full manual from `get_next_session` before writing, did first use, applied rule B, logged a one-off without asking and took one yes for two previews shown together. An independent judge passed all 12 criteria across that run and a library run, and all 3 writes matched their previews.
 
