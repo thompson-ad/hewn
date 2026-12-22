@@ -51,6 +51,20 @@ make provision    one-time server setup                                    make 
 make logs         journalctl -f over SSH    make restore-check    make baseline (freeze contracts, at a tag)    make migrate (dev db)
 ```
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `thompson-ad/hewn`, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, each label named for its role (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root (created when first needed) and decision records in `docs/decisions/`. See `docs/agents/domain.md`.
+
 ## Gotchas
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
