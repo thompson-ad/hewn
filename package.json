@@ -1,0 +1,18 @@
+{
+  "name": "hewn-factory",
+  "private": true,
+  "description": "Node tooling for the software factory in .sandcastle/ and .github/workflows/agent-*.yml. Hewn itself is Go.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .sandcastle/agent-workflows/tsconfig.json",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@ai-hero/sandcastle": "^0.14.0",
+    "@types/node": "^22",
+    "husky": "^9.1.7",
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.3",
+    "zod": "^3.25.36"
+  }
+}

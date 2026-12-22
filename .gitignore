@@ -17,3 +17,7 @@
 *.test
 *.out
 coverage.*
+
+# The factory's Node tooling (package.json, .sandcastle/)
+/node_modules/
+.env

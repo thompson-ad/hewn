@@ -132,13 +132,12 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Migrate and seed the database
-        # The agent gets a real database, because half of this repo's checks
-        # need one. It is disposable: a fresh one, migrated and seeded, on
-        # every run.
-        run: |
-          npm run db:migrate
-          npm run db:seed
+      - name: Setup Go
+        # The pre-commit hook and `make check` need the toolchain go.mod pins.
+        # Hewn's tests make their own databases, so there is none to seed.
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
 
       - name: Open the branch
         id: branch
