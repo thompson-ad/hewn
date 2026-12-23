@@ -216,12 +216,21 @@ func toolError(e *training.Error) *mcp.CallToolResult {
 const writeSentence = "Commits a write. preview_write takes the same name and arguments and returns the normalised record " +
 	"and effects without writing, so the user can confirm first. The result echoes what was stored."
 
-// preview is what a write tool's preview produces: the normalised record it
-// would store, its effects and warnings. It never writes.
+// preview is what previewing a write shows: the normalised record it would
+// store, its effects and warnings.
 type preview struct {
 	Record   any
 	Effects  []string
 	Warnings []string
+}
+
+// writePlan is what a write tool's plan function decides: what a preview
+// shows, and what the tool's save function needs to store it.
+type writePlan[P any] struct {
+	Record   any
+	Effects  []string
+	Warnings []string
+	ToSave   P
 }
 
 // previewer previews one write tool from raw arguments.
@@ -247,23 +256,33 @@ func keyOf(args map[string]any) (string, *training.Error) {
 	return key, training.CheckIdempotencyKey(key)
 }
 
-// warner is a write's output: a Committed, or a struct that embeds one.
-type warner interface{ Warn(string) }
+// committed is a write's output: a Committed, or a struct that embeds one.
+type committed interface {
+	Report(effects, warnings []string)
+	Warn(string)
+}
 
 // addWriteTool registers a write tool (design §6): the commit as a tool
 // whose description ends with the WRITE sentence and whose input takes an
 // idempotency_key, and the preview, which preview_write dispatches to with
-// the same arguments. Both run the same normalisation; the commit runs it
-// again inside its transaction, which is the one the key is read and
-// stored in (decision 0056). A host that can confirm the write is asked
-// first, when Config.ConfirmWithHost is on (confirmWithHost, decision 0057).
-func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Context, c call, in In) (preview, error),
-	commit func(tx *sqlite.Tx, c call, in In) (Out, error)) {
+// the same arguments. A host that can confirm the write is asked first, when
+// Config.ConfirmWithHost is on (confirmWithHost, decision 0057).
+//
+// plan loads what the tool's rule needs and runs the rule; it never writes.
+// save stores a plan and returns the record as stored, with any fields the
+// tool has beside it. A preview is plan in a read transaction. A commit is
+// plan again and then save, inside the write's one transaction, since the
+// data may have changed since the preview (decision 0004); that is also the
+// transaction the key is read and stored in (decision 0056). The commit's
+// mode, effects and warnings are set here, from the plan it ran, over
+// anything save put there.
+func addWriteTool[In, P, Out any](s *server, t tool, plan func(tx *sqlite.Tx, c call, in In) (writePlan[P], error),
+	save func(tx *sqlite.Tx, c call, in In, p P) (Out, error)) {
 	if t.kind != kindWrite && t.kind != kindWriteDestructive {
 		panic(fmt.Sprintf("mcpserver: write tool %s has a read kind", t.name))
 	}
-	if _, ok := any(new(Out)).(warner); !ok {
-		panic(fmt.Sprintf("mcpserver: write tool %s's output has no Committed to warn on", t.name))
+	if _, ok := any(new(Out)).(committed); !ok {
+		panic(fmt.Sprintf("mcpserver: write tool %s's output has no Committed to report on", t.name))
 	}
 	t.description += " " + writeSentence
 	patch := t.patchInput
@@ -273,6 +292,19 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 		}
 		in.Properties[idempotencyKeyField] = &jsonschema.Schema{Type: "string", Description: idempotencyKeyDescription}
 		in.PropertyOrder = append(in.PropertyOrder, idempotencyKeyField)
+	}
+	commit := func(tx *sqlite.Tx, c call, in In) (Out, error) {
+		var zero Out
+		p, err := plan(tx, c, in)
+		if err != nil {
+			return zero, err
+		}
+		out, err := save(tx, c, in, p.ToSave)
+		if err != nil {
+			return zero, err
+		}
+		any(&out).(committed).Report(p.Effects, p.Warnings)
+		return out, nil
 	}
 	addTool(s, t, func(ctx context.Context, c call, in In) (Out, error) {
 		var zero Out
@@ -308,7 +340,15 @@ func addWriteTool[In, Out any](s *server, t tool, previewFn func(ctx context.Con
 		if err := json.Unmarshal(b, &in); err != nil {
 			return preview{}, training.Invalid("arguments", err.Error()).WithHint("check them against the tool's input schema")
 		}
-		return previewFn(ctx, c, in)
+		var p writePlan[P]
+		err = s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
+			p, err = plan(tx, c, in)
+			return err
+		})
+		if err != nil {
+			return preview{}, err
+		}
+		return preview{Record: p.Record, Effects: p.Effects, Warnings: p.Warnings}, nil
 	}
 }
 
@@ -348,7 +388,7 @@ func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call
 				if err := json.Unmarshal(used.Result, &out); err != nil {
 					return fmt.Errorf("replay %s's result: %w", tool, err)
 				}
-				any(&out).(warner).Warn(training.ReplayWarning(used, key))
+				any(&out).(committed).Warn(training.ReplayWarning(used, key))
 				return nil
 			}
 		}

@@ -25,7 +25,7 @@ func (s *server) addProgramTools() {
 			"resolutions say which movement an ambiguous or unknown name means. History stays with the movements, so it survives the change of program. " +
 			"Returns a structural summary, not the slots. Not for recording workouts.",
 		kind: kindWrite,
-	}, s.previewImport, s.importProgram)
+	}, s.planImport, s.saveImport)
 
 	addWriteTool(s, tool{
 		name:  "skip_session",
@@ -35,7 +35,7 @@ func (s *server) addProgramTools() {
 			"cannot be skipped. In a rotation a skip counts for the current pass only, and a session done or skipped in that pass " +
 			"cannot be skipped. Not for recording a session that was partly done, which is a workout with dropped slots.",
 		kind: kindWrite,
-	}, s.previewSkip, s.skipSession)
+	}, s.planSkip, s.saveSkip)
 
 	addTool(s, tool{
 		name:  "get_program",
@@ -81,25 +81,26 @@ type importProgramOut struct {
 }
 
 // planImport parses and normalises an import against the user's current
-// state, in whichever transaction it is given.
-func (s *server) planImport(tx *sqlite.Tx, userID string, in importProgramIn) (training.ProgramImport, error) {
+// state.
+func (s *server) planImport(tx *sqlite.Tx, c call, in importProgramIn) (writePlan[training.ProgramImport], error) {
+	var none writePlan[training.ProgramImport]
 	doc, problems := programdoc.Parse(in.Markdown)
 	if len(in.Markdown) > programdoc.MaxBytes {
 		// Too long for one call: say how to get under the limit (decision 0036).
-		return training.ProgramImport{}, documentError(problems).WithHint("leave out link-only columns such as demo links " +
+		return none, documentError(problems).WithHint("leave out link-only columns such as demo links " +
 			"(each movement's demo comes from the library), or import a block of weeks now and the next block later, " +
 			"with resume_at at its first session")
 	}
 	if programdoc.HasErrors(problems) {
-		return training.ProgramImport{}, documentError(problems)
+		return none, documentError(problems)
 	}
-	ms, err := tx.UserMovements(userID)
+	ms, err := tx.UserMovements(c.userID)
 	if err != nil {
-		return training.ProgramImport{}, err
+		return none, err
 	}
-	active, err := loadActive(tx, userID)
+	active, err := loadActive(tx, c.userID)
 	if err != nil {
-		return training.ProgramImport{}, err
+		return none, err
 	}
 	var warnings []string
 	for _, p := range problems {
@@ -114,40 +115,24 @@ func (s *server) planImport(tx *sqlite.Tx, userID string, in importProgramIn) (t
 		ResumeAt:      in.ResumeAt,
 	}, ms, active, s.lib)
 	if perr != nil {
-		return training.ProgramImport{}, perr
+		return none, perr
 	}
-	return imp, nil
+	return writePlan[training.ProgramImport]{Record: imp.Plan, Effects: imp.Effects, Warnings: imp.Warnings, ToSave: imp}, nil
 }
 
-func (s *server) previewImport(ctx context.Context, c call, in importProgramIn) (preview, error) {
-	var imp training.ProgramImport
-	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
-		imp, err = s.planImport(tx, c.userID, in)
-		return err
-	})
-	if err != nil {
-		return preview{}, err
-	}
-	return preview{Record: imp.Plan, Effects: imp.Effects, Warnings: imp.Warnings}, nil
-}
-
-func (s *server) importProgram(tx *sqlite.Tx, c call, in importProgramIn) (importProgramOut, error) {
-	imp, err := s.planImport(tx, c.userID, in)
-	if err != nil {
-		return importProgramOut{}, err
-	}
+func (s *server) saveImport(tx *sqlite.Tx, c call, _ importProgramIn, imp training.ProgramImport) (importProgramOut, error) {
 	saved, err := tx.SaveImport(c.userID, imp, training.Timestamp(c.now))
 	if err != nil {
 		return importProgramOut{}, err
 	}
 	linked, unlinked := imp.MovementsCreated()
 	return importProgramOut{
-		Committed: training.Commit(importRecord{
+		Record: importRecord{
 			ImportPlan:       imp.Plan,
 			Program:          importedProgram{ID: saved.ProgramID, Title: imp.Title, LibraryVersion: imp.LibraryVersion},
 			MovementsCreated: movementsCreated{Linked: linked, Unlinked: unlinked},
 			AliasesAdded:     len(imp.Aliases),
-		}, imp.Effects, imp.Warnings),
+		},
 		Position: imp.Position(),
 	}, nil
 }
@@ -439,39 +424,25 @@ type skipSessionOut struct {
 	Position training.Position `json:"position" jsonschema:"where the user is afterwards"`
 }
 
-func (s *server) planSkip(tx *sqlite.Tx, c call, in skipSessionIn) (training.SkipPlan, error) {
+func (s *server) planSkip(tx *sqlite.Tx, c call, in skipSessionIn) (writePlan[training.SkipPlan], error) {
+	var none writePlan[training.SkipPlan]
 	active, err := loadActive(tx, c.userID)
 	if err != nil {
-		return training.SkipPlan{}, err
+		return none, err
 	}
 	profile, err := tx.Profile(c.userID)
 	if err != nil {
-		return training.SkipPlan{}, err
+		return none, err
 	}
 	p, perr := training.PlanSkip(active, in.Session, in.Skipped == nil || *in.Skipped, in.Reason, c.now, profile.Timezone)
 	if perr != nil {
-		return training.SkipPlan{}, perr
+		return none, perr
 	}
-	return p, nil
+	return writePlan[training.SkipPlan]{Record: p.Record, Effects: p.Effects, ToSave: p}, nil
 }
 
-func (s *server) previewSkip(ctx context.Context, c call, in skipSessionIn) (preview, error) {
-	var p training.SkipPlan
-	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
-		p, err = s.planSkip(tx, c, in)
-		return err
-	})
-	if err != nil {
-		return preview{}, err
-	}
-	return preview{Record: p.Record, Effects: p.Effects}, nil
-}
-
-func (s *server) skipSession(tx *sqlite.Tx, c call, in skipSessionIn) (skipSessionOut, error) {
-	p, err := s.planSkip(tx, c, in)
-	if err != nil {
-		return skipSessionOut{}, err
-	}
+func (s *server) saveSkip(tx *sqlite.Tx, c call, _ skipSessionIn, p training.SkipPlan) (skipSessionOut, error) {
+	var err error
 	switch {
 	case p.Repeats && p.Skip:
 		err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
@@ -494,5 +465,5 @@ func (s *server) skipSession(tx *sqlite.Tx, c call, in skipSessionIn) (skipSessi
 	if err != nil {
 		return skipSessionOut{}, err
 	}
-	return skipSessionOut{Committed: training.Commit(p.Record, p.Effects, nil), Position: pos}, nil
+	return skipSessionOut{Record: p.Record, Position: pos}, nil
 }
