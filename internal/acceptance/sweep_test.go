@@ -6,6 +6,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -692,4 +693,81 @@ func TestA76_EveryWriteSentAgainWithItsKeyReplaysItsResult(t *testing.T) {
 			t.Errorf("%s: the replay's result (-first with the warning +replay):\n%s", tool, diff)
 		}
 	}
+}
+
+func TestA84_EveryWritesCommitEchoesItsPreview(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program, workouts, a bodyweight and an unlinked movement
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	srv := hewntest.Start(t, hewntest.WithClock(clk.now))
+	e := withEverything(t, srv, "Aaron")
+	args := writeArgs(e)
+	if diff := cmp.Diff(slices.Sorted(slices.Values(writeOrder)), writeTools(t, servedTools(t, e.user))); diff != "" {
+		t.Fatalf("the sweep's write tools differ from preview_write's (-sweep +served):\n%s", diff)
+	}
+
+	type result struct {
+		Record   map[string]any `json:"record"`
+		Effects  []string       `json:"effects"`
+		Warnings []string       `json:"warnings"`
+	}
+	for _, tool := range writeOrder {
+		// When a write is previewed, and then committed with the same arguments
+		var previewed, committed result
+		decode(t, e.user.Preview(t, tool, args[tool]), &previewed)
+		decode(t, e.user.Call(t, tool, args[tool]), &committed)
+
+		// Then the commit's effects and warnings are the preview's
+		if diff := cmp.Diff(previewed.Effects, committed.Effects); diff != "" {
+			t.Errorf("%s: effects (-preview +commit):\n%s", tool, diff)
+		}
+		if diff := cmp.Diff(previewed.Warnings, committed.Warnings); diff != "" {
+			t.Errorf("%s: warnings (-preview +commit):\n%s", tool, diff)
+		}
+		// And its record has everything the preview's has, and may have more
+		if len(previewed.Record) == 0 {
+			t.Errorf("%s: the preview has no record", tool)
+		}
+		for _, d := range notEchoed("record", previewed.Record, committed.Record) {
+			t.Errorf("%s: %s", tool, d)
+		}
+	}
+}
+
+// notEchoed lists where a commit's value lacks or changes what the preview's
+// has, at any depth: fields only the commit has are fine, and so are the ids
+// and times that only storing gives.
+func notEchoed(path string, previewed, committed any) []string {
+	var diffs []string
+	switch p := previewed.(type) {
+	case map[string]any:
+		c, ok := committed.(map[string]any)
+		if !ok {
+			break
+		}
+		for _, k := range slices.Sorted(maps.Keys(p)) {
+			if k == "id" || k == "created_at" || k == "updated_at" {
+				continue
+			}
+			if v, ok := c[k]; ok {
+				diffs = append(diffs, notEchoed(path+"."+k, p[k], v)...)
+			} else {
+				diffs = append(diffs, fmt.Sprintf("%s.%s is %v in the preview and absent from the commit", path, k, p[k]))
+			}
+		}
+		return diffs
+	case []any:
+		c, ok := committed.([]any)
+		if !ok || len(c) != len(p) {
+			break
+		}
+		for i := range p {
+			diffs = append(diffs, notEchoed(fmt.Sprintf("%s[%d]", path, i), p[i], c[i])...)
+		}
+		return diffs
+	}
+	if !cmp.Equal(previewed, committed) {
+		diffs = append(diffs, fmt.Sprintf("%s is %v in the preview and %v in the commit", path, previewed, committed))
+	}
+	return diffs
 }
