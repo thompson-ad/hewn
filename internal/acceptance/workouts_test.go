@@ -1072,7 +1072,7 @@ func TestA27_ACorrectionOntoAnotherWorkoutsDateWarns(t *testing.T) {
 	// When they correct the second's date to the 10th
 	c := committedWorkout(t, aaron.UpdateWorkout(t, second.ID, hewntest.Week1Day1().On("2026-10-10").Build()))
 
-	// Then the preview and the commit warn that it may be a duplicate of the first, and not of itself
+	// Then the preview and the commit warn that it is a repeat, and may be a duplicate of the first
 	want := []string{
 		"Week 1 Day 1 already has a workout, so this one is a repeat",
 		"there is already a workout for Week 1 Day 1 on 2026-10-10 (" + first.ID + "); this may be a duplicate",
@@ -1387,6 +1387,10 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, updated.Effects); diff != "" {
 		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	// And it is not taken for a duplicate of itself
+	if len(updated.Warnings) != 0 {
+		t.Errorf("warnings = %q", updated.Warnings)
 	}
 }
 
