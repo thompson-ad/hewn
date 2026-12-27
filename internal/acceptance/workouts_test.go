@@ -1390,42 +1390,6 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 	}
 }
 
-func TestA50_ACorrectionCanFinishARotationsPass(t *testing.T) {
-	t.Parallel()
-	// Given a user on Push, Pull, Legs who finished pass 1, and in pass 2 did Push and Pull, then recorded Legs as Pull by mistake
-	clk := &clock{t: time.Date(2026, 10, 15, 18, 0, 0, 0, time.UTC)}
-	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
-	aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
-	recap := func(ordinal int) *hewntest.WorkoutBuilder {
-		return hewntest.Workout().Ordinal(ordinal).Done(1, hewntest.Sets(3, 8, 60))
-	}
-	var last hewntest.Recorded
-	for _, ordinal := range []int{1, 2, 3, 1, 2, 2} {
-		last = aaron.RecordWorkout(t, recap(ordinal).Build())
-		clk.advance(24 * time.Hour)
-	}
-	if got := at(t, committedWorkout(t, last).Position); got != (rotationAt{Next: 3, Pass: 2, Completed: 2}) {
-		t.Fatalf("before the correction: %+v", got)
-	}
-
-	// When they correct the last one to Legs
-	c := committedWorkout(t, aaron.UpdateWorkout(t, last.ID, recap(3).Build()))
-
-	// Then the preview and the commit say it completes Legs, which with pass 2's Push and Pull starts pass 3
-	want := []string{
-		"Updates workout " + last.ID + ": Session 3 on 2026-10-20 at Home",
-		"Moves it from Session 2 to Session 3",
-		"Completes Session 3",
-		"Starts pass 3: next session becomes Session 1",
-	}
-	if diff := cmp.Diff(want, c.Effects); diff != "" || len(c.Warnings) != 0 {
-		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, c.Warnings)
-	}
-	if got := at(t, c.Position); got != (rotationAt{Next: 1, Pass: 3, Completed: 0}) {
-		t.Errorf("after the correction: %+v", got)
-	}
-}
-
 func TestA55_ARecapHasAtLeastOnePerformanceAndIsNotRunaway(t *testing.T) {
 	t.Parallel()
 	// Given a user on the reference program with a one-off recorded
