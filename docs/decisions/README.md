@@ -90,3 +90,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0065](0065-a-first-log-is-a-one-off-and-one-yes-covers-previews-shown-together.md) | A first log with no program is a one-off, one yes covers previews shown together, and smaller novice fixes |
 | [0066](0066-the-library-adds-beginner-staples-without-demos.md) | The library adds the beginner staples a commercial gym starts with, without demo videos |
 | [0067](0067-a-name-finds-the-movement-the-same-write-creates.md) | A name finds the movement the same write creates, wherever it comes in the write, before the library |
+| [0068](0068-the-landing-page-leaves-where-to-click-to-each-host.md) | The landing page says what Hewn needs and leaves where to click to each host's guide |
