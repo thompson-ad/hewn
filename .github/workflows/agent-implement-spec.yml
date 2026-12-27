@@ -563,15 +563,33 @@ jobs:
           # never wakes: the last link in the chain breaks and says nothing.
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ steps.ship.outputs.url }}
         run: |
           set -euo pipefail
           gh label create "agent:review" --color 5319E7 \
             --description "Ask the review workflow to read this pull request" || true
 
+          # GitHub starts no `pull_request` workflow on a pull request that
+          # conflicts with its base, so on one of those the label would land
+          # and the reviewer would never wake. GitHub works out `mergeable`
+          # after the pull request opens, so ask until it knows.
+          mergeable="UNKNOWN"
+          for _ in $(seq 12); do
+            mergeable="$(gh pr view "$PR_URL" --json mergeable --jq .mergeable)"
+            [ "$mergeable" = "UNKNOWN" ] || break
+            sleep 5
+          done
+          if [ "$mergeable" = "CONFLICTING" ]; then
+            gh pr comment "$PR_URL" --body \
+              "This conflicts with the base branch, which moved while it was being built. GitHub starts no workflow on a conflicting pull request, so CI and the reviewer can't run. Resolve the conflict, then add \`agent:review\`. <!-- factory:status -->"
+            echo "::error::The pull request conflicts with its base, so the reviewer cannot start."
+            exit 1
+          fi
+
           # No `|| true` and no `::warning` fallback here, on purpose. If this
           # fails the factory has stopped at its last hop, and a green tick over
           # a chain that ended is worse than a red one.
-          gh pr edit "$BRANCH" --add-label "agent:review"
+          gh pr edit "$PR_URL" --add-label "agent:review"
 
       - name: Close the ticket and move the queue on
         if: always()
