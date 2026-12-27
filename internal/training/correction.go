@@ -13,7 +13,7 @@ import (
 
 // planCorrection plans the recap r as a replacement for the stored workout w.
 // It keeps w's kind, its program, its date unless the recap gives one, and its
-// place in the order of a rotation's events.
+// id and created_at, which order a rotation's events on one date.
 func planCorrection(r Recap, w StoredWorkout, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if err := keepsKind(w, r.In.Session); err != nil {
 		return WorkoutPlan{}, err

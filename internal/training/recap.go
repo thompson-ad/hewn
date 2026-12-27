@@ -203,8 +203,8 @@ func Today(now time.Time, timezone string) string {
 // movements and profile, at now. It is used by the preview and, again inside
 // the write transaction, by the commit. Error fields are the tool's input
 // paths, such as "performances[2].sets[0].side". A correction has rules of its
-// own (correction.go); the steps both share are below, and none of them asks
-// which it is planning.
+// own (correction.go). The steps both share take plain values, such as a date
+// to keep or a workout to leave out, and don't ask which they are planning.
 func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if r.Replacing != nil {
 		return planCorrection(r, *r.Replacing, lib, now)
@@ -311,7 +311,7 @@ type recapDraft struct {
 	create   []Movement
 	targets  []MovementTarget
 	effects  []string // what the performances swap, drop and add
-	warnings []string // what is unlikely in their sets
+	warnings []string // what planning them warns of: unlikely loads, units that differ
 }
 
 // draft normalises everything the recap gives (design §5.5 steps 2 to 7).
