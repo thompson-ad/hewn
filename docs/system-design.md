@@ -413,7 +413,7 @@ CREATE TABLE rotation_skips (
   program_id TEXT NOT NULL,
   ordinal    INTEGER NOT NULL,
   reason     TEXT,
-  skipped_on TEXT NOT NULL CHECK (skipped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),   -- today in the profile's timezone
+  skipped_on TEXT NOT NULL CHECK (skipped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),   -- today in the profile's timezone, or the rotation's latest event when later (§5.6)
   created_at TEXT NOT NULL CHECK (created_at GLOB '…Z'),
   FOREIGN KEY (program_id, ordinal) REFERENCES sessions(program_id, ordinal)
 ) STRICT;

@@ -545,8 +545,9 @@ func TestPlanSkipErrors(t *testing.T) {
 }
 
 // In a rotation a skip counts for the current pass (design §5.6): it is
-// dated today in the profile's timezone, refused for a session done or
-// skipped this pass, and an unskip removes the current pass's skip only.
+// dated today in the profile's timezone, or as the rotation's latest event
+// when that is later (decision 0068), refused for a session done or skipped
+// this pass, and an unskip removes the current pass's skip only.
 func TestPlanSkipRotation(t *testing.T) {
 	t.Parallel()
 	ev := func(ordinal int, id string, skip bool, hour int) RotationEvent {

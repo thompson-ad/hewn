@@ -565,10 +565,11 @@ type SkipPlan struct {
 // the profile's timezone has moved west. An earlier date would put the skip
 // in a pass already walked (decision 0068).
 func (a ActiveProgram) skipDate(today string) string {
+	date := today
 	for _, e := range a.Events {
-		today = max(today, e.Date)
+		date = max(date, e.Date)
 	}
-	return today
+	return date
 }
 
 // PlanSkip decides a skip_session (design §5.6) at now, in the profile's
