@@ -118,7 +118,7 @@ For the reference 30-week program, every name matches the library exactly, so st
 - A distance is never prescribed: "run 5 km" is written as a time range, and the distance is recorded afterwards.
 - An either-or slot ("rower or run") names one movement: the program's default, or the one the user says they use.
 - The effort cue, the rest between rounds, the easy lead-in and that day's mobility go in the session notes.
-- Mobility and rest days are never sessions or slots. A rest day has no day header, and its mobility goes in the week notes. The program keeps its own day numbers: one that no week has is a rest day, and one that only some weeks lack is reported in the preview, since the document may be cut short.
+- Mobility and rest days are never sessions or slots. A rest day has no day header, and its mobility goes in the week notes. The program keeps its own day numbers: one that no week has is a rest day, and one that only some weeks lack is reported in the preview, since the document may be cut short. A rotation has no weeks, so it has no rest days or week notes: its mobility goes in its sessions' notes.
 
 ### 5.2 Session read
 
@@ -254,7 +254,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Cardio cut short | *Done*, with the seconds actually done. Fewer rounds is fewer sets. |
 | A different cardio activity from the slot's | Swapped, with a reason, as for a lift. An either-or slot works the same way: it names one movement, and doing the other is a swap. |
 | Missed a cardio day | It stays next until it has a workout or a skip. The agent asks before skipping it. |
-| Program asks for mobility | Text in the session notes, or the week notes on a rest day. Shown with the session, never recorded as done. |
+| Program asks for mobility | Text in the session notes, or the week notes on a rest day (a rotation has only session notes, §5.1). Shown with the session, never recorded as done. |
 | Workout done outside a gym | The gym is the place, in the user's words: the road, the park, home. |
 | Rep range prescribed, actual reps done | Slot keeps the range; set stores the actual. |
 | Can't remember a lift | Set with no load and a note. |
