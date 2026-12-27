@@ -1001,6 +1001,35 @@ func TestA26_UpdateCanMoveAWorkoutToAnotherSession(t *testing.T) {
 	}
 }
 
+func TestA22_AWorkoutForASkippedOrResumedPastSessionWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who resumed the reference program at Week 1 Day 2, then skipped that session
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.FixtureProgram(t), "resume_at": map[string]any{"week": 1, "day": 2}})
+	if res := aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}); res.IsError {
+		t.Fatal(res.Text)
+	}
+
+	// When they record Week 1 Day 1, from before the resume point
+	before := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().Build()))
+
+	// Then the preview and the commit warn that it already counted
+	want := []string{"Week 1 Day 1 is before the resume point, so it already counted as complete; this workout is a repeat"}
+	if diff := cmp.Diff(want, before.Warnings); diff != "" {
+		t.Errorf("before the resume point: warnings (-want +got):\n%s", diff)
+	}
+
+	// When they record the skipped Week 1 Day 2
+	skipped := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Session(1, 2).Done(1, hewntest.Sets(3, 5, 100)).
+		Dropped(2, "time").Dropped(3, "time").Dropped(4, "time").Dropped(5, "time").Dropped(6, "time").Build()))
+
+	// Then the preview and the commit warn that it is skipped
+	want = []string{"Week 1 Day 2 is marked skipped; the workout is recorded against it all the same and the skip stays"}
+	if diff := cmp.Diff(want, skipped.Warnings); diff != "" {
+		t.Errorf("skipped: warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestA27_ADuplicateWarnsAndDeletingItRecomputesCompletion(t *testing.T) {
 	t.Parallel()
 	// Given a user who recorded Week 1 Day 1 today
@@ -1056,6 +1085,29 @@ func TestA27_ADuplicateWarnsAndDeletingItRecomputesCompletion(t *testing.T) {
 	// And deleting it again is not_found
 	if res := aaron.Call(t, "delete_workout", map[string]any{"workout_id": first.ID}); !res.IsError || !strings.HasPrefix(res.Text, "not_found: workout_id:") {
 		t.Errorf("second delete = %+v", res)
+	}
+}
+
+func TestA27_ACorrectionOntoAnotherWorkoutsDateWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded Week 1 Day 1 on the 10th, and again on the 11th
+	clk := &clock{t: time.Date(2026, 10, 10, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	first := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+	clk.advance(24 * time.Hour)
+	second := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+
+	// When they correct the second's date to the 10th
+	c := committedWorkout(t, aaron.UpdateWorkout(t, second.ID, hewntest.Week1Day1().On("2026-10-10").Build()))
+
+	// Then the preview and the commit warn that it is a repeat, and may be a duplicate of the first
+	want := []string{
+		"Week 1 Day 1 already has a workout, so this one is a repeat",
+		"there is already a workout for Week 1 Day 1 on 2026-10-10 (" + first.ID + "); this may be a duplicate",
+	}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 }
 
@@ -1236,6 +1288,27 @@ func TestA47_AOneOffLeavesTheProgramWhereItWas(t *testing.T) {
 	}
 }
 
+func TestA47_AOneOffCorrectedOntoAnothersDateWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who recorded a one-off with the plank on the 10th, and one with the plank and the pull-up on the 11th
+	clk := &clock{t: time.Date(2026, 10, 11, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	plank, pullUp := hewntest.Movement().Name("Plank"), hewntest.Movement().Name("Pull Up")
+	first := aaron.RecordWorkout(t, hewntest.Workout().On("2026-10-10").Did(plank, hewntest.Holds(2, 60)).Build())
+	both := hewntest.Workout().Did(plank, hewntest.Holds(2, 45)).Did(pullUp, hewntest.Holds(3, 8))
+	second := aaron.RecordWorkout(t, both.On("2026-10-11").Build())
+
+	// When they correct the second's date to the 10th
+	c := committedWorkout(t, aaron.UpdateWorkout(t, second.ID, both.On("2026-10-10").Build()))
+
+	// Then the preview and the commit warn that it may be a duplicate of the first, which shares the plank
+	want := []string{"there is already a one-off workout on 2026-10-10 (" + first.ID + "); this may be a duplicate"}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestA47_AOneOffsPerformancesMayLeaveOutTheirStatus(t *testing.T) {
 	t.Parallel()
 	// Given a user at the start of the reference program
@@ -1343,6 +1416,10 @@ func TestA48_ACorrectionKeepsTheWorkoutsKind(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, updated.Effects); diff != "" {
 		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	// And it is not taken for a duplicate of itself
+	if len(updated.Warnings) != 0 {
+		t.Errorf("warnings = %q", updated.Warnings)
 	}
 }
 
@@ -1664,6 +1741,41 @@ func TestA66_ALoadOverThreeTimesTheHeaviestRecordedWarns(t *testing.T) {
 	}
 }
 
+func TestA66_ASessionsLoadOverThreeTimesTheHeaviestWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user whose heaviest bench press is 80 kg, from a one-off
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Workout().Did(hewntest.Movement().Name("Flat BB Bench Press"), hewntest.Reps(80, 8, 8, 8)).Build())
+
+	// When they record Week 1 Day 1 with the bench press at 250 kg
+	c := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(250, 5, 5)).Build()))
+
+	// Then the preview and the commit warn, naming the heaviest
+	want := []string{"Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit"}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+}
+
+func TestA66_ACorrectedLoadOverThreeTimesTheHeaviestElsewhereWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who benched 80 kg in a one-off and 85 kg in Week 1 Day 1
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	aaron.RecordWorkout(t, hewntest.Workout().Did(hewntest.Movement().Name("Flat BB Bench Press"), hewntest.Reps(80, 8, 8, 8)).Build())
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Done(3, hewntest.Reps(85, 8, 8, 8)).Build())
+
+	// When they correct Week 1 Day 1's bench press to 250 kg
+	c := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().Done(3, hewntest.Reps(250, 8, 8, 8)).Build()))
+
+	// Then the preview and the commit warn, naming the heaviest in their other workouts, not the 85 kg it replaces
+	want := []string{"Flat BB Bench Press has a load of 250 kg, over 3× your heaviest recorded (80 kg); check the unit"}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestA66_ACorrectionIsNotComparedWithTheLoadItCorrects(t *testing.T) {
 	t.Parallel()
 	// Given a user whose only bench press is 20 kg, a slip for 80, in Week 1 Day 1
@@ -1710,6 +1822,24 @@ func TestA66_AnEarlyDateOrAnAssistedLoadThatCantBeWarns(t *testing.T) {
 	// Then nothing warns: a one-off answers no program
 	if len(oneOff.Warnings) != 0 {
 		t.Errorf("one-off warnings = %q", oneOff.Warnings)
+	}
+}
+
+func TestA66_ACorrectionToBeforeTheImportWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who imported the reference program on 24 October 2026 and recorded Week 1 Day 1 that day
+	clk := &clock{t: time.Date(2026, 10, 24, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+	rec := aaron.RecordWorkout(t, hewntest.Week1Day1().Build())
+
+	// When they correct its date to 20 October
+	c := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().On("2026-10-20").Build()))
+
+	// Then the preview and the commit warn that it is dated before the import, and the date is stored as given
+	want := []string{"the workout is dated 2026-10-20, before this program was added to Hewn on 2026-10-24"}
+	if diff := cmp.Diff(want, c.Warnings); diff != "" || c.Record.PerformedOn != "2026-10-20" {
+		t.Errorf("warnings (-want +got):\n%s\nperformed_on %s", diff, c.Record.PerformedOn)
 	}
 }
 
