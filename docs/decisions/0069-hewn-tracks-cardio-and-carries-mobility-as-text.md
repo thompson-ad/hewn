@@ -19,7 +19,7 @@
 - **What it changes in earlier records:**
   - **0038**: only its positioning, that Hewn is "not for" running or conditioning, and with it the limit to strength and hypertrophy when building. The rest stands: the agent builds only when asked, from library names, without loads, and Hewn never generates a program.
   - **0066**: one of its reasons for leaving out the farmer's carry was that Hewn had no unit for distance. That reason has changed, since any set may now have a distance, so a loaded carry can record its metres. No carry is added here: a slot still can't prescribe a distance, and the library still has no carry pattern or family.
-  - **0036**: a day number that no week has is a rest day and draws no warning. A day number that some weeks have and others lack still warns, for each week that lacks it, because that looks like a document cut short. Its warning for missing weeks is unchanged, and so is the one for a rotation's days.
+  - **0036**: a day number that no week has is a rest day and draws no warning. A day number that some weeks have and others lack warns for each week that lacks it, because that looks like a document cut short. That includes a day after the week's last one, where 0036 warned only of gaps before it. Its warning for missing weeks is unchanged, and so is the one for a rotation's days.
 - **Consequences:**
   - A ride's history, corrections, skips and swaps work as a lift's do, with nothing new to learn or to maintain.
   - A distance keeps the unit it was given in: a rower reads metres and a bike kilometres, so there is no default. Hewn never converts or totals, so comparing 5 km with 3 miles is the agent's work.
