@@ -202,111 +202,207 @@ func Today(now time.Time, timezone string) string {
 // PlanWorkout normalises a recap (design §5.5) against the user's program,
 // movements and profile, at now. It is used by the preview and, again inside
 // the write transaction, by the commit. Error fields are the tool's input
-// paths, such as "performances[2].sets[0].side".
+// paths, such as "performances[2].sets[0].side". A correction has rules of its
+// own (correction.go). The steps both share take plain values, such as a date
+// to keep or a workout to leave out, and don't ask which they are planning.
 func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
-	in := r.In
-	// 1. Session. A recap with none is a one-off; a correction keeps the
-	// workout's kind.
-	oneOff := in.Session == nil
-	if w := r.Replacing; w != nil {
-		switch {
-		case w.Session == nil && !oneOff:
-			return WorkoutPlan{}, Invalid("session", fmt.Sprintf("workout %s is a one-off, so it can't answer a session", w.ID)).
-				WithHint("correct it as a one-off (no session), or record a new workout against the session")
-		case w.Session != nil && oneOff:
-			return WorkoutPlan{}, Invalid("session", fmt.Sprintf("workout %s answers %s: give its session", w.ID, SessionLabel(*w.Session))).
-				WithHint("get_workout shows the workout with its session")
-		}
+	if r.Replacing != nil {
+		return planCorrection(r, *r.Replacing, lib, now)
 	}
-	var (
-		s     SessionState // the zero session for a one-off
-		label = "a one-off workout"
-		slots []Slot
-	)
-	if !oneOff && r.Program == nil {
-		return WorkoutPlan{}, NoActiveProgram("to record a workout against").WithHint("omit session to record a one-off, or import a program first")
-	}
-	if err := r.checkProgramID(oneOff); err != nil { // before the session, which another program may lack
+	return planNewWorkout(r, lib, now)
+}
+
+// planNewWorkout plans a workout that isn't stored yet: against a session of
+// the active program, or a one-off.
+func planNewWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
+	if err := r.checkProgram(); err != nil {
 		return WorkoutPlan{}, err
 	}
-	if !oneOff {
-		var err *Error
-		if s, err = FindSession(r.Program.Sessions, *in.Session); err != nil {
-			return WorkoutPlan{}, err.Under("session")
-		}
-		label = SessionLabel(s.SessionOut)
-		slots = r.Program.Slots[s.Ordinal]
+	// A program that isn't the active one was replaced since the recap was
+	// previewed, which is a conflict (decision 0047).
+	if id := r.In.ProgramID; id != "" && id != r.Program.ID {
+		return WorkoutPlan{}, Conflict("program_id", fmt.Sprintf("the active program is now %q (%s), not %s", r.Program.Title, r.Program.ID, id)).
+			WithHint("preview again")
 	}
-	replaced := 0 // the replaced workout's session
-	if r.Replacing != nil && r.Replacing.Session != nil {
-		replaced = r.Replacing.Session.Ordinal
+	a, err := r.answers()
+	if err != nil {
+		return WorkoutPlan{}, err
+	}
+	d, err := r.draft(a, "", "for today", lib, now)
+	if err != nil {
+		return WorkoutPlan{}, err
 	}
 
-	// 2. Date. A correction keeps the workout's date unless it gives one (decision 0029).
-	// A date the workout already has is never the future, even when the profile's
-	// timezone has since moved west of where it was recorded.
-	today := Today(now, r.Profile.Timezone)
-	performedOn := in.PerformedOn
-	switch {
-	case performedOn != "":
-	case r.Replacing != nil:
-		performedOn = r.Replacing.PerformedOn
-	default:
-		performedOn = today
+	w := d.workout
+	before := r.activeProgram()
+	after := before.recorded(a.session.Ordinal, w.PerformedOn, Timestamp(now), nil)
+	at := a.lands(before, after, plannedID)
+
+	effects := []string{fmt.Sprintf("Records %s on %s at %s", a.label, w.PerformedOn, w.Gym)}
+	if !a.oneOff {
+		effects = append(effects, a.completes(before, at))
 	}
-	if d, perr := time.Parse(time.DateOnly, performedOn); perr != nil || d.Format(time.DateOnly) != performedOn {
-		omitted := "for today"
-		if r.Replacing != nil { // only a given date can be malformed; leaving it out keeps the stored one
-			omitted = "to keep the workout's date (" + r.Replacing.PerformedOn + ")"
-		}
-		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(performedOn))).
-			WithHint(fmt.Sprintf("write it as YYYY-MM-DD, such as today's %s, or leave it out %s", today, omitted))
+	effects = append(effects, d.effects...)
+	effects = append(effects, creationEffects(d.create, r.Movements, lib)...)
+	if w.Bodyweight != nil {
+		effects = append(effects, recordsBodyweight(*w.Bodyweight))
 	}
-	if performedOn > today && (r.Replacing == nil || performedOn != r.Replacing.PerformedOn) {
-		return WorkoutPlan{}, Invalid("performed_on", fmt.Sprintf("%s is in the future: today is %s in %s", performedOn, today, r.Profile.Timezone)).
+	return r.plan(d, effects, r.warnings(d, at, plannedID, "", now), after), nil
+}
+
+// answer is what a recap answers: a session of a program with its slots, or
+// nothing (a one-off).
+type answer struct {
+	oneOff  bool
+	session SessionState // the zero session for a one-off
+	label   string       // how effects and warnings name it
+	slots   []Slot
+}
+
+// checkProgram checks that a recap with a session has a program to find it
+// in, and the form of the program_id it names, if it names one (decision
+// 0047). A one-off answers no session, so it names none. Which program it may
+// name is for the caller to check, before the session: another program may
+// lack it.
+func (r Recap) checkProgram() *Error {
+	oneOff := r.In.Session == nil
+	if !oneOff && r.Program == nil {
+		return NoActiveProgram("to record a workout against").WithHint("omit session to record a one-off, or import a program first")
+	}
+	if r.In.ProgramID == "" {
+		return nil
+	}
+	if err := CheckID(KindProgram, r.In.ProgramID); err != nil {
+		return err.At("program_id").WithHint("pass the preview's record.program_id, or omit program_id")
+	}
+	if oneOff {
+		return Invalid("program_id", "a one-off workout answers no session, so it has no program").
+			WithHint("omit program_id, or give the session it answers")
+	}
+	return nil
+}
+
+// answers finds the session the recap answers (design §5.5 step 1). A recap
+// with none is a one-off.
+func (r Recap) answers() (answer, *Error) {
+	if r.In.Session == nil {
+		return answer{oneOff: true, label: "a one-off workout"}, nil
+	}
+	s, err := FindSession(r.Program.Sessions, *r.In.Session)
+	if err != nil {
+		return answer{}, err.Under("session")
+	}
+	return answer{session: s, label: SessionLabel(s.SessionOut), slots: r.Program.Slots[s.Ordinal]}, nil
+}
+
+// activeProgram is the recap's program; the zero program when it has none.
+func (r Recap) activeProgram() ActiveProgram {
+	if r.Program == nil {
+		return ActiveProgram{}
+	}
+	return r.Program.ActiveProgram
+}
+
+// recapDraft is a recap's input, normalised: the workout to store, and what
+// planning its performances found.
+type recapDraft struct {
+	answer   answer
+	workout  StoredWorkout
+	create   []Movement
+	targets  []MovementTarget
+	effects  []string // what the performances swap, drop and add
+	warnings []string // what planning them warns of: unlikely loads, units that differ
+}
+
+// draft normalises everything the recap gives (design §5.5 steps 2 to 7).
+// keep and leftOut are workoutDate's.
+func (r Recap) draft(a answer, keep, leftOut string, lib *Library, now time.Time) (recapDraft, *Error) {
+	performedOn, err := workoutDate(r.In.PerformedOn, keep, leftOut, r.Profile.Timezone, now)
+	if err != nil {
+		return recapDraft{}, err
+	}
+	gym, err := workoutGym(r.In.Gym)
+	if err != nil {
+		return recapDraft{}, err
+	}
+	// The workout's own note is checked before the performances.
+	notes, err := note(r.In.Notes)
+	if err != nil {
+		return recapDraft{}, err.At("notes")
+	}
+	d, err := r.performances(a, lib)
+	if err != nil {
+		return recapDraft{}, err
+	}
+	bw, err := workoutBodyweight(r.In.Bodyweight, r.Profile.Units)
+	if err != nil {
+		return recapDraft{}, err
+	}
+	d.workout.PerformedOn, d.workout.Gym, d.workout.Notes, d.workout.Bodyweight = performedOn, gym, notes, bw
+	if !a.oneOff {
+		d.workout.ProgramID, d.workout.Session = r.Program.ID, new(a.session.SessionOut)
+	}
+	return d, nil
+}
+
+// workoutDate is the date a workout was done: the one given, or else keep,
+// or else today in timezone. keep is a date already stored ("" for none):
+// it is never the future, even when the profile's timezone has since moved
+// west of where it was recorded. leftOut says what leaving the date out does.
+func workoutDate(given, keep, leftOut, timezone string, now time.Time) (string, *Error) {
+	today := Today(now, timezone)
+	date := cmp.Or(given, keep, today)
+	if d, err := time.Parse(time.DateOnly, date); err != nil || d.Format(time.DateOnly) != date {
+		return "", Invalid("performed_on", fmt.Sprintf("%s is not a date in the form YYYY-MM-DD", quoteShort(date))).
+			WithHint(fmt.Sprintf("write it as YYYY-MM-DD, such as today's %s, or leave it out %s", today, leftOut))
+	}
+	if date > today && date != keep {
+		return "", Invalid("performed_on", fmt.Sprintf("%s is in the future: today is %s in %s", date, today, timezone)).
 			WithHint(fmt.Sprintf("give the date it was done; if that is today where the user is, the profile's timezone (%s) is behind, "+
-				"and update_profile sets it", r.Profile.Timezone))
+				"and update_profile sets it", timezone))
 	}
+	return date, nil
+}
 
-	// 3. Gym.
-	gym := strings.TrimSpace(in.Gym)
+// workoutGym trims the gym, which is required, and checks its length.
+func workoutGym(s string) (string, *Error) {
+	gym := strings.TrimSpace(s)
 	if gym == "" {
-		return WorkoutPlan{}, Invalid("gym", "the gym is required").WithHint("ask the user where they trained")
+		return "", Invalid("gym", "the gym is required").WithHint("ask the user where they trained")
 	}
 	if n := utf8.RuneCountInString(gym); n > MaxGym {
-		return WorkoutPlan{}, Invalid("gym", fmt.Sprintf("the gym is %d characters; the limit is %d", n, MaxGym)).
+		return "", Invalid("gym", fmt.Sprintf("the gym is %d characters; the limit is %d", n, MaxGym)).
 			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxGym))
 	}
+	return gym, nil
+}
 
-	// 7. Notes (checked here so every input error is found before the performances').
-	notes, err := note(in.Notes)
-	if err != nil {
-		return WorkoutPlan{}, err.At("notes")
-	}
-
-	// 4 and 5. Performances and their sets.
-	if n := len(in.Performances); n > MaxPerformances {
-		return WorkoutPlan{}, Invalid("performances", fmt.Sprintf("the workout has %d performances; the limit is %d", n, MaxPerformances))
+// performances normalises the recap's performances and their sets (design
+// §5.5 steps 4 and 5) and checks that every slot has one.
+func (r Recap) performances(a answer, lib *Library) (recapDraft, *Error) {
+	in := r.In.Performances
+	if n := len(in); n > MaxPerformances {
+		return recapDraft{}, Invalid("performances", fmt.Sprintf("the workout has %d performances; the limit is %d", n, MaxPerformances))
 	}
 	var refs []writeRef
-	for _, pin := range in.Performances {
+	for _, pin := range in {
 		if pin.Movement != nil {
 			refs = append(refs, writeRef{ref: *pin.Movement})
 		}
 	}
 	p := recapPlanner{ms: r.Movements, lib: lib, movements: planMovements(refs, r.Movements, lib),
-		units: r.Profile.Units, slots: slots, oneOff: oneOff, seen: map[int]int{}}
-	plan := WorkoutPlan{}
-	for i, pin := range in.Performances {
+		units: r.Profile.Units, slots: a.slots, oneOff: a.oneOff, seen: map[int]int{}}
+	d := recapDraft{answer: a}
+	for i, pin := range in {
 		sp, target, err := p.performance(i, pin)
 		if err != nil {
-			return WorkoutPlan{}, err.Under(fmt.Sprintf("performances[%d]", i))
+			return recapDraft{}, err.Under(fmt.Sprintf("performances[%d]", i))
 		}
-		plan.Workout.Performances = append(plan.Workout.Performances, sp)
-		plan.Targets = append(plan.Targets, target)
+		d.workout.Performances = append(d.workout.Performances, sp)
+		d.targets = append(d.targets, target)
 	}
 	var missing []string
-	for _, sl := range slots {
+	for _, sl := range a.slots {
 		if _, ok := p.seen[sl.Position]; !ok {
 			missing = append(missing, fmt.Sprintf("slot %d %s", sl.Position, sl.DocumentName))
 		}
@@ -316,228 +412,189 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		if len(missing) > 1 {
 			what = strconv.Itoa(len(missing)) + " slots"
 		}
-		return WorkoutPlan{}, Invalid("performances", fmt.Sprintf("%s has %s missing from the recap: %s", label, what, strings.Join(missing, ", "))).
+		return recapDraft{}, Invalid("performances", fmt.Sprintf("%s has %s missing from the recap: %s", a.label, what, strings.Join(missing, ", "))).
 			WithHint("give every slot a performance: done, swapped, or dropped with a reason")
 	}
-	if len(plan.Workout.Performances) == 0 { // a one-off: a session's recap names its slots above
-		return WorkoutPlan{}, Invalid("performances", "a workout needs at least one performance").
+	if len(in) == 0 { // a one-off: a session's recap names its slots above
+		return recapDraft{}, Invalid("performances", "a workout needs at least one performance").
 			WithHint("with nothing done, there is nothing to record")
 	}
-	plan.Create = p.movements.create
+	d.create, d.effects, d.warnings = p.movements.create, p.effects, p.warnings
+	return d, nil
+}
 
-	// 6. Bodyweight.
-	var bw *Bodyweight
-	if b := in.Bodyweight; b != nil {
-		if b.Value <= 0 {
-			return WorkoutPlan{}, Invalid("bodyweight.value", fmt.Sprintf("must be more than 0, not %s", number(b.Value)))
-		}
-		unit := cmp.Or(b.Unit, r.Profile.Units, KG)
-		if !slices.Contains(LoadUnits, unit) {
-			return WorkoutPlan{}, Invalid("bodyweight.unit", fmt.Sprintf("%q is not kg or lb", unit))
-		}
-		bw = &Bodyweight{Value: b.Value, Unit: unit}
+// workoutBodyweight checks a bodyweight and fills its unit (design §5.5 step
+// 6); nil when none is given.
+func workoutBodyweight(b *BodyweightIn, units LoadUnit) (*Bodyweight, *Error) {
+	if b == nil {
+		return nil, nil
 	}
+	if b.Value <= 0 {
+		return nil, Invalid("bodyweight.value", fmt.Sprintf("must be more than 0, not %s", number(b.Value)))
+	}
+	unit := cmp.Or(b.Unit, units, KG)
+	if !slices.Contains(LoadUnits, unit) {
+		return nil, Invalid("bodyweight.unit", fmt.Sprintf("%q is not kg or lb", unit))
+	}
+	return &Bodyweight{Value: b.Value, Unit: unit}, nil
+}
 
-	plan.Workout = StoredWorkout{PerformedOn: performedOn, Gym: gym, Notes: notes, Bodyweight: bw, Performances: plan.Workout.Performances}
-	if !oneOff {
-		plan.Workout.ProgramID, plan.Workout.Session = r.Program.ID, new(s.SessionOut)
-	}
-
-	var after ActiveProgram // the program afterwards; a one-off leaves it as it was
-	if r.Program != nil {
-		after = r.Program.recorded(s.Ordinal, performedOn, Timestamp(now), r.Replacing)
-	}
-
-	// 8. Warnings. In a rotation the status before is for the pass the
-	// workout lands in, which a backdated one may make an earlier pass.
-	var statusBefore SessionStatus
-	landedIn := 0
-	if oneOff {
-		// Another one-off is a possible duplicate only if it shares a movement
-		// with this one: two one-offs of different lifts on a day are just a day.
-		mine := map[string]bool{}
-		for _, p := range plan.Workout.Performances {
-			if p.Movement != nil && p.Movement.ID != "" {
-				mine[p.Movement.ID] = true
-			}
-		}
-		var same []string
-		for _, w := range r.OneOffs {
-			if w.PerformedOn == performedOn && (r.Replacing == nil || w.ID != r.Replacing.ID) &&
-				slices.ContainsFunc(w.MovementIDs, func(id string) bool { return mine[id] }) {
-				same = append(same, w.ID)
-			}
-		}
-		switch {
-		case len(same) == 1:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a one-off workout on %s (%s); this may be a duplicate", performedOn, same[0]))
-		case len(same) > 1:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there are already %d one-off workouts on %s (the latest %s); this may be a duplicate",
-				len(same), performedOn, same[len(same)-1]))
-		}
-	} else {
-		var others []WorkoutRef
-		for _, w := range r.Program.Workouts {
-			if w.Ordinal == s.Ordinal && (r.Replacing == nil || w.ID != r.Replacing.ID) {
-				others = append(others, w)
-			}
-		}
-		statusBefore = r.Program.recorded(0, "", "", r.Replacing).Status(s.Ordinal)
-		if r.Program.Repeats {
-			id := plannedID
-			if r.Replacing != nil {
-				id = r.Replacing.ID
-			}
-			_, at := after.walk(id)
-			statusBefore, landedIn = at.status, at.pass
-		}
-		switch {
-		case statusBefore == StatusCompleted && r.Program.Repeats:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s is already done in pass %d, so this one is a repeat", label, landedIn))
-		case statusBefore == StatusCompleted:
-			plan.Warnings = append(plan.Warnings, label+" already has a workout, so this one is a repeat")
-		case statusBefore == StatusSkipped && r.Program.Repeats:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s is skipped in pass %d; the workout is recorded against it all the same and the skip stays", label, landedIn))
-		case statusBefore == StatusSkipped:
-			plan.Warnings = append(plan.Warnings, label+" is marked skipped; the workout is recorded against it all the same and the skip stays")
-		case statusBefore == StatusBeforeResume:
-			plan.Warnings = append(plan.Warnings, label+" is before the resume point, so it already counted as complete; this workout is a repeat")
-		}
-		var same []string
-		for _, w := range others {
-			if w.PerformedOn == performedOn {
-				same = append(same, w.ID)
-			}
-		}
-		switch {
-		case len(same) == 1:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there is already a workout for %s on %s (%s); this may be a duplicate", label, performedOn, same[0]))
-		case len(same) > 1:
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("there are already %d workouts for %s on %s (the latest %s); this may be a duplicate",
-				len(same), label, performedOn, same[len(same)-1]))
-		}
-	}
-	// Unlikely values warn (decisions 0044, 0049); a date the workout already has doesn't.
-	imported := "" // the local date the session's program was imported
-	if !oneOff {
-		imported = r.Program.importedOn(r.Profile.Timezone)
-	}
+// lands is where the workout falls in its program: its session's status just
+// before it and, in a rotation, the pass, which a backdated workout may make
+// an earlier one. before is the program without the workout, after the
+// program with it, and id its id in after's events. A one-off lands nowhere.
+func (a answer) lands(before, after ActiveProgram, id string) landing {
 	switch {
-	case r.Replacing != nil && performedOn == r.Replacing.PerformedOn:
-	case performedOn < Today(now.AddDate(-1, 0, 0), r.Profile.Timezone):
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", performedOn, today))
-	case performedOn < imported:
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the workout is dated %s, before this program was added to Hewn on %s", performedOn, imported))
+	case a.oneOff:
+		return landing{}
+	case after.Repeats:
+		_, at := after.walk(id)
+		return at
 	}
-	plan.Warnings = append(plan.Warnings, p.warnings...)
-	if bw != nil {
+	return landing{status: before.Status(a.session.Ordinal)}
+}
+
+// completes is the effect of a workout that lands at at on its session. One
+// that lands in another pass than the rotation is in, in stored, says which.
+func (a answer) completes(stored ActiveProgram, at landing) string {
+	done := a.label
+	if stored.Repeats && at.pass != stored.current().number {
+		done = fmt.Sprintf("%s in pass %d", a.label, at.pass)
+	}
+	if at.status == StatusCompleted {
+		return "Repeats " + done
+	}
+	return "Completes " + done
+}
+
+// warnings are the draft's (design §5.5 step 8), for a workout that lands at
+// at. id is the workout's own, which is no duplicate of itself; keep is a date
+// already stored ("" for none), which is never unlikely.
+func (r Recap) warnings(d recapDraft, at landing, id, keep string, now time.Time) []string {
+	var out []string
+	if s := d.answer.statusWarning(at); s != "" {
+		out = append(out, s)
+	}
+	if s := r.duplicateWarning(d, id); s != "" {
+		out = append(out, s)
+	}
+	if s := r.dateWarning(d, keep, now); s != "" {
+		out = append(out, s)
+	}
+	out = append(out, d.warnings...)
+	if bw := d.workout.Bodyweight; bw != nil {
 		if b := plausibleBodyweight[bw.Unit]; bw.Value < b[0] || bw.Value > b[1] {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("bodyweight %s %s is outside %s–%s %s; the value or its unit may be a mistake",
+			out = append(out, fmt.Sprintf("bodyweight %s %s is outside %s–%s %s; the value or its unit may be a mistake",
 				number(bw.Value), bw.Unit, number(b[0]), number(b[1]), bw.Unit))
 		}
 	}
-
-	// 9. Effects. An update in the same session, or of a one-off, says only what it changes (decision 0032).
-	record := fmt.Sprintf("Records %s on %s at %s", label, performedOn, gym)
-	if r.Replacing != nil {
-		record = fmt.Sprintf("Updates workout %s: %s on %s at %s", r.Replacing.ID, label, performedOn, gym)
-	}
-	plan.Effects = append(plan.Effects, record)
-	var effects []string
-	if r.Replacing != nil {
-		effects = workoutChanges(*r.Replacing, plan.Workout)
-	}
-	switch {
-	case oneOff && r.Replacing == nil:
-		effects = append(effects, p.effects...)
-	case r.Replacing == nil || replaced != s.Ordinal:
-		if r.Replacing != nil {
-			old, ferr := FindSession(after.Sessions, SessionRef{Ordinal: replaced})
-			if ferr == nil {
-				effects = append(effects, fmt.Sprintf("Moves it from %s to %s", SessionLabel(old.SessionOut), label))
-				if becomesIncomplete(r.Program.ActiveProgram, after, replaced) {
-					effects = append(effects, SessionLabel(old.SessionOut)+" becomes incomplete again")
-				}
-			}
-		}
-		// A workout that lands in an earlier pass than the rotation is in says which.
-		done := label
-		if r.Program != nil && r.Program.Repeats && landedIn != r.Program.current().number {
-			done = fmt.Sprintf("%s in pass %d", label, landedIn)
-		}
-		if statusBefore == StatusCompleted {
-			effects = append(effects, "Repeats "+done)
-		} else {
-			effects = append(effects, "Completes "+done)
-		}
-		effects = append(effects, p.effects...)
-	default:
-		effects = append(effects, performanceChanges(r.Replacing.Performances, plan.Workout.Performances, slots)...)
-	}
-	for _, m := range plan.Create {
-		if m.LibraryID != "" {
-			effects = append(effects, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID)+familyNote(m, r.Movements, lib))
-		} else {
-			effects = append(effects, fmt.Sprintf("Creates movement %s (unlinked)", m.Name))
-		}
-	}
-	var old *Bodyweight
-	if r.Replacing != nil {
-		old = r.Replacing.Bodyweight
-	}
-	var kept string
-	switch {
-	case bw != nil && old == nil:
-		effects = append(effects, fmt.Sprintf("Records bodyweight %s %s", number(bw.Value), bw.Unit))
-	case bw != nil && *bw == *old:
-		kept = fmt.Sprintf("Keeps bodyweight %s %s", number(bw.Value), bw.Unit)
-	case bw != nil:
-		effects = append(effects, fmt.Sprintf("Changes bodyweight from %s %s to %s %s", number(old.Value), old.Unit, number(bw.Value), bw.Unit))
-	case old != nil:
-		effects = append(effects, fmt.Sprintf("Removes the bodyweight recorded with it (%s %s)", number(old.Value), old.Unit))
-	}
-	if r.Replacing != nil && len(effects) == 0 {
-		effects = append(effects, "Changes nothing: the recap matches the stored workout")
-	}
-	if kept != "" {
-		effects = append(effects, kept)
-	}
-	plan.Effects = append(plan.Effects, effects...)
-	if r.Program == nil {
-		return plan, nil
-	}
-	plan.Position = after.Position()
-	if !oneOff && r.Program.Active {
-		plan.Effects = append(plan.Effects, nextEffect(r.Program.Position(), plan.Position)...)
-	}
-	return plan, nil
+	return out
 }
 
-// checkProgramID checks the program a recap names, if it names one
-// (decision 0047). A new workout's must be the active program: one that
-// isn't was replaced since the recap was previewed, which is a conflict. A
-// correction's must be its workout's own, the only program it can answer
-// (decision 0023). A one-off answers no session, so it names none.
-func (r Recap) checkProgramID(oneOff bool) *Error {
-	id := r.In.ProgramID
-	if id == "" {
-		return nil
+// statusWarning warns when the session was already done, skipped or before
+// the resume point; "" when it wasn't.
+func (a answer) statusWarning(at landing) string {
+	rotation := at.pass > 0
+	switch {
+	case at.status == StatusCompleted && rotation:
+		return fmt.Sprintf("%s is already done in pass %d, so this one is a repeat", a.label, at.pass)
+	case at.status == StatusCompleted:
+		return a.label + " already has a workout, so this one is a repeat"
+	case at.status == StatusSkipped && rotation:
+		return fmt.Sprintf("%s is skipped in pass %d; the workout is recorded against it all the same and the skip stays", a.label, at.pass)
+	case at.status == StatusSkipped:
+		return a.label + " is marked skipped; the workout is recorded against it all the same and the skip stays"
+	case at.status == StatusBeforeResume:
+		return a.label + " is before the resume point, so it already counted as complete; this workout is a repeat"
 	}
-	if err := CheckID(KindProgram, id); err != nil {
-		return err.At("program_id").WithHint("pass the preview's record.program_id, or omit program_id")
+	return ""
+}
+
+// duplicateWarning warns when another workout than id, on the same date,
+// answers the same session. A one-off is a possible duplicate only of one it
+// shares a movement with: two one-offs of different lifts on a day are just a
+// day.
+func (r Recap) duplicateWarning(d recapDraft, id string) string {
+	var (
+		others    []WorkoutRef
+		alike     func(WorkoutRef) bool
+		one, many string
+		date      = d.workout.PerformedOn
+	)
+	if d.answer.oneOff {
+		mine := d.workout.MovementIDs()
+		others, one, many = r.OneOffs, "a one-off workout", "one-off workouts"
+		alike = func(w WorkoutRef) bool {
+			return slices.ContainsFunc(w.MovementIDs, func(id string) bool { return slices.Contains(mine, id) })
+		}
+	} else {
+		others, one, many = r.Program.Workouts, "a workout for "+d.answer.label, "workouts for "+d.answer.label
+		alike = func(w WorkoutRef) bool { return w.Ordinal == d.answer.session.Ordinal }
+	}
+	var same []string
+	for _, w := range others {
+		if w.PerformedOn == date && w.ID != id && alike(w) {
+			same = append(same, w.ID)
+		}
+	}
+	switch len(same) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("there is already %s on %s (%s); this may be a duplicate", one, date, same[0])
+	}
+	return fmt.Sprintf("there are already %d %s on %s (the latest %s); this may be a duplicate", len(same), many, date, same[len(same)-1])
+}
+
+// dateWarning warns about an unlikely date (decisions 0044, 0049): over a
+// year ago, or before the session's program was imported. keep never is.
+func (r Recap) dateWarning(d recapDraft, keep string, now time.Time) string {
+	date, timezone := d.workout.PerformedOn, r.Profile.Timezone
+	imported := "" // the local date the session's program was imported
+	if !d.answer.oneOff {
+		imported = r.Program.importedOn(timezone)
 	}
 	switch {
-	case oneOff:
-		return Invalid("program_id", "a one-off workout answers no session, so it has no program").
-			WithHint("omit program_id, or give the session it answers")
-	case r.Replacing != nil && r.Replacing.ProgramID != id:
-		return Invalid("program_id", fmt.Sprintf("workout %s answers a session of %q (%s), not %s", r.Replacing.ID, r.Program.Title, r.Replacing.ProgramID, id)).
-			WithHint("pass its own program_id, as get_workout shows it, or omit program_id")
-	case r.Replacing == nil && r.Program.ID != id:
-		return Conflict("program_id", fmt.Sprintf("the active program is now %q (%s), not %s", r.Program.Title, r.Program.ID, id)).
-			WithHint("preview again")
+	case date == keep:
+	case date < Today(now.AddDate(-1, 0, 0), timezone):
+		return fmt.Sprintf("the workout is dated %s, more than a year before today (%s); the date may be a mistake", date, Today(now, timezone))
+	case date < imported:
+		return fmt.Sprintf("the workout is dated %s, before this program was added to Hewn on %s", date, imported)
 	}
-	return nil
+	return ""
+}
+
+// creationEffects says which movements the write creates.
+func creationEffects(create []Movement, ms Movements, lib *Library) []string {
+	var out []string
+	for _, m := range create {
+		if m.LibraryID != "" {
+			out = append(out, fmt.Sprintf("Creates movement %s (linked to library %s)", m.Name, m.LibraryID)+familyNote(m, ms, lib))
+		} else {
+			out = append(out, fmt.Sprintf("Creates movement %s (unlinked)", m.Name))
+		}
+	}
+	return out
+}
+
+// recordsBodyweight is the effect of a bodyweight where there was none.
+func recordsBodyweight(b Bodyweight) string {
+	return fmt.Sprintf("Records bodyweight %s %s", number(b.Value), b.Unit)
+}
+
+// plan is the finished plan: the draft with its effects and warnings, and
+// the position in after, the program with the workout in it. A one-off
+// leaves the position as it was.
+func (r Recap) plan(d recapDraft, effects, warnings []string, after ActiveProgram) WorkoutPlan {
+	p := WorkoutPlan{Workout: d.workout, Create: d.create, Targets: d.targets, Effects: effects, Warnings: warnings}
+	if r.Program == nil {
+		return p
+	}
+	p.Position = after.Position()
+	if !d.answer.oneOff && r.Program.Active {
+		p.Effects = append(p.Effects, nextEffect(r.Program.Position(), p.Position)...)
+	}
+	return p
 }
 
 // importedOn is the local date in timezone the program was imported; "" when unknown.
@@ -595,169 +652,6 @@ func OverHeaviest(w StoredWorkout, heaviest map[string][]Load) []string {
 		}
 	}
 	return out
-}
-
-// workoutChanges says how an update changes a workout's date, gym and note.
-func workoutChanges(old, w StoredWorkout) []string {
-	var out []string
-	if old.PerformedOn != w.PerformedOn {
-		out = append(out, fmt.Sprintf("Changes the date from %s to %s", old.PerformedOn, w.PerformedOn))
-	}
-	if old.Gym != w.Gym {
-		out = append(out, fmt.Sprintf("Changes the gym from %s to %s", old.Gym, w.Gym))
-	}
-	switch {
-	case old.Notes == w.Notes:
-	case old.Notes == "":
-		out = append(out, "Adds a note to the workout")
-	case w.Notes == "":
-		out = append(out, "Removes the workout's note")
-	default:
-		out = append(out, "Changes the workout's note")
-	}
-	return out
-}
-
-// performanceChanges says how an update in the same session changes each
-// performance: one effect per slot or added performance that changes, in the
-// recap's order, then each added performance it removes. An added
-// performance is matched to a stored one of the same movement.
-func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
-	bySlot := map[int]StoredPerformance{}
-	var added []StoredPerformance
-	for _, o := range old {
-		if o.Slot == 0 {
-			added = append(added, o)
-		} else {
-			bySlot[o.Slot] = o
-		}
-	}
-	var out []string
-	for _, p := range perfs {
-		if p.Slot != 0 {
-			if c := performanceChange(bySlot[p.Slot], p); len(c) > 0 {
-				out = append(out, fmt.Sprintf("Changes slot %d %s: %s", p.Slot, slots[p.Slot-1].DocumentName, strings.Join(c, ", ")))
-			}
-			continue
-		}
-		i := slices.IndexFunc(added, func(o StoredPerformance) bool { return sameMovement(o, p) })
-		if i < 0 {
-			out = append(out, reasoned("Adds "+p.Movement.Name, p.Reason))
-			continue
-		}
-		if c := performanceChange(added[i], p); len(c) > 0 {
-			out = append(out, fmt.Sprintf("Changes added %s: %s", p.Movement.Name, strings.Join(c, ", ")))
-		}
-		added = slices.Delete(added, i, i+1)
-	}
-	for _, o := range added {
-		out = append(out, reasoned("Removes added "+o.Movement.Name, o.Reason))
-	}
-	return out
-}
-
-// performanceChange lists what differs between a stored performance and its
-// replacement: what was done, then its sets (of the same movement), then its note.
-func performanceChange(old, p StoredPerformance) []string {
-	var out []string
-	if a, b := performanceState(old), performanceState(p); a != b {
-		out = append(out, a+" → "+b)
-	}
-	if sameMovement(old, p) {
-		for i := range max(len(old.Sets), len(p.Sets)) {
-			switch {
-			case i >= len(p.Sets):
-				out = append(out, fmt.Sprintf("removes set %d (%s)", i+1, setText(old.Sets[i])))
-			case i >= len(old.Sets):
-				out = append(out, fmt.Sprintf("adds set %d %s", i+1, setText(p.Sets[i])))
-			default:
-				out = append(out, setChange(i+1, old.Sets[i], p.Sets[i])...)
-			}
-		}
-	}
-	if c := noteChange(old.Notes, p.Notes); c != "" {
-		out = append(out, c)
-	}
-	return out
-}
-
-// performanceState is what was done for a slot or as added work, in words.
-func performanceState(p StoredPerformance) string {
-	switch p.Status {
-	case Done:
-		return "done"
-	case Swapped:
-		return fmt.Sprintf("swapped for %s (%s)", p.Movement.Name, p.Reason)
-	case Dropped:
-		return fmt.Sprintf("dropped (%s)", p.Reason)
-	case Added:
-		return reasoned("added", p.Reason)
-	}
-	return "nothing recorded"
-}
-
-// sameMovement is true when both performances did the same stored movement.
-func sameMovement(a, b StoredPerformance) bool {
-	return a.Movement != nil && b.Movement != nil && a.Movement.ID != "" && a.Movement.ID == b.Movement.ID
-}
-
-// setChange says how set n changes: only its reps or seconds, only its load,
-// or the whole set, then its note.
-func setChange(n int, a, b SetOut) []string {
-	var out []string
-	sameLoad := loadText(a) == loadText(b)
-	switch {
-	case a.Side == b.Side && a.Value == b.Value && sameLoad:
-	case a.Side == b.Side && sameLoad:
-		out = append(out, fmt.Sprintf("set %d %s → %s", n, valueText(a), valueText(b)))
-	case a.Side == b.Side && a.Value == b.Value:
-		out = append(out, fmt.Sprintf("set %d %s → %s", n, loadText(a), loadText(b)))
-	default:
-		out = append(out, fmt.Sprintf("set %d %s → %s", n, setText(a), setText(b)))
-	}
-	if c := noteChange(deref(a.Notes), deref(b.Notes)); c != "" {
-		out = append(out, fmt.Sprintf("set %d %s", n, c))
-	}
-	return out
-}
-
-// setText is a set as people say it: "8 at 80 kg", "left 40 s", "12".
-func setText(s SetOut) string {
-	text := valueText(s)
-	if s.Side == Left || s.Side == Right {
-		text = string(s.Side) + " " + text
-	}
-	if s.Load != nil {
-		text += " at " + loadText(s)
-	}
-	return text
-}
-
-func valueText(s SetOut) string {
-	if s.Unit == Seconds {
-		return number(s.Value) + " s"
-	}
-	return number(s.Value)
-}
-
-func loadText(s SetOut) string {
-	if s.Load == nil || s.LoadUnit == nil {
-		return "no load"
-	}
-	return number(*s.Load) + " " + string(*s.LoadUnit)
-}
-
-// noteChange is "note added", "note removed" or "note changed"; "" when it is the same.
-func noteChange(old, note string) string {
-	switch {
-	case old == note:
-		return ""
-	case old == "":
-		return "note added"
-	case note == "":
-		return "note removed"
-	}
-	return "note changed"
 }
 
 // DeletePlan is a planned delete_workout: what it does, and the program's

@@ -188,7 +188,8 @@ type pass struct {
 }
 
 // landing is where one event falls in a rotation's walk: the pass, and its
-// session's status in that pass just before it.
+// session's status in that pass just before it. In a weekly program, which
+// has no passes, pass is 0 and status is the session's before the workout.
 type landing struct {
 	pass   int
 	status SessionStatus

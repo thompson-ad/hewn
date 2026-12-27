@@ -1561,3 +1561,40 @@ func TestOverHeaviest(t *testing.T) {
 		t.Errorf("movement ids = %v, want %v", got, want)
 	}
 }
+
+// A workout against a session already skipped in this pass of a rotation is
+// recorded, and warns that the skip stays.
+func TestPlanWorkoutRotationSkippedInThisPass(t *testing.T) {
+	t.Parallel()
+	slot := func(m Movement) []Slot {
+		return []Slot{{Position: 1, DocumentName: m.Name, Movement: m, Prescription: Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}}}
+	}
+	r := recap(WorkoutIn{Session: &SessionRef{Ordinal: 2}, Gym: "Home", Performances: []PerformanceIn{{Slot: 1, Status: Done, Sets: tenReps}}})
+	r.Program = &ProgramSnapshot{ID: "prg_rot", Title: "Freestyle", ResumeOrdinal: 1, Repeats: true, Active: true,
+		Sessions: []SessionState{{SessionOut: Unlabelled(1, "Push")}, {SessionOut: Unlabelled(2, "Pull"), Skipped: true}},
+		Events:   []RotationEvent{{Ordinal: 2, Date: recapToday, CreatedAt: "2026-10-12T10:00:00Z", ID: "skp_1", Skip: true}},
+		Slots:    map[int][]Slot{1: slot(pullUp), 2: slot(chinUp)}}
+
+	p := planWorkout(t, r)
+	wantWarnings := []string{"Session 2 is skipped in pass 1; the workout is recorded against it all the same and the skip stays"}
+	if diff := cmp.Diff(wantWarnings, p.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"Records Session 2 on 2026-10-12 at Home", "Completes Session 2"}, p.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+	if p.Position.Next == nil || p.Position.Next.Ordinal != 1 || p.Position.Pass == nil || *p.Position.Pass != 1 {
+		t.Errorf("position = %+v, want next 1 in pass 1", p.Position)
+	}
+}
+
+// A done performance may name its movement, and a name Hewn can't find is an
+// error even though the slot says what was done.
+func TestPlanWorkoutDoneWithAnUnknownMovement(t *testing.T) {
+	t.Parallel()
+	in := with(0, PerformanceIn{Slot: 1, Status: Done, Movement: &MovementRef{Name: "Mystery Lift"}, Sets: tenReps})
+	const want = `invalid_input: performances[0].movement.name: "Mystery Lift" matches none of your movements and no library entry Next: `
+	if got := planWorkoutErr(t, recap(in)); !strings.HasPrefix(got, want) {
+		t.Errorf("error\n got %s\nwant %s", got, want)
+	}
+}
