@@ -563,7 +563,7 @@ type SkipPlan struct {
 // skipDate is the date a rotation's skip made today takes: today, or the
 // date of the rotation's latest event when that is later, as it can be once
 // the profile's timezone has moved west. An earlier date would put the skip
-// in a pass already walked (decision 0068).
+// in a pass already walked (decision 0070).
 func (a ActiveProgram) skipDate(today string) string {
 	date := today
 	for _, e := range a.Events {

@@ -73,19 +73,18 @@ curl -s https://loving-bud-20.authkit.app/.well-known/oauth-authorization-server
 # must include "client_id_metadata_document_supported":true and a "registration_endpoint"
 ```
 
-**What the user does.** The page at `https://app.hewn.me/` walks them through it.
+**What the user does.** Send them to `https://app.hewn.me/`. It says what any assistant needs and links to each host's own guide for where to click (decision 0068).
 
-1. In Claude (web, desktop or mobile), open *Settings → Connectors → Add custom connector*.
-2. Enter the name `Hewn` and the URL `https://app.hewn.me/mcp`.
-3. Keep the two options Claude marks *Detected*: **Sign in now** for authentication, and **Use Claude's published identity** for the OAuth client. Leave request headers empty. If sign-in later fails at the AuthKit step, the fallback is *Register automatically* for the OAuth client.
-4. Choose *Connect* and sign in, or create an account, on AuthKit's page.
-5. Turn Hewn on in a chat and ask anything, for example "What's my Hewn profile?". The first answer is:
+1. In their assistant, add a custom MCP server named `Hewn` with the URL `https://app.hewn.me/mcp`.
+2. Choose OAuth, and leave client ID, secret and headers empty. Where the host offers a choice of OAuth client, keep its published identity (CIMD). If sign-in later fails at the AuthKit step, the fallback is automatic registration (DCR).
+3. Connect, and sign in or create an account on AuthKit's page.
+4. Turn Hewn on in a new chat and ask anything, for example "What's my Hewn profile?". The first answer is:
 
    ```
    forbidden: this account isn't enabled on this server (subject user_01…). Next: the user sends this id to the person who invited them; once it is enabled, the same request works, with nothing to reconnect
    ```
 
-ChatGPT should work the same way: developer mode, then a connector with OAuth (steps on the landing page). Only Claude has been tested.
+Check first that their plan can add a custom server: the hosts' guides say which can. Only Claude has been tested.
 
 **What you do.**
 
@@ -121,7 +120,7 @@ ssh -o BatchMode=yes -i ~/.ssh/spotr aaron@165.227.236.140 'sudo -u hewn /opt/he
 | What they see | Likely cause | Check or fix |
 |---|---|---|
 | Claude can't add or reach the connector | Hewn or Caddy is down, or the URL is wrong | `curl -s https://app.hewn.me/up` answers `ok <sha>`. The URL ends in `/mcp`. |
-| An error on AuthKit's page before or after signing in | The WorkOS settings above: CIMD or DCR off, or the Resource Indicator missing | Fix it in the dashboard, then have them press *Connect* again. As a stopgap, *Register automatically* for the OAuth client. |
+| An error on AuthKit's page before or after signing in | The WorkOS settings above: CIMD or DCR off, or the Resource Indicator missing | Fix it in the dashboard, then have them press *Connect* again. As a stopgap, automatic registration (DCR) for the OAuth client. |
 | Signed in, but Claude keeps asking them to reconnect, and the journal shows `"status":401` on `/mcp` | The token's issuer or audience doesn't match: `OAUTH_ISSUER` differs from the AuthKit domain, or the Resource Indicator isn't the default | Compare `/etc/hewn/hewn.env` with the issuer above, and the Resource Indicator with `https://app.hewn.me/mcp`. |
 | `forbidden: this account isn't enabled … (subject user_…)` | Not on the allowlist yet | Steps 1–3 above. |
 | No `unknown subject` line to find | It's logged once an hour per subject, or they haven't asked anything yet | Search the last day as above, or ask them for the id. |

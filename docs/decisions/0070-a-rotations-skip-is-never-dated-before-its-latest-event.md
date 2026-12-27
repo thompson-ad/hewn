@@ -1,4 +1,4 @@
-# 0068 — A rotation's skip is never dated before its latest event
+# 0070 — A rotation's skip is never dated before its latest event
 
 - **Status:** accepted; extends the skip's date in design §5.6
 - **Date:** 2026-12-27

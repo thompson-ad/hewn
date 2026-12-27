@@ -26,28 +26,24 @@
 <h1>Hewn</h1>
 <p class="lede">A workout tracker you use through your AI assistant.</p>
 
-<p>Hewn keeps your training program, your lifts and what you actually did, and nothing else. There is no app to open: you ask Claude or ChatGPT for today's session before you train, tell it how it went afterwards (a voice note is fine), and it records the workout once you've confirmed it. History stays with each of your movements, so it carries across programs and gyms.</p>
+<p>Hewn keeps your training program, your lifts and what you actually did, and nothing else. There is no app to open: you ask your assistant for today's session before you train, tell it how it went afterwards (a voice note is fine), and it records the workout once you've confirmed it. History stays with each of your movements, so it carries across programs and gyms.</p>
 <p>Hewn stores facts and gives them back. It never tells you what to lift; you decide.</p>
 
 <h2>Connect it</h2>
-<p>Hewn is an MCP server. Its address is:</p>
+<p>Hewn is a remote MCP server: you add it to your assistant by its address, which is:</p>
 <code class="url">{{.MCPURL}}</code>
-
-<p><strong>Claude</strong> (web, desktop or mobile)</p>
 <ol>
-  <li>Open <em>Settings → Connectors</em> and choose <em>Add custom connector</em>.</li>
-  <li>Name it Hewn and paste the address above.</li>
-  <li>Keep the options Claude detects: <em>Sign in now</em> for authentication, and <em>Use Claude's published identity</em> for the OAuth client. Leave request headers empty.</li>
-  <li>Choose <em>Connect</em>, then sign in or create an account on the page that opens.</li>
-  <li>In a chat, check Hewn is switched on in the tools menu.</li>
+  <li>Add a custom MCP server in your assistant (it may call it a connector, an app or a plugin). Name it Hewn and paste the address above.</li>
+  <li>For authentication, choose OAuth. There is no API key, client ID, secret or header to fill in; if you're offered other options, keep the ones already chosen.</li>
+  <li>Connect, then sign in or create an account on the page that opens.</li>
+  <li>Start a new chat and make sure Hewn is on for it.</li>
 </ol>
-
-<p><strong>ChatGPT</strong></p>
-<ol>
-  <li>Open <em>Settings → Apps &amp; Connectors</em>; under <em>Advanced settings</em>, turn on developer mode.</li>
-  <li>Choose <em>Create</em>, name it Hewn, paste the address above and pick OAuth for authentication.</li>
-  <li>Sign in when asked, then turn Hewn on in a chat.</li>
-</ol>
+<p>Where to click, and which plans allow it, changes often, so follow your assistant's own guide:</p>
+<ul>
+  <li><a href="https://support.claude.com/en/articles/11175166">Claude: custom connectors</a></li>
+  <li><a href="https://help.openai.com/en/articles/12584461">ChatGPT: custom MCP servers</a></li>
+</ul>
+<p>For any other assistant, search its help for “custom MCP server”.</p>
 
 <h2>Your first question</h2>
 <p>Hewn is invite-only for now. The first time you use it, your assistant will tell you the account isn't enabled on this server and show an id that starts with <code>user_</code>. Send that id to the person who invited you. Once they've enabled it, ask again: there is nothing to reconnect or sign in to.</p>
