@@ -104,7 +104,7 @@ Use these terms exactly. `GLOSSARY.md` holds the cardio terms with the words to 
 
 **Program upload.** The user provides a document. The app:
 
-1. Parses it into weeks → sessions → slots. Each slot captures the movement name, set count, and rep or seconds range, in order. A document without weeks is a rotation: its days, in order, repeat (§6). Text under a week header, before its first day, is that week's notes; text under a day header is that session's notes. Anything richer (supersets, tempo, coach notes) stays text there and is not structured; the original document is retained so the agent can consult it.
+1. Parses it into weeks → sessions → slots. Each slot captures the movement name, set count, and rep or seconds range, in order. A document without weeks is a rotation: its days, in order, repeat (§6). Text under a week header, before its first day, is that week's notes; text under a day header is that session's notes. Anything richer (supersets, tempo, coach notes) stays text there and is not structured. An extra table or column is kept only in the original document, which is retained so the agent can consult it.
 2. Maps each movement name to one of the user's movements. Exact alias match first. For the rest, the agent proposes matches against the user's movements and the library; the user is asked only about ambiguous ones (flat vs incline, barbell vs smith). Every confirmed match becomes an alias, so later imports are more deterministic. Unmatched names become new movements, linked to a library entry where one fits, otherwise unlinked.
 3. Returns a structural summary — weeks, sessions, unique movements, how many linked to the library, how many were ambiguous — rather than the full program for review.
 4. Asks where the user is in the program. Default is the start. Sessions before that point are treated as completed.
@@ -150,7 +150,7 @@ Rules for structuring:
 - A slot done with a different movement is a *swapped* deviation with a reason. A slot not done is a *dropped* deviation with a reason. Anything done that isn't a slot is an *added* performance.
 - Reasons: equipment busy, equipment unavailable, time, pain, preference, fatigue, other.
 - A set the user can't remember is recorded without a load and with a note. No field is invented for this.
-- Notes attach to the workout or to a specific performance.
+- Notes attach to the workout, to a specific performance or to a set.
 - Bodyweight, if mentioned, is recorded as a separate bodyweight entry.
 - Date defaults to today and can be backdated. Gym is recorded: wherever the workout was done, in the user's words, so a road, a park or home counts.
 
