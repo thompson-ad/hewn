@@ -167,6 +167,7 @@ hewn/
 │   │   ├── position.go                  completion + next session (§5.4); SessionRef validation; SessionLabel
 │   │   ├── programs.go                  import plan, resume point (§5.3); skip rules (§5.6)
 │   │   ├── recap.go                     recap normalisation (§5.5) — the hot spot: the deepest tables live here
+│   │   ├── correction.go                the rules only a correction has (§5.5): what it keeps, and effects that say only what changes
 │   │   ├── profile.go                   replace/append, units, timezone (§5.6)
 │   │   ├── next.go                      session-read assembly (§7.4)
 │   │   ├── idempotency.go               a write's idempotency key: its form, the arguments' hash, replay or conflict, the 7-day lifetime (§6)
