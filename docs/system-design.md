@@ -1001,7 +1001,7 @@ Read through an injected `getenv`, defaults from `cmp.Or`. Invalid configuration
 | `/mcp` (any method; the SDK answers GET and DELETE with 405 in stateless mode) | bearer | MCP. A body over 2 MB is 413 with a JSON-RPC error body (§7.1, decision 0054). |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | none | §9 |
 | `GET /up` | none | `SELECT 1` on the reader and a library check. 200 `ok <version>` (the VCS revision from `debug.ReadBuildInfo`, or `dev`); otherwise 503. |
-| `GET /{$}` | none | 200 `text/html`: the embedded `landing.html`, rendered once at startup with the MCP URL (decision 0020). What Hewn is, how to add the connector in Claude and ChatGPT, the MCP URL, a link to the repo. No scripts, no user data; cached for an hour. It is documentation at the front door, not a UI (decision 0014). |
+| `GET /{$}` | none | 200 `text/html`: the embedded `landing.html`, rendered once at startup with the MCP URL (decision 0020). What Hewn is, the MCP URL, what any assistant needs to connect to it, links to each host's own guide for where to click (decision 0068), a link to the repo. No scripts, no user data; cached for an hour. It is documentation at the front door, not a UI (decision 0014). |
 
 - `http.Server` timeouts: ReadHeader 10s, Read 30s, Write 30s, Idle 120s.
 - The request log is `slog` JSON: method, path, status, duration, user id, tool, code and request id. A call the client cancelled is coded `cancelled` and logged at info, never as an error (decision 0051).

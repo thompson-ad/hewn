@@ -685,7 +685,7 @@ func logLine(t *testing.T, logs, msg string) map[string]any {
 	return nil
 }
 
-// The front door (design §10.2, decision 0014): a visitor to the domain sees
+// The front door (design §10.2, decisions 0014, 0068): a visitor to the domain sees
 // what Hewn is and how to connect, with no scripts and no user data.
 func TestLanding_FrontDoorSaysHowToConnect(t *testing.T) {
 	t.Parallel()
@@ -696,20 +696,35 @@ func TestLanding_FrontDoorSaysHowToConnect(t *testing.T) {
 	// When a browser asks for /
 	resp := srv.Get(t, "/")
 
-	// Then it is an HTML page naming the MCP URL and both hosts, cached for an hour
+	// Then it is an HTML page naming the MCP URL, cached for an hour
 	if resp.Status != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("GET / = %d %s", resp.Status, resp.Header.Get("Content-Type"))
 	}
-	for _, want := range []string{srv.URL() + "/mcp", "Claude", "ChatGPT", "github.com/thompson-ad/hewn"} {
+	for _, want := range []string{srv.URL() + "/mcp", "github.com/thompson-ad/hewn"} {
 		if !strings.Contains(resp.Body, want) {
 			t.Errorf("the page does not mention %q", want)
 		}
 	}
-	// And it tells a new user which connector options to keep, and that the id in their first
+	// And it says what any assistant needs to connect, and that the id in a new user's first
 	// "isn't enabled" answer is what the owner needs to let them in
-	for _, want := range []string{"Sign in now", "published identity", "invite-only", "user_"} {
+	for _, want := range []string{"OAuth", "invite-only", "user_"} {
 		if !strings.Contains(resp.Body, want) {
 			t.Errorf("the page does not mention %q", want)
+		}
+	}
+	// And it leaves where to click to each host's own guide, linked by article id so that a
+	// retitled article still opens, and repeats none of a host's menus, which go stale
+	for _, want := range []string{
+		`href="https://support.claude.com/en/articles/11175166"`,
+		`href="https://help.openai.com/en/articles/12584461"`,
+	} {
+		if !strings.Contains(resp.Body, want) {
+			t.Errorf("the page does not link to a host's guide: %s", want)
+		}
+	}
+	for _, menu := range []string{"Settings", "developer mode", "Add custom", "published identity"} {
+		if strings.Contains(resp.Body, menu) {
+			t.Errorf("the page repeats a host's menu: %q", menu)
 		}
 	}
 	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=3600" {
