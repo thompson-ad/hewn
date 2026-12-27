@@ -69,4 +69,3 @@ Single-context: `GLOSSARY.md` at the root (created when first needed) and decisi
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
-- A planned movement's name must be checked against the user's aliases on every path (`{create}`, import, recap `{name}`), or the commit fails as `internal` (0029).

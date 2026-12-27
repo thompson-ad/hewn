@@ -108,13 +108,6 @@ type ReplacedProgram struct {
 	CompletedSessions int    `json:"completed_sessions" jsonschema:"sessions it had completed; for a rotation, in its current pass"`
 }
 
-// MovementTarget is the movement a slot or alias will point at: an
-// existing movement's ID, or the index of a planned creation (New >= 0).
-type MovementTarget struct {
-	ID  string
-	New int // index into ProgramImport.Create; -1 for an existing movement
-}
-
 // PlannedAlias is an alias the commit adds.
 type PlannedAlias struct {
 	Alias  string
@@ -165,6 +158,16 @@ type docName struct {
 	name  string // as first written
 	units []MeasureUnit
 	slots []slotAt
+}
+
+// defaults are what a {create} for the name may leave out: its unit is
+// inferred only when every slot that names it agrees.
+func (n docName) defaults() CreateDefaults {
+	d := CreateDefaults{Name: n.name, Laterality: Bilateral}
+	if len(n.units) == 1 {
+		d.RepUnit = n.units[0]
+	}
+	return d
 }
 
 type slotAt struct {
@@ -230,32 +233,31 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		resolutionFor[k] = i
 	}
 
+	refs := make([]writeRef, len(names))
+	for i, n := range names {
+		refs[i] = writeRef{ref: MovementRef{Name: n.name}, defaults: n.defaults(), orCreate: true}
+		if j, ok := resolutionFor[n.key]; ok {
+			refs[i].ref, refs[i].orCreate = req.Resolutions[j].Movement, false
+		}
+	}
+	planned := planMovements(refs, ms, lib)
+
 	targets := map[string]MovementTarget{} // name key → target
-	planned := map[string]int{}            // Key(planned name) → index into imp.Create
 	unlinked := []string{}                 // every name that becomes an unlinked movement (the plan's list)
 	var unresolved []string                // those of them nobody resolved (the warning's list)
 	var counts ResolvedCounts
-	for _, n := range names {
-		unit := MeasureUnit("")
-		if len(n.units) == 1 {
-			unit = n.units[0]
-		}
-		defaults := CreateDefaults{Name: n.name, RepUnit: unit, Laterality: Bilateral}
-		var (
-			res   Resolution
-			err   *Error
-			field string
-		)
-		if i, ok := resolutionFor[n.key]; ok {
-			field = fmt.Sprintf("resolutions[%d]", i)
-			res, err = Resolve(req.Resolutions[i].Movement, ms, lib, defaults)
+	for i, n := range names {
+		field := "markdown"
+		res, err := planned.settle(refs[i])
+		if j, ok := resolutionFor[n.key]; ok {
+			field = fmt.Sprintf("resolutions[%d]", j)
 			if err != nil {
 				return ProgramImport{}, err.Under(field + ".movement")
 			}
 			if res.Status == ResolvedUnresolved {
 				return ProgramImport{}, Invalid(field+".movement.name",
-					fmt.Sprintf("%q matches none of your movements and no library entry", req.Resolutions[i].Movement.Name)).
-					WithHint(unmatchedHint(req.Resolutions[i].Movement.Name, ms, lib))
+					fmt.Sprintf("%q matches none of your movements and no library entry", refs[i].ref.Name)).
+					WithHint(unmatchedHint(refs[i].ref.Name, ms, lib))
 			}
 			if owner, aliased := ms.Aliases[n.key]; aliased && (res.Planned() || res.Movement.ID != owner) {
 				m, _ := ms.byID(owner)
@@ -263,19 +265,14 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 					WithHint(fmt.Sprintf("pass {id: %q} or omit the resolution", owner))
 			}
 		} else {
-			field = "markdown"
-			res, err = Resolve(MovementRef{Name: n.name}, ms, lib, CreateDefaults{})
 			if err != nil {
 				return ProgramImport{}, err.At(field).WithHint(fmt.Sprintf("pass resolutions: [{name: %q, movement: {id: …}}] with the one this name means", n.name))
 			}
-			if res.Status == ResolvedUnresolved {
-				if unit == "" {
-					return ProgramImport{}, Invalid(field, fmt.Sprintf("%q is prescribed in %s, so its movement's unit can't be inferred", n.name, joinUnits(n.units))).
-						WithHint(fmt.Sprintf("pass resolutions: [{name: %q, movement: {create: {rep_unit: …}}}], or a movement id", n.name))
-				}
-				if res, err = Resolve(MovementRef{Create: &MovementCreate{}}, ms, lib, defaults); err != nil {
-					return ProgramImport{}, err.At(field)
-				}
+			if res.Status == ResolvedUnresolved { // it would have been created, had its unit been known
+				return ProgramImport{}, Invalid(field, fmt.Sprintf("%q is prescribed in %s, so its movement's unit can't be inferred", n.name, joinUnits(n.units))).
+					WithHint(fmt.Sprintf("pass resolutions: [{name: %q, movement: {create: {rep_unit: …}}}], or a movement id", n.name))
+			}
+			if res.ByDefault {
 				unresolved = append(unresolved, n.name)
 			}
 		}
@@ -290,40 +287,29 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 		case ResolvedUnlinkedNew:
 			counts.UnlinkedNew++
 			unlinked = append(unlinked, n.name)
+		case ResolvedNameUsed:
+			return ProgramImport{}, Conflict(field, fmt.Sprintf("%q would create a movement named %s, which already names your movement %s (%s)",
+				n.name, res.Movement.Name, res.Owner.Name, res.Owner.ID)).
+				WithHint(fmt.Sprintf("pass resolutions: [{name: %q, movement: {id: %q}}]", n.name, res.Owner.ID))
+		case ResolvedClash:
+			return ProgramImport{}, Conflict(field, fmt.Sprintf("%q and another name would create two different movements named %s", n.name, res.Movement.Name)).
+				WithHint("give one of them a different name with {create: {name: …}}")
 		case ResolvedAmbiguous, ResolvedUnresolved: // returned as errors above
 		}
 
-		target := MovementTarget{ID: res.Movement.ID, New: -1}
-		if res.Planned() {
-			pk := Key(res.Movement.Name)
-			if owner, taken := ms.Aliases[pk]; taken {
-				m, _ := ms.byID(owner)
-				return ProgramImport{}, Conflict(field, fmt.Sprintf("%q would create a movement named %s, which already names your movement %s (%s)",
-					n.name, res.Movement.Name, m.Name, owner)).WithHint(fmt.Sprintf("pass resolutions: [{name: %q, movement: {id: %q}}]", n.name, owner))
-			}
-			if i, ok := planned[pk]; ok {
-				if imp.Create[i] != res.Movement {
-					return ProgramImport{}, Conflict(field, fmt.Sprintf("%q and another name would create two different movements named %s", n.name, res.Movement.Name)).
-						WithHint("give one of them a different name with {create: {name: …}}")
-				}
-				target = MovementTarget{New: i}
-			} else {
-				target = MovementTarget{New: len(imp.Create)}
-				planned[pk] = len(imp.Create)
-				imp.Create = append(imp.Create, res.Movement)
-			}
-		}
+		target := res.Target
 		targets[n.key] = target
 
 		switch {
 		case target.New < 0 && ms.Aliases[n.key] != target.ID,
-			target.New >= 0 && n.key != Key(imp.Create[target.New].Name):
+			target.New >= 0 && n.key != Key(res.Movement.Name):
 			imp.Aliases = append(imp.Aliases, PlannedAlias{Alias: n.name, Target: target})
 		}
 	}
-	if err := checkNewKeys(imp); err != nil {
+	if err := planned.checkAliases(imp.Aliases); err != nil {
 		return ProgramImport{}, err
 	}
+	imp.Create = planned.create
 
 	// Sessions, the resume point, and position.
 	states := make([]SessionState, len(req.Draft.Sessions))
@@ -422,32 +408,6 @@ func (imp ProgramImport) movement(t MovementTarget, ms Movements) Movement {
 	}
 	m, _ := ms.byID(t.ID)
 	return m
-}
-
-// checkNewKeys refuses an import whose new aliases and new movements' own
-// names would claim one key twice.
-func checkNewKeys(imp ProgramImport) *Error {
-	seen := map[string]string{}
-	claim := func(name string) *Error {
-		k := Key(name)
-		if other, dup := seen[k]; dup {
-			return Conflict("resolutions", fmt.Sprintf("%q and %q would both become the name %q", other, name, k)).
-				WithHint("resolve one of them to the other's movement, or give it a different name with {create: {name: …}}")
-		}
-		seen[k] = name
-		return nil
-	}
-	for _, m := range imp.Create {
-		if err := claim(m.Name); err != nil {
-			return err
-		}
-	}
-	for _, a := range imp.Aliases {
-		if err := claim(a.Alias); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // rotationOrdinalHint answers a rotation's resume_at given by week and day:

@@ -237,14 +237,8 @@ func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) 
 		return SavedImport{}, err
 	}
 	saved := SavedImport{ProgramID: training.NewID(training.KindProgram), Created: created}
-	target := func(t training.MovementTarget) string {
-		if t.New >= 0 {
-			return saved.Created[t.New]
-		}
-		return t.ID
-	}
 	for _, a := range imp.Aliases {
-		if err := tx.addAlias(userID, a.Alias, target(a.Target), now); err != nil {
+		if err := tx.addAlias(userID, a.Alias, a.Target.StoredID(created), now); err != nil {
 			return SavedImport{}, err
 		}
 	}
@@ -278,7 +272,7 @@ func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) 
 		}
 		for _, sl := range s.Slots {
 			p := sl.Prescription
-			if _, err := insertSlot.ExecContext(tx.ctx, saved.ProgramID, s.Ordinal, sl.Position, target(sl.Target), sl.DocumentName,
+			if _, err := insertSlot.ExecContext(tx.ctx, saved.ProgramID, s.Ordinal, sl.Position, sl.Target.StoredID(created), sl.DocumentName,
 				p.Sets, p.Min, p.Max, string(p.Unit)); err != nil {
 				return SavedImport{}, fmt.Errorf("insert slot: %w", err)
 			}

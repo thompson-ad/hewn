@@ -99,7 +99,7 @@
                   "type": "string"
                 },
                 "name": {
-                  "description": "a name: matched against the user's aliases, then the library",
+                  "description": "a name: matched against the user's aliases, then the movements this write creates, then the library",
                   "type": "string"
                 }
               },
