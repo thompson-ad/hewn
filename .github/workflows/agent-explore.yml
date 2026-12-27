@@ -37,18 +37,35 @@ name: Agent — Explore The Tickets
 #   run in front tells you which one you have, and it tells you in prose a
 #   human can read in thirty seconds instead of a diff they have to review.
 #
-# AND THEN IT STOPS
-#   The findings go on the issue as a comment, and the run ends there. You
-#   read the comment and make the call: label `agent:implement` to build it,
-#   or leave it. A plan the workflow cannot use is refused whole: nothing is
-#   written, the run goes red, and every issue in the batch is marked
-#   `agent:blocked`.
+# AND THEN IT BRANCHES ON ITS OWN ANSWER
+#   Every entry in the plan carries a `tag`, a closed enum in
+#   .sandcastle/agent-workflows/explore/plan-schema.ts, and the apply job
+#   branches on it:
+#
+#     easy-call       →  `agent:implement`, the trigger for
+#                        agent-implement.yml. The factory keeps going without
+#                        being asked.
+#     anything else   →  `needs-a-human`, and it stops. Somebody has to come
+#                        and look.
+#     a duplicate     →  closed, whatever its tag.
+#
+#   That is a real if/else in the apply job, on a value the agent chose, not a
+#   sentence in a prompt. A plan the workflow cannot use, or with a tag it does
+#   not know, is refused whole: nothing is written, the run goes red, and every
+#   issue in the batch is marked `agent:blocked`.
+#
+# WHO AN EASY CALL CAN COME FROM
+#   This repository is public, so anyone can open an issue. When someone
+#   without write access wrote any issue in the batch, nothing in that batch
+#   goes to the implementer on its own: one agent read the whole batch, so
+#   their words could have reached every comment in it. The findings are still
+#   posted, and `agent:implement` waits for you.
 #
 # THE LABELS WHILE IT RUNS
 #   When the batch is listed, each issue swaps `agent:explore` for
-#   `agent:in-progress`. Apply takes `agent:in-progress` off once the issue
-#   has its comment. If the run fails, the `finish` job marks every issue
-#   still in progress `agent:blocked`; re-add `agent:explore` to retry.
+#   `agent:in-progress`. Apply swaps `agent:in-progress` for the issue's next
+#   label. If the run fails, the `finish` job marks every issue still in
+#   progress `agent:blocked`; re-add `agent:explore` to retry.
 #
 # THE AGENT
 #   A Sandcastle script: .sandcastle/agent-workflows/explore/explore.ts, with
@@ -59,7 +76,9 @@ name: Agent — Explore The Tickets
 #   secrets.FACTORY_PAT — a fine-grained personal access token on this
 #     repository. Every call this workflow makes to GitHub uses it: listing
 #     the batch, posting the findings, moving the labels, closing duplicates.
-#     The rest of the factory needs it anyway, so explore uses the same one.
+#     One hop could use nothing else: a label applied with the built-in
+#     GITHUB_TOKEN starts no workflow, so `agent:implement` would land and the
+#     implementer would never wake.
 #   secrets.GITHUB_TOKEN — supplied by Actions, and used only to check the
 #     code out. Scoped per job below.
 #   The `agent:explore` label. A fresh clone of this repository does not have
@@ -144,6 +163,7 @@ jobs:
           for n in $(jq -r '.[]' <<< "$numbers"); do
             gh issue edit "$n" --remove-label "agent:explore" || true
             gh issue edit "$n" --remove-label "agent:blocked" || true
+            gh issue edit "$n" --remove-label "needs-a-human" || true
             gh issue edit "$n" --add-label "agent:in-progress"
           done
 
@@ -234,6 +254,10 @@ jobs:
                  then "The plan needs exactly one entry for each of \($batch)."
                  else empty end),
 
+                # A tag the branch below knows.
+                ($plan[] | select(.tag | IN("easy-call", "needs-a-human", "blocked") | not)
+                 | "#\(.number) has a tag this workflow does not know: \(.tag)."),
+
                 # Something to post.
                 ($plan[] | select((.comment // "") | test("\\S") | not)
                  | "#\(.number) has an empty comment."),
@@ -254,9 +278,28 @@ jobs:
 
       - name: Apply the plan
         # The findings comments are NOT tagged `<!-- factory:status -->`.
-        # They are the one thing the implementer most needs to read.
+        # They are the one thing the implementer most needs to read, so each
+        # goes on before the label that starts it.
         run: |
           set -euo pipefail
+          # A fresh clone of this repository does not have these labels yet.
+          gh label create "needs-a-human" --color FF69B4 \
+            --description "The factory stopped here" || true
+          gh label create "agent:implement" --color 1D76DB \
+            --description "Hand this issue to the implementer agent" || true
+
+          # The issues written by someone without write access. One is enough
+          # to keep the whole batch from the implementer: see WHO AN EASY CALL
+          # CAN COME FROM.
+          outside=""
+          for n in $(jq -r '.issues[].number' /tmp/plan.json); do
+            role="$(gh api "repos/$GH_REPO/issues/$n" --jq .author_association)"
+            case "$role" in
+              OWNER | MEMBER | COLLABORATOR) ;;
+              *) outside="$outside #$n" ;;
+            esac
+          done
+
           # nullglob: an issue with no screenshots gets no --attach.
           shopt -s nullglob
 
@@ -265,11 +308,19 @@ jobs:
           for n in $(jq -r '.issues | sort_by([.duplicate_of != null, .number]) | .[].number' /tmp/plan.json); do
             entry="$(jq -c --argjson n "$n" '.issues[] | select(.number == $n)' /tmp/plan.json)"
             dup="$(jq -r '.duplicate_of // empty' <<< "$entry")"
+            tag="$(jq -r '.tag' <<< "$entry")"
 
+            label="needs-a-human"
             if [ -n "$dup" ]; then
+              label=""
               next="Closed as duplicate of #$dup."
+            elif [ "$tag" != "easy-call" ]; then
+              next="Stopped at \`$tag\`. Settle the open questions, then label \`agent:implement\` yourself."
+            elif [ -n "$outside" ]; then
+              next="An easy call, but this batch has an issue from someone without write access ($(xargs <<< "$outside")), so nothing in it is built unasked. Read this, then label \`agent:implement\` yourself."
             else
-              next="Explored. Settle the open questions, then label \`agent:implement\` yourself."
+              label="agent:implement"
+              next="Easy call. Handed to the implementer. Nobody is being asked first."
             fi
 
             jq -r '.comment' <<< "$entry" > /tmp/comment.md
@@ -280,12 +331,15 @@ jobs:
             for png in /tmp/evidence/"$n"-*.png; do attach+=(--attach "$png"); done
             gh issue comment "$n" --body-file /tmp/comment.md "${attach[@]}"
 
-            # `agent:in-progress` comes off: this issue is done, and the
-            # finish job leaves it alone.
-            gh issue edit "$n" --remove-label "agent:in-progress"
+            # The branch. Both paths take `agent:in-progress` off: this issue
+            # is done, and the finish job leaves it alone.
             if [ -n "$dup" ]; then
+              gh issue edit "$n" --remove-label "agent:in-progress"
               gh api --method PATCH "repos/$GH_REPO/issues/$n" \
                 -f state=closed -f state_reason=duplicate --silent
+            else
+              gh issue edit "$n" \
+                --remove-label "agent:in-progress" --add-label "$label"
             fi
           done
 

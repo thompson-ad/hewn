@@ -34,6 +34,16 @@ Create a GitHub issue.
 
 Read it as in **Read an issue** above.
 
+## Handing an issue to the software factory
+
+One label takes an issue to a reviewed pull request: `agent:explore`, on an open issue or at creation (`gh issue create --label "agent:explore" ...`). It spends agent runs and can end in a pull request nobody asked for, so add it only when the user asks.
+
+1. **Explore** posts its findings. An easy call gets `agent:implement` and carries on. Anything else gets `needs-a-human` and stops: settle its open questions on the issue, then add `agent:implement`.
+2. **Implement** opens a draft pull request and gives it `agent:review`.
+3. **Review** fixes what it can, posts a verdict and marks the pull request ready. A human merges.
+
+`agent:implement` starts at step 2, for an issue that needs no exploring. `agent:blocked` means a run failed; its comment says how to retry. Each workflow's header, `.github/workflows/agent-*.yml`, has the detail.
+
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.

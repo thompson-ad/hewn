@@ -4,7 +4,9 @@ name: Agent — Review A Pull Request
 # built.
 #
 # WHAT TRIGGERS IT
-#   Someone puts the `agent:review` label on a pull request.
+#   The `agent:review` label on a pull request. Both implementers put it on
+#   every pull request they open. Add it by hand to review again, or when that
+#   hand-off failed.
 #
 # THE POINT OF THIS FILE: IT IS MEMORY-LESS
 #   This workflow shares nothing with the implementer run. No session, no
@@ -91,7 +93,8 @@ jobs:
     if: github.event.label.name == 'agent:review'
     # The release ci.yml runs on, so this job restores CI's Go cache.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Up to five of these are spent waiting for CI.
+    timeout-minutes: 35
 
     env:
       GH_REPO: ${{ github.repository }}
@@ -196,11 +199,22 @@ jobs:
           fi
 
       - name: Read CI's result on the pull request's head
-        # So the agent does not spend minutes proving what CI has proved.
+        # So the agent does not spend minutes proving what CI has proved. The
+        # implementer asks for this review seconds after it opens the pull
+        # request, so CI has only just started. It takes about two minutes:
+        # wait for it, for five at most. With no result by then, the agent
+        # runs the checks itself.
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
         run: |
           set -euo pipefail
+          for _ in $(seq 30); do
+            status="$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 \
+              --json status --jq '.[0].status // "not started"' || true)"
+            [ "$status" = "completed" ] && break
+            echo "CI: ${status:-unknown}. Waiting."
+            sleep 10
+          done
           gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 \
             --json status,conclusion,headSha,url \
             --jq '.[0] // {} | "CI on \(.headSha // "this commit"): \(if .status == "completed" then .conclusion else "no result yet" end) \(.url // "")"' \
