@@ -220,12 +220,8 @@ func (tx *Tx) insertWorkoutBody(userID, workoutID string, plan training.WorkoutP
 	w := plan.Workout
 	for i, p := range w.Performances {
 		pid := training.NewID(training.KindPerformance)
-		var movement, prescribed, slot any
-		if t := plan.Targets[i]; t.New >= 0 {
-			movement = created[t.New]
-		} else if t.ID != "" {
-			movement = t.ID
-		}
+		movement := nullable(plan.Targets[i].StoredID(created)) // NULL when dropped
+		var prescribed, slot any
 		if p.Prescribed != nil {
 			prescribed = p.Prescribed.ID
 		}

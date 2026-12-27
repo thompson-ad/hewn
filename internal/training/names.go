@@ -42,6 +42,15 @@ func (ms Movements) byID(id string) (Movement, bool) {
 	return ms.List[i], true
 }
 
+// named is the movement name already means: its own name or an alias.
+func (ms Movements) named(name string) (Movement, bool) {
+	id, ok := ms.Aliases[Key(name)]
+	if !ok {
+		return Movement{}, false
+	}
+	return ms.byID(id)
+}
+
 func (ms Movements) linkedTo(libraryID string) []Movement {
 	var out []Movement
 	for _, m := range ms.List {
@@ -66,7 +75,7 @@ func (m Movement) Brief(lib *Library) MovementBrief {
 // that resolves by alias or library, or a movement to create.
 type MovementRef struct {
 	ID     string          `json:"id,omitzero" jsonschema:"one of the user's movement ids (mov_…)"`
-	Name   string          `json:"name,omitzero" jsonschema:"a name: matched against the user's aliases, then the library"`
+	Name   string          `json:"name,omitzero" jsonschema:"a name: matched against the user's aliases, then the movements this write creates, then the library"`
 	Create *MovementCreate `json:"create,omitzero" jsonschema:"a new movement, created only when the write commits"`
 }
 
@@ -93,6 +102,8 @@ const (
 	ResolvedUnlinkedNew     ResolveStatus = "unlinked_new"     // a planned movement linked to nothing
 	ResolvedAmbiguous       ResolveStatus = "ambiguous"        // several existing movements link to the matching entry
 	ResolvedUnresolved      ResolveStatus = "unresolved"       // {name} matched nothing; the caller decides
+	ResolvedNameUsed        ResolveStatus = "name_used"        // {name}: the library entry it would create has a name the user's Owner has; the caller refuses
+	ResolvedClash           ResolveStatus = "clash"            // another reference in the write creates a different movement of the name; the caller refuses
 )
 
 // Resolution is the outcome of resolving a MovementRef.
@@ -100,6 +111,7 @@ type Resolution struct {
 	Status     ResolveStatus
 	Movement   Movement   // the existing movement, or the planned one (no ID)
 	Candidates []Movement // when ambiguous
+	Owner      Movement   // when name_used: the user's movement that has the name
 }
 
 // Planned reports whether the resolution creates a movement on commit.
@@ -119,7 +131,9 @@ type CreateDefaults struct {
 // Resolve resolves ref for the user whose movements are ms (design §5.1).
 // Error fields are relative to ref ("id", "create.library_id"); callers put
 // them under their own path with Error.Under. An unresolved name is not an
-// error here: the import plans an unlinked movement, a recap refuses.
+// error here: the import plans an unlinked movement, a recap refuses. Resolve
+// knows only the user's movements and the library; a write's references go
+// through plannedMovements, which also knows what the write creates.
 func Resolve(ref MovementRef, ms Movements, lib *Library, defaults CreateDefaults) (Resolution, *Error) {
 	given := 0
 	for _, set := range []bool{ref.ID != "", ref.Name != "", ref.Create != nil} {
@@ -131,6 +145,10 @@ func Resolve(ref MovementRef, ms Movements, lib *Library, defaults CreateDefault
 		return Resolution{}, Invalid("", "give exactly one of id, name or create").
 			WithHint("{id} for one of your movements, {name} as the user says it, or {create: {…}} for a new one")
 	}
+	var (
+		r   Resolution
+		err *Error
+	)
 	switch {
 	case ref.ID != "":
 		if err := CheckID(KindMovement, ref.ID); err != nil {
@@ -143,21 +161,32 @@ func Resolve(ref MovementRef, ms Movements, lib *Library, defaults CreateDefault
 		}
 		return Resolution{Status: ResolvedID, Movement: m}, nil
 	case ref.Name != "":
-		return resolveName(ref.Name, ms, lib)
+		r, err = resolveName(ref.Name, ms, lib)
 	default:
-		return resolveCreate(*ref.Create, ms, lib, defaults)
+		r, err = resolveCreate(*ref.Create, ms, lib, defaults)
+	}
+	if err != nil || !r.Planned() {
+		return r, err
+	}
+	// A new movement can't take a name the user already has.
+	owner, used := ms.named(r.Movement.Name)
+	switch {
+	case !used:
+		return r, nil
+	case ref.Create == nil:
+		return Resolution{Status: ResolvedNameUsed, Movement: r.Movement, Owner: owner}, nil
+	default:
+		return Resolution{}, Conflict("create.name", fmt.Sprintf("%q already names your movement %s (%s)", r.Movement.Name, owner.Name, owner.ID)).
+			WithHint(fmt.Sprintf("pass {id: %q} to use it, or choose another name", owner.ID))
 	}
 }
 
 func resolveName(name string, ms Movements, lib *Library) (Resolution, *Error) {
-	key := Key(name)
-	if key == "" {
+	if Key(name) == "" {
 		return Resolution{}, Invalid("name", "the name is empty").WithHint("give the movement's name as the user says it, or its {id}")
 	}
-	if id, ok := ms.Aliases[key]; ok {
-		if m, ok := ms.byID(id); ok {
-			return Resolution{Status: ResolvedAlias, Movement: m}, nil
-		}
+	if m, ok := ms.named(name); ok {
+		return Resolution{Status: ResolvedAlias, Movement: m}, nil
 	}
 	entry, ok := lib.Match(name)
 	if !ok {
@@ -181,7 +210,6 @@ func resolveCreate(c MovementCreate, ms Movements, lib *Library, defaults Create
 		return Resolution{}, Invalid("create.name", fmt.Sprintf("the name is %d characters; the limit is %d", n, MaxName)).
 			WithHint(fmt.Sprintf("shorten it to %d characters or fewer", MaxName))
 	}
-	var r Resolution
 	if c.LibraryID != "" {
 		entry, ok := lib.ByID(c.LibraryID)
 		if !ok {
@@ -204,30 +232,23 @@ func resolveCreate(c MovementCreate, ms Movements, lib *Library, defaults Create
 			return Resolution{}, Invalid("create.library_id", fmt.Sprintf("%d of your movements already link to %s: %s",
 				len(linked), entry.ID, listMovements(linked))).WithHint("pass {id: …} with the one you mean")
 		}
-		r = Resolution{Status: ResolvedLibraryNew, Movement: planLinked(entry, c.Name)}
-	} else {
-		m := Movement{Name: cmp.Or(strings.TrimSpace(c.Name), defaults.Name), RepUnit: cmp.Or(c.RepUnit, defaults.RepUnit),
-			Laterality: cmp.Or(c.Laterality, defaults.Laterality)}
-		switch {
-		case m.Name == "":
-			return Resolution{}, Invalid("create.name", "a name is required when there is no library_id")
-		case m.RepUnit == "":
-			return Resolution{}, Invalid("create.rep_unit", "rep_unit (reps or seconds) is required when there is no library_id")
-		case !slices.Contains(MeasureUnits, m.RepUnit):
-			return Resolution{}, Invalid("create.rep_unit", fmt.Sprintf("%q is not reps or seconds", m.RepUnit))
-		case m.Laterality == "":
-			return Resolution{}, Invalid("create.laterality", "laterality (bilateral, unilateral or alternating) is required when there is no library_id")
-		case !slices.Contains(Lateralities, m.Laterality):
-			return Resolution{}, Invalid("create.laterality", fmt.Sprintf("%q is not bilateral, unilateral or alternating", m.Laterality))
-		}
-		r = Resolution{Status: ResolvedUnlinkedNew, Movement: m}
+		return Resolution{Status: ResolvedLibraryNew, Movement: planLinked(entry, c.Name)}, nil
 	}
-	if id, taken := ms.Aliases[Key(r.Movement.Name)]; taken {
-		owner, _ := ms.byID(id)
-		return Resolution{}, Conflict("create.name", fmt.Sprintf("%q already names your movement %s (%s)", r.Movement.Name, owner.Name, id)).
-			WithHint(fmt.Sprintf("pass {id: %q} to use it, or choose another name", id))
+	m := Movement{Name: cmp.Or(strings.TrimSpace(c.Name), defaults.Name), RepUnit: cmp.Or(c.RepUnit, defaults.RepUnit),
+		Laterality: cmp.Or(c.Laterality, defaults.Laterality)}
+	switch {
+	case m.Name == "":
+		return Resolution{}, Invalid("create.name", "a name is required when there is no library_id")
+	case m.RepUnit == "":
+		return Resolution{}, Invalid("create.rep_unit", "rep_unit (reps or seconds) is required when there is no library_id")
+	case !slices.Contains(MeasureUnits, m.RepUnit):
+		return Resolution{}, Invalid("create.rep_unit", fmt.Sprintf("%q is not reps or seconds", m.RepUnit))
+	case m.Laterality == "":
+		return Resolution{}, Invalid("create.laterality", "laterality (bilateral, unilateral or alternating) is required when there is no library_id")
+	case !slices.Contains(Lateralities, m.Laterality):
+		return Resolution{}, Invalid("create.laterality", fmt.Sprintf("%q is not bilateral, unilateral or alternating", m.Laterality))
 	}
-	return r, nil
+	return Resolution{Status: ResolvedUnlinkedNew, Movement: m}, nil
 }
 
 // planLinked is a movement to create, linked to entry, named name or the

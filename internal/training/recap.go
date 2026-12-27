@@ -288,7 +288,14 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 	if n := len(in.Performances); n > MaxPerformances {
 		return WorkoutPlan{}, Invalid("performances", fmt.Sprintf("the workout has %d performances; the limit is %d", n, MaxPerformances))
 	}
-	p := recapPlanner{ms: r.Movements, lib: lib, units: r.Profile.Units, slots: slots, oneOff: oneOff, seen: map[int]int{}}
+	var refs []writeRef
+	for _, pin := range in.Performances {
+		if pin.Movement != nil {
+			refs = append(refs, writeRef{ref: *pin.Movement})
+		}
+	}
+	p := recapPlanner{ms: r.Movements, lib: lib, movements: planMovements(refs, r.Movements, lib),
+		units: r.Profile.Units, slots: slots, oneOff: oneOff, seen: map[int]int{}}
 	plan := WorkoutPlan{}
 	for i, pin := range in.Performances {
 		sp, target, err := p.performance(i, pin)
@@ -316,7 +323,7 @@ func PlanWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) {
 		return WorkoutPlan{}, Invalid("performances", "a workout needs at least one performance").
 			WithHint("with nothing done, there is nothing to record")
 	}
-	plan.Create = p.create
+	plan.Create = p.movements.create
 
 	// 6. Bodyweight.
 	var bw *Bodyweight
@@ -850,16 +857,15 @@ func nextEffect(before, after Position) []string {
 
 // recapPlanner normalises a recap's performances in order.
 type recapPlanner struct {
-	ms       Movements
-	lib      *Library
-	units    LoadUnit
-	slots    []Slot
-	oneOff   bool           // the recap answers no session
-	seen     map[int]int    // slot position → performance index
-	create   []Movement     // planned movements
-	planned  map[string]int // Key(planned name) → index into create
-	effects  []string
-	warnings []string
+	ms        Movements
+	lib       *Library
+	movements *plannedMovements // what the recap's references mean
+	units     LoadUnit
+	slots     []Slot
+	oneOff    bool        // the recap answers no session
+	seen      map[int]int // slot position → performance index
+	effects   []string
+	warnings  []string
 }
 
 // performance normalises one performance. Error fields are relative to it.
@@ -1024,11 +1030,10 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 	return out, target, nil
 }
 
-// resolve resolves a performed movement (design §5.1). An unresolved name
-// is an error in a recap; a planned movement is shared by every reference
-// to its name. Error fields are relative to the performance.
+// resolve settles a performed movement (design §5.1). An unresolved name is
+// an error in a recap. Error fields are relative to the performance.
 func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Error) {
-	res, err := Resolve(ref, p.ms, p.lib, CreateDefaults{})
+	res, err := p.movements.settle(ref, CreateDefaults{})
 	if err != nil {
 		return Movement{}, MovementTarget{}, err.Under("movement")
 	}
@@ -1036,30 +1041,16 @@ func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Erro
 	case ResolvedUnresolved:
 		return Movement{}, MovementTarget{}, Invalid("movement.name", fmt.Sprintf("%q matches none of your movements and no library entry", ref.Name)).
 			WithHint(unmatchedHint(ref.Name, p.ms, p.lib))
-	case ResolvedLibraryNew, ResolvedUnlinkedNew:
-		if p.planned == nil {
-			p.planned = map[string]int{}
-		}
-		k := Key(res.Movement.Name)
-		if owner, taken := p.ms.Aliases[k]; taken { // a {name} planned under its library entry's name ({create} checks its own)
-			m, _ := p.ms.byID(owner)
-			return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("%q would create a movement named %s, which already names your movement %s (%s)",
-				ref.Name, res.Movement.Name, m.Name, owner)).
-				WithHint(fmt.Sprintf("pass {id: %q}, or {create: {name: …, library_id: %q}} with another name", owner, res.Movement.LibraryID))
-		}
-		if i, ok := p.planned[k]; ok {
-			if p.create[i] != res.Movement {
-				return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("another performance creates a different movement named %s", res.Movement.Name)).
-					WithHint("create it once and refer to it by the same name, or give one a different name")
-			}
-			return res.Movement, MovementTarget{New: i}, nil
-		}
-		p.planned[k] = len(p.create)
-		p.create = append(p.create, res.Movement)
-		return res.Movement, MovementTarget{New: len(p.create) - 1}, nil
-	case ResolvedID, ResolvedAlias, ResolvedLibraryExisting, ResolvedAmbiguous:
+	case ResolvedNameUsed:
+		return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("%q would create a movement named %s, which already names your movement %s (%s)",
+			ref.Name, res.Movement.Name, res.Owner.Name, res.Owner.ID)).
+			WithHint(fmt.Sprintf("pass {id: %q}, or {create: {name: …, library_id: %q}} with another name", res.Owner.ID, res.Movement.LibraryID))
+	case ResolvedClash:
+		return Movement{}, MovementTarget{}, Conflict("movement", fmt.Sprintf("another performance creates a different movement named %s", res.Movement.Name)).
+			WithHint("create it once and refer to it by the same name, or give one a different name")
+	case ResolvedID, ResolvedAlias, ResolvedLibraryExisting, ResolvedLibraryNew, ResolvedUnlinkedNew, ResolvedAmbiguous:
 	}
-	return res.Movement, MovementTarget{ID: res.Movement.ID, New: -1}, nil
+	return res.Movement, res.Target, nil
 }
 
 // normaliseSet checks one set of movement m and fills its defaults (design

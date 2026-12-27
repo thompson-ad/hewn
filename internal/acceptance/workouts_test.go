@@ -2164,3 +2164,85 @@ func TestA82_ANewMovementInAFamilyTheUserTrainsSaysSo(t *testing.T) {
 		t.Errorf("effects = %q", pre.Effects)
 	}
 }
+
+func TestA85_ARecapNamesTheMovementItCreates(t *testing.T) {
+	t.Parallel()
+	createSled := hewntest.Movement().Create("Sled Push").RepUnit("reps").Laterality("bilateral")
+	createPullUp := hewntest.Movement().Create("Pull Up").RepUnit("reps").Laterality("bilateral")
+	tests := []struct {
+		name          string
+		movement      string
+		first, second *hewntest.MovementBuilder
+	}{
+		{"named after it is created", "Sled Push", createSled, hewntest.Movement().Name("sled push")},
+		{"named before it is created", "Sled Push", hewntest.Movement().Name("sled push"), createSled},
+		{"unlinked, with a name the library also has", "Pull Up", createPullUp, hewntest.Movement().Name("Pull Up")},
+		{"unlinked, with a name the library also has, named first", "Pull Up", hewntest.Movement().Name("Pull Up"), createPullUp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a user who did one new movement twice in a workout
+			aaron := hewntest.Start(t).User(t, "Aaron")
+			args := hewntest.Workout().Gym("Home").Did(tt.first, hewntest.Sets(1, 10, 40)).Did(tt.second, hewntest.Sets(1, 8, 60)).Build()
+
+			// When the agent previews a recap that creates it for one performance and names it for the other
+			var pre workoutPreview
+			aaron.Decode(t, "preview_write", map[string]any{"tool": "record_workout", "arguments": args}, &pre)
+
+			// Then the preview shows one creation
+			var creations []string
+			for _, e := range pre.Effects {
+				if strings.HasPrefix(e, "Creates movement") {
+					creations = append(creations, e)
+				}
+			}
+			if diff := cmp.Diff([]string{"Creates movement " + tt.movement + " (unlinked)"}, creations); diff != "" {
+				t.Errorf("creations (-want +got):\n%s", diff)
+			}
+
+			// When they commit it
+			rec := aaron.RecordWorkout(t, args)
+
+			// Then one movement is stored, with both performances
+			var list movementList
+			aaron.Decode(t, "list_movements", nil, &list)
+			if list.Total != 1 || list.Movements[0].Name != tt.movement || list.Movements[0].Library != nil {
+				t.Fatalf("movements = %+v, want one unlinked %s", list, tt.movement)
+			}
+			id := list.Movements[0].ID
+			for i, p := range getWorkout(t, aaron, rec.ID).Performances {
+				if p.Movement.ID != id {
+					t.Errorf("performance %d is of %s, want %s", i+1, p.Movement.ID, id)
+				}
+			}
+
+			// And a later recap finds it by name
+			later := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").
+				Did(hewntest.Movement().Name(tt.movement), hewntest.Sets(1, 5, 80)).Build()))
+			if got := later.Record.Performances[0].Movement.ID; got != id {
+				t.Errorf("the later recap is of %s, want %s", got, id)
+			}
+		})
+	}
+}
+
+func TestA85_ACorrectionNamesTheMovementItCreates(t *testing.T) {
+	t.Parallel()
+	// Given a user with a one-off workout of push ups
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	pushUps := hewntest.Movement().Name("Push Up")
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Gym("Home").Did(pushUps, hewntest.Sets(1, 20, 0)).Build())
+
+	// When they correct it, adding two rounds of a new movement: named first, then created
+	aaron.UpdateWorkout(t, rec.ID, hewntest.Workout().Gym("Home").Did(pushUps, hewntest.Sets(1, 20, 0)).
+		Did(hewntest.Movement().Name("Sled Push"), hewntest.Sets(1, 10, 40)).
+		Did(hewntest.Movement().Create("Sled Push").RepUnit("reps").Laterality("bilateral"), hewntest.Sets(1, 8, 60)).Build())
+
+	// Then both rounds are of the one movement it created
+	sled := movementNamed(t, aaron, "Sled Push")
+	ps := getWorkout(t, aaron, rec.ID).Performances
+	if len(ps) != 3 || ps[1].Movement.ID != sled.ID || ps[2].Movement.ID != sled.ID {
+		t.Errorf("performances = %+v, want the last two of %s", ps, sled.ID)
+	}
+}

@@ -1281,3 +1281,51 @@ func TestA83_AnImportsUnmatchedNamesCarryTheirCandidatesWithIds(t *testing.T) {
 		t.Errorf("warnings = %q, want none about unmatched names", pre.Warnings)
 	}
 }
+
+func TestA86_AnImportsResolutionNamesAMovementTheImportCreates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		first, second string
+	}{
+		{"the created name comes first", "Sled Push", "Prowler"},
+		{"the created name comes last", "Prowler", "Sled Push"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a document with two new names for one movement
+			aaron := hewntest.Start(t).User(t, "Aaron")
+			md := hewntest.Program().Week(1).Day(1, "Legs").Slot(tt.first, "3 × 10").Slot(tt.second, "2 × 8").Markdown()
+
+			// When they import it, resolving Prowler to the other's name
+			imp := aaron.ImportProgram(t, map[string]any{"markdown": md, "resolutions": []map[string]any{
+				{"name": "Prowler", "movement": hewntest.Movement().Name("Sled Push").Ref()},
+			}})
+
+			// Then it makes one movement, with Prowler as its alias, and the plan counts and lists both names
+			var out importCommitted
+			if err := json.Unmarshal(imp.Output, &out); err != nil {
+				t.Fatal(err)
+			}
+			r := out.Record
+			if r.MovementsCreated.Unlinked != 1 || r.MovementsCreated.Linked != 0 || r.AliasesAdded != 1 || r.Resolved.UnlinkedNew != 2 {
+				t.Errorf("record = %+v, want one unlinked movement, one alias and two unlinked names", r)
+			}
+			if diff := cmp.Diff([]string{tt.first, tt.second}, r.Unlinked); diff != "" {
+				t.Errorf("unlinked (-want +got):\n%s", diff)
+			}
+			sled := movementNamed(t, aaron, "Sled Push")
+			if diff := cmp.Diff([]string{"Prowler"}, sled.Aliases); diff != "" {
+				t.Errorf("aliases (-want +got):\n%s", diff)
+			}
+
+			// And importing the same document again, without resolutions, finds both names
+			var again importPreview
+			decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &again)
+			if again.Record.Resolved.Alias != 2 || len(again.Record.Unlinked) != 0 || again.Record.AliasesToAdd != 0 {
+				t.Errorf("second import = %+v, want both names already aliases", again.Record)
+			}
+		})
+	}
+}
