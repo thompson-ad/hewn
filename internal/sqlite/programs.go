@@ -311,8 +311,27 @@ func nullString(s sql.NullString) *string {
 	return new(s.String)
 }
 
-// Skip marks a session of the user's program skipped.
-func (tx *Tx) Skip(userID, programID string, ordinal int, reason, now string) error {
+// SaveSkip stores a planned skip or unskip (design §5.6): a rotation's in
+// rotation_skips, a weekly program's in session_skips.
+func (tx *Tx) SaveSkip(userID string, plan training.SkipPlan, now string) error {
+	switch {
+	case plan.Repeats && plan.Skip:
+		return tx.rotationSkip(userID, plan.ProgramID, plan.Ordinal, plan.Reason, plan.SkippedOn, now)
+	case plan.Repeats:
+		for _, id := range plan.SkipIDs {
+			if err := tx.rotationUnskip(userID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	case plan.Skip:
+		return tx.skip(userID, plan.ProgramID, plan.Ordinal, plan.Reason, now)
+	}
+	return tx.unskip(userID, plan.ProgramID, plan.Ordinal)
+}
+
+// skip marks a session of the user's program skipped.
+func (tx *Tx) skip(userID, programID string, ordinal int, reason, now string) error {
 	res, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO session_skips (id, program_id, ordinal, reason, created_at)
 		SELECT ?, p.id, s.ordinal, ?, ?
 		FROM programs p JOIN sessions s ON s.program_id = p.id
@@ -327,9 +346,9 @@ func (tx *Tx) Skip(userID, programID string, ordinal int, reason, now string) er
 	return nil
 }
 
-// RotationSkip skips a session of the user's rotation, dated skippedOn, so
+// rotationSkip skips a session of the user's rotation, dated skippedOn, so
 // it counts for the pass that date falls in (design §5.6).
-func (tx *Tx) RotationSkip(userID, programID string, ordinal int, reason, skippedOn, now string) error {
+func (tx *Tx) rotationSkip(userID, programID string, ordinal int, reason, skippedOn, now string) error {
 	res, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO rotation_skips (id, program_id, ordinal, reason, skipped_on, created_at)
 		SELECT ?, p.id, s.ordinal, ?, ?, ?
 		FROM programs p JOIN sessions s ON s.program_id = p.id
@@ -344,8 +363,8 @@ func (tx *Tx) RotationSkip(userID, programID string, ordinal int, reason, skippe
 	return nil
 }
 
-// RotationUnskip removes one of the user's rotation skips.
-func (tx *Tx) RotationUnskip(userID, id string) error {
+// rotationUnskip removes one of the user's rotation skips.
+func (tx *Tx) rotationUnskip(userID, id string) error {
 	res, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM rotation_skips
 		WHERE id = ? AND program_id IN (SELECT id FROM programs WHERE user_id = ?)`, id, userID)
 	if err != nil {
@@ -357,8 +376,8 @@ func (tx *Tx) RotationUnskip(userID, id string) error {
 	return nil
 }
 
-// Unskip removes a session's skip from the user's program.
-func (tx *Tx) Unskip(userID, programID string, ordinal int) error {
+// unskip removes a session's skip from the user's program.
+func (tx *Tx) unskip(userID, programID string, ordinal int) error {
 	res, err := tx.tx.ExecContext(tx.ctx, `DELETE FROM session_skips
 		WHERE program_id = ? AND ordinal = ? AND program_id IN (SELECT id FROM programs WHERE user_id = ?)`,
 		programID, ordinal, userID)

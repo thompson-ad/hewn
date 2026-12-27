@@ -545,8 +545,9 @@ func TestPlanSkipErrors(t *testing.T) {
 }
 
 // In a rotation a skip counts for the current pass (design §5.6): it is
-// dated today in the profile's timezone, refused for a session done or
-// skipped this pass, and an unskip removes the current pass's skip only.
+// dated today in the profile's timezone, or as the rotation's latest event
+// when that is later (decision 0070), refused for a session done or skipped
+// this pass, and an unskip removes the current pass's skip only.
 func TestPlanSkipRotation(t *testing.T) {
 	t.Parallel()
 	ev := func(ordinal int, id string, skip bool, hour int) RotationEvent {
@@ -560,6 +561,12 @@ func TestPlanSkipRotation(t *testing.T) {
 	oldSkip, newSkip := ev(2, "rsk_old", true, 11), ev(2, "rsk_new", true, 13)
 	finishing := ev(2, "rsk_end", true, 13)
 	skipA, skipB := ev(2, "rsk_a", true, 11), ev(2, "rsk_b", true, 12)
+	// A 13 October event, made before the timezone moved west: in Los Angeles
+	// recapTime is still 12 October.
+	ahead := func(e RotationEvent) RotationEvent {
+		e.Date = "2026-10-13"
+		return e
+	}
 
 	tests := []struct {
 		name        string
@@ -591,6 +598,13 @@ func TestPlanSkipRotation(t *testing.T) {
 			RotationEvent{Ordinal: 3, Date: "2026-10-11", CreatedAt: "2026-10-11T12:00:00Z", ID: "wo_0002"},
 			RotationEvent{Ordinal: 2, Date: "2026-10-11", CreatedAt: "2026-10-11T12:00:00Z", ID: "rsk_0003", Skip: true}), false, "", "UTC",
 			[]string{"Unskips Session 2", "Returns to pass 1: next session becomes Session 2"}, StatusPending, 2, 1, "", "rsk_0003"},
+		{"after the timezone moves west, dated as the latest workout, so it counts for this pass", rotation(1,
+			ahead(push), ahead(ev(2, "wo_2", false, 11)), ahead(legs), ahead(ev(1, "wo_4", false, 13))), true, "", "America/Los_Angeles",
+			[]string{"Skips Session 2", "Next session becomes Session 3"}, StatusSkipped, 3, 2, "2026-10-13", ""},
+		{"dated as the latest skip, when that is the latest event", rotation(1, ahead(ev(1, "rsk_1", true, 10))), true, "", "America/Los_Angeles",
+			[]string{"Skips Session 2", "Next session becomes Session 3"}, StatusSkipped, 3, 1, "2026-10-13", ""},
+		{"dated as the latest event by date, not the last made", rotation(1, ahead(push), legs), true, "", "America/Los_Angeles",
+			[]string{"Skips Session 2", "Starts pass 2: next session becomes Session 1"}, StatusSkipped, 1, 2, "2026-10-13", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
