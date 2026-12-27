@@ -70,7 +70,11 @@ func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn
 		if err != nil || !ok {
 			return err
 		}
-		active, err := loadActive(tx, c.userID)
+		sessions, err := tx.ProgramSessions(c.userID, p.ID)
+		if err != nil {
+			return err
+		}
+		active, err := positioned(tx, c.userID, p, sessions)
 		if err != nil {
 			return err
 		}

@@ -331,3 +331,52 @@ func TestA51_UnskippingTheSkipThatFinishedAPassReturnsToIt(t *testing.T) {
 		t.Errorf("unskip effects (-want +got):\n%s", diff)
 	}
 }
+
+func TestA51_ASkipAfterTheTimezoneMovesWestCountsForTheCurrentPass(t *testing.T) {
+	t.Parallel()
+	// Given a user who finished pass 1 of Push, Pull, Legs on 13 October in UTC
+	clk := &clock{t: time.Date(2026, 10, 13, 3, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+	for ordinal := 1; ordinal <= 3; ordinal++ {
+		clk.advance(time.Minute)
+		aaron.RecordWorkout(t, hewntest.Workout().Ordinal(ordinal).On("2026-10-13").Done(1, hewntest.Sets(3, 8, 60)).Build())
+	}
+	// And who then moved to Los Angeles, where today is still 12 October
+	decode(t, aaron.Call(t, "update_profile", map[string]any{"mode": "append", "timezone": "America/Los_Angeles"}), &profileCommitted{})
+	skip := func(skipped bool) hewntest.Result {
+		clk.advance(time.Minute)
+		return aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}, "skipped": skipped})
+	}
+
+	// When they skip Push
+	var skipped skipCommitted
+	decode(t, skip(true), &skipped)
+	// Then the skip counts for pass 2, and Pull is next
+	if got := at(t, skipped.Position); got != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
+		t.Errorf("after the skip: %+v", got)
+	}
+	if diff := cmp.Diff([]string{"Skips Session 1", "Next session becomes Session 2"}, skipped.Effects); diff != "" {
+		t.Errorf("skip effects (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"skipped", "pending", "pending"}, statuses(t, aaron)); diff != "" {
+		t.Errorf("pass 2 statuses (-want +got):\n%s", diff)
+	}
+
+	// When they skip it again
+	// Then it is a conflict
+	if res := skip(true); !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Session 1 is already skipped this pass") {
+		t.Errorf("second skip = %+v", res)
+	}
+
+	// When they change their mind and unskip it
+	var unskipped skipCommitted
+	decode(t, skip(false), &unskipped)
+	// Then Push is pending, and next again, still in pass 2
+	if got := at(t, unskipped.Position); got != (rotationAt{Next: 1, Pass: 2, Completed: 0}) || unskipped.Record.Status != "pending" {
+		t.Errorf("after the unskip: %+v, status %s", got, unskipped.Record.Status)
+	}
+	if diff := cmp.Diff([]string{"Unskips Session 1", "Next session becomes Session 1"}, unskipped.Effects); diff != "" {
+		t.Errorf("unskip effects (-want +got):\n%s", diff)
+	}
+}

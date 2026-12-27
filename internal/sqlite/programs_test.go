@@ -180,7 +180,7 @@ func TestRotationEvents(t *testing.T) {
 		if on, err = workout("2026-10-01"); err != nil {
 			return err
 		}
-		return tx.RotationSkip(a.ID, saved.ProgramID, 1, "busy", "2026-10-01", "2026-10-01T09:00:00Z")
+		return tx.SaveSkip(a.ID, training.SkipPlan{ProgramID: saved.ProgramID, Ordinal: 1, Skip: true, Repeats: true, Reason: "busy", SkippedOn: "2026-10-01"}, "2026-10-01T09:00:00Z")
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -212,21 +212,21 @@ func TestRotationEvents(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		skip := events[1].ID
-		if err := tx.RotationUnskip(b.ID, skip); err == nil {
+		unskip := training.SkipPlan{ProgramID: saved.ProgramID, Ordinal: 1, Repeats: true, SkipIDs: []string{events[1].ID}}
+		if err := tx.SaveSkip(b.ID, unskip, sqlitetest.SeedTime); err == nil {
 			t.Error("B removed A's skip")
 		}
-		if err := tx.RotationSkip(b.ID, saved.ProgramID, 1, "", "2026-10-03", sqlitetest.SeedTime); err == nil {
+		if err := tx.SaveSkip(b.ID, training.SkipPlan{ProgramID: saved.ProgramID, Ordinal: 1, Skip: true, Repeats: true, SkippedOn: "2026-10-03"}, sqlitetest.SeedTime); err == nil {
 			t.Error("B skipped a session of A's rotation")
 		}
 		weekly, err := tx.SaveImport(b.ID, oneSlotImport("Weekly"), sqlitetest.SeedTime)
 		if err != nil {
 			return err
 		}
-		if err := tx.RotationSkip(b.ID, weekly.ProgramID, 1, "", "2026-10-03", sqlitetest.SeedTime); err == nil {
+		if err := tx.SaveSkip(b.ID, training.SkipPlan{ProgramID: weekly.ProgramID, Ordinal: 1, Skip: true, Repeats: true, SkippedOn: "2026-10-03"}, sqlitetest.SeedTime); err == nil {
 			t.Error("a rotation skip went into a weekly program")
 		}
-		if err := tx.RotationUnskip(a.ID, skip); err != nil {
+		if err := tx.SaveSkip(a.ID, unskip, sqlitetest.SeedTime); err != nil {
 			t.Errorf("A's unskip = %v", err)
 		}
 		if events, _ := tx.RotationEvents(a.ID, saved.ProgramID); len(events) != 2 {
@@ -265,14 +265,16 @@ func TestSkipIsUserScoped(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	skip := training.SkipPlan{ProgramID: saved.ProgramID, Ordinal: 1, Skip: true, Reason: "travel"}
+	unskip := training.SkipPlan{ProgramID: saved.ProgramID, Ordinal: 1}
 
-	if err := write(func(tx *sqlite.Tx) error { return tx.Skip(b.ID, saved.ProgramID, 1, "", sqlitetest.SeedTime) }); err == nil {
+	if err := write(func(tx *sqlite.Tx) error { return tx.SaveSkip(b.ID, skip, sqlitetest.SeedTime) }); err == nil {
 		t.Error("B skipped a session of A's program")
 	}
-	if err := write(func(tx *sqlite.Tx) error { return tx.Skip(a.ID, saved.ProgramID, 1, "travel", sqlitetest.SeedTime) }); err != nil {
+	if err := write(func(tx *sqlite.Tx) error { return tx.SaveSkip(a.ID, skip, sqlitetest.SeedTime) }); err != nil {
 		t.Fatalf("A's skip: %v", err)
 	}
-	if err := write(func(tx *sqlite.Tx) error { return tx.Unskip(b.ID, saved.ProgramID, 1) }); err == nil {
+	if err := write(func(tx *sqlite.Tx) error { return tx.SaveSkip(b.ID, unskip, sqlitetest.SeedTime) }); err == nil {
 		t.Error("B unskipped a session of A's program")
 	}
 	_ = db.Read(t.Context(), func(tx *sqlite.Tx) error {
@@ -282,7 +284,7 @@ func TestSkipIsUserScoped(t *testing.T) {
 		}
 		return nil
 	})
-	if err := write(func(tx *sqlite.Tx) error { return tx.Unskip(a.ID, saved.ProgramID, 1) }); err != nil {
+	if err := write(func(tx *sqlite.Tx) error { return tx.SaveSkip(a.ID, unskip, sqlitetest.SeedTime) }); err != nil {
 		t.Errorf("A's unskip: %v", err)
 	}
 }
