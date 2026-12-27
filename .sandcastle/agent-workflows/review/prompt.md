@@ -7,6 +7,11 @@ Review it with the code-review skill, .agents/skills/code-review/SKILL.md:
 - spec: /tmp/review-spec.md
 - standards: CODING_STANDARDS.md
 
+/tmp/ci.md is CI's result on the pull request's head. `success` means `make
+check` and `make lint` passed there. Any other result: run them yourself while
+the sub-agents read. After your last fix, run them once more. The checks are
+yours alone, so tell both sub-agents to review by reading.
+
 Leave the human reviewer as little as possible. Fix every finding you can on
 `{{BRANCH}}`, and commit each fix through the pre-commit hook. The workflow
 pushes your commits. Leave `.github/` untouched.

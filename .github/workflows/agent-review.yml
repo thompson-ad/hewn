@@ -22,6 +22,9 @@ name: Agent — Review A Pull Request
 #   If you find yourself wanting to pass context from the build run into this
 #   one — that is the instinct to resist.
 #
+#   CI's result on the PR's head is the one other thing it gets, so it need not
+#   run the checks again. That is a fact about the code, not an argument.
+#
 #   The agent itself is a Sandcastle script:
 #   .sandcastle/agent-workflows/review/review.ts, with its prompt next to it
 #   in prompt.md. The prompt hands it the repo's own code-review skill.
@@ -86,7 +89,8 @@ concurrency:
 jobs:
   review:
     if: github.event.label.name == 'agent:review'
-    runs-on: ubuntu-latest
+    # The release ci.yml runs on, so this job restores CI's Go cache.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     env:
@@ -170,6 +174,14 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install golangci-lint
+        # The version `make lint` looks for. Without the binary, `make lint`
+        # compiles the linter from source.
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+          install-only: true
+
       - name: Open the branch
         run: |
           set -euo pipefail
@@ -182,6 +194,18 @@ jobs:
             echo "::error::The pre-commit hook is not installed (core.hooksPath is '$(git config core.hooksPath)')."
             exit 1
           fi
+
+      - name: Read CI's result on the pull request's head
+        # So the agent does not spend minutes proving what CI has proved.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 \
+            --json status,conclusion,headSha,url \
+            --jq '.[0] // {} | "CI on \(.headSha // "this commit"): \(if .status == "completed" then .conclusion else "no result yet" end) \(.url // "")"' \
+            > /tmp/ci.md
+          cat /tmp/ci.md
 
       - name: Review the pull request
         env:
@@ -269,7 +293,7 @@ jobs:
             echo "---"
             echo ""
             echo "Reviewed by the review workflow — [logs](${RUN_URL}). This run"
-            echo "saw the diff, the standards and the ticket, and nothing else."
+            echo "saw the diff, the standards, the ticket and CI's result, and nothing else."
           } >> /tmp/review-verdict.md
           # Uploads the agent's screenshots and swaps each /tmp/evidence path
           # in the body for its URL. nullglob: none means no --attach.
