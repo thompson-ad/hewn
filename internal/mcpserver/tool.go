@@ -227,10 +227,8 @@ type preview struct {
 // writePlan is what a write tool's plan function decides: what a preview
 // shows, and what the tool's save function needs to store it.
 type writePlan[P any] struct {
-	Record   any
-	Effects  []string
-	Warnings []string
-	ToSave   P
+	preview
+	ToSave P
 }
 
 // previewer previews one write tool from raw arguments.
@@ -256,8 +254,8 @@ func keyOf(args map[string]any) (string, *training.Error) {
 	return key, training.CheckIdempotencyKey(key)
 }
 
-// committed is a write's output: a Committed, or a struct that embeds one.
-type committed interface {
+// writeOutput is a write's output: a Committed, or a struct that embeds one.
+type writeOutput interface {
 	Report(effects, warnings []string)
 	Warn(string)
 }
@@ -269,19 +267,19 @@ type committed interface {
 // Config.ConfirmWithHost is on (confirmWithHost, decision 0057).
 //
 // plan loads what the tool's rule needs and runs the rule; it never writes.
-// save stores a plan and returns the record as stored, with any fields the
-// tool has beside it. A preview is plan in a read transaction. A commit is
-// plan again and then save, inside the write's one transaction, since the
-// data may have changed since the preview (decision 0004); that is also the
-// transaction the key is read and stored in (decision 0056). The commit's
-// mode, effects and warnings are set here, from the plan it ran, over
-// anything save put there.
+// save stores a plan and returns the record, read back where the tool does
+// so, with any fields the tool has beside it. A preview is plan in a read
+// transaction. A commit is plan again and then save, inside the write's one
+// transaction, since the data may have changed since the preview (decision
+// 0004); that is also the transaction the key is read and stored in
+// (decision 0056). The commit's mode, effects and warnings are set here,
+// from the plan it ran, over anything save put there.
 func addWriteTool[In, P, Out any](s *server, t tool, plan func(tx *sqlite.Tx, c call, in In) (writePlan[P], error),
 	save func(tx *sqlite.Tx, c call, in In, p P) (Out, error)) {
 	if t.kind != kindWrite && t.kind != kindWriteDestructive {
 		panic(fmt.Sprintf("mcpserver: write tool %s has a read kind", t.name))
 	}
-	if _, ok := any(new(Out)).(committed); !ok {
+	if _, ok := any(new(Out)).(writeOutput); !ok {
 		panic(fmt.Sprintf("mcpserver: write tool %s's output has no Committed to report on", t.name))
 	}
 	t.description += " " + writeSentence
@@ -303,7 +301,7 @@ func addWriteTool[In, P, Out any](s *server, t tool, plan func(tx *sqlite.Tx, c 
 		if err != nil {
 			return zero, err
 		}
-		any(&out).(committed).Report(p.Effects, p.Warnings)
+		any(&out).(writeOutput).Report(p.Effects, p.Warnings)
 		return out, nil
 	}
 	addTool(s, t, func(ctx context.Context, c call, in In) (Out, error) {
@@ -348,7 +346,7 @@ func addWriteTool[In, P, Out any](s *server, t tool, plan func(tx *sqlite.Tx, c 
 		if err != nil {
 			return preview{}, err
 		}
-		return preview{Record: p.Record, Effects: p.Effects, Warnings: p.Warnings}, nil
+		return p.preview, nil
 	}
 }
 
@@ -388,7 +386,7 @@ func keyedWrite[In, Out any](ctx context.Context, s *server, tool string, c call
 				if err := json.Unmarshal(used.Result, &out); err != nil {
 					return fmt.Errorf("replay %s's result: %w", tool, err)
 				}
-				any(&out).(committed).Warn(training.ReplayWarning(used, key))
+				any(&out).(writeOutput).Warn(training.ReplayWarning(used, key))
 				return nil
 			}
 		}
