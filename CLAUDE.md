@@ -20,7 +20,7 @@ Functional core, imperative shell. Packages are architectural roles; a feature i
 - `internal/mcpserver`: the edge. `addTool` and `addWriteTool`, `preview_write`, the embedded manual, the landing page at `/`.
 - `internal/hewntest` and `internal/acceptance`: the test DSL and the black-box scenarios.
 
-A handler is thin: load snapshot → pure rule → save → shape output. To add or change a tool, use the `add-tool` skill; to check agent behaviour against the manual, `agent-qa`.
+A handler is thin: the rule is in `training`, the SQL in `sqlite`. To add or change a tool, use the `add-tool` skill; to check agent behaviour against the manual, `agent-qa`.
 
 ## Rules the build enforces
 
@@ -69,4 +69,3 @@ Single-context: `GLOSSARY.md` at the root (created when first needed) and decisi
 
 Things that cost a session once and should not cost another. One line each, newest last. Capped at fifteen: prune at every tag.
 - A nil `*training.Error` stored in an `error` is not nil. Return a literal `nil`, never a `*training.Error` variable that may be nil.
-- `make check` fails on `go fix -diff` (modernize: embedded fields in composite literals, and more): run `go fix ./...` before it.

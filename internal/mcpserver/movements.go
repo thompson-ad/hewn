@@ -37,7 +37,7 @@ func (s *server) addMovementTools() {
 			"History stays with the movement whatever it links to. Not for renaming or merging movements.",
 		kind:       kindWrite,
 		idempotent: true,
-	}, s.previewLink, s.linkMovement)
+	}, s.planLink, s.saveLink)
 }
 
 // listMovementsIn is list_movements' input (design §7.4).
@@ -146,37 +146,22 @@ type linkMovementIn struct {
 	LibraryID  *string `json:"library_id" jsonschema:"the library entry to link it to; null unlinks it"`
 }
 
-func (s *server) planLink(tx *sqlite.Tx, userID string, in linkMovementIn) (training.LinkPlan, error) {
-	rows, err := tx.MovementSummaries(userID)
-	if err != nil {
-		return training.LinkPlan{}, err
-	}
-	p, perr := training.PlanLink(in.MovementID, in.LibraryID, rows, s.lib)
-	if perr != nil {
-		return training.LinkPlan{}, perr
-	}
-	return p, nil
-}
-
-func (s *server) previewLink(ctx context.Context, c call, in linkMovementIn) (preview, error) {
-	var p training.LinkPlan
-	err := s.db.Read(ctx, func(tx *sqlite.Tx) (err error) {
-		p, err = s.planLink(tx, c.userID, in)
-		return err
-	})
-	if err != nil {
-		return preview{}, err
-	}
-	return preview{Record: p.Record, Effects: p.Effects, Warnings: p.Warnings}, nil
-}
-
-func (s *server) linkMovement(tx *sqlite.Tx, c call, in linkMovementIn) (training.Committed[training.LinkedMovement], error) {
-	var none training.Committed[training.LinkedMovement]
-	p, err := s.planLink(tx, c.userID, in)
+func (s *server) planLink(tx *sqlite.Tx, c call, in linkMovementIn) (writePlan[training.Movement], error) {
+	var none writePlan[training.Movement]
+	rows, err := tx.MovementSummaries(c.userID)
 	if err != nil {
 		return none, err
 	}
-	if err := tx.LinkMovement(c.userID, p.Movement); err != nil {
+	p, perr := training.PlanLink(in.MovementID, in.LibraryID, rows, s.lib)
+	if perr != nil {
+		return none, perr
+	}
+	return writePlan[training.Movement]{Record: p.Record, Effects: p.Effects, Warnings: p.Warnings, ToSave: p.Movement}, nil
+}
+
+func (s *server) saveLink(tx *sqlite.Tx, c call, in linkMovementIn, m training.Movement) (training.Committed[training.LinkedMovement], error) {
+	var none training.Committed[training.LinkedMovement]
+	if err := tx.LinkMovement(c.userID, m); err != nil {
 		return none, err
 	}
 	rows, err := tx.MovementSummaries(c.userID)
@@ -187,5 +172,5 @@ func (s *server) linkMovement(tx *sqlite.Tx, c call, in linkMovementIn) (trainin
 	if i < 0 {
 		return none, fmt.Errorf("link_movement: movement %s is gone after the update", in.MovementID)
 	}
-	return training.Commit(rows[i].Linked(s.lib), p.Effects, p.Warnings), nil
+	return training.Committed[training.LinkedMovement]{Record: rows[i].Linked(s.lib)}, nil
 }

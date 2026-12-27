@@ -88,7 +88,10 @@ jobs:
   implement:
     # Every other label on every other issue stops here, for free.
     if: github.event.label.name == 'agent:implement'
-    runs-on: ubuntu-latest
+    # The release ci.yml runs on, so this job restores CI's Go cache. GitHub
+    # gives a run started from an issue a read-only cache: it can never save
+    # one of its own.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     env:
@@ -139,6 +142,14 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install golangci-lint
+        # The version `make lint` looks for. Without the binary, `make lint`
+        # compiles the linter from source.
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+          install-only: true
+
       - name: Open the branch
         id: branch
         run: |
@@ -180,6 +191,18 @@ jobs:
                else "" end)
           ' /tmp/ticket.json > /tmp/ticket.md
           cat /tmp/ticket.md
+
+      - name: Read CI's result on the starting commit
+        # So the agent does not spend minutes proving what CI has proved.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 \
+            --json status,conclusion,headSha,url \
+            --jq '.[0] // {} | "CI on \(.headSha // "this commit"): \(if .status == "completed" then .conclusion else "no result yet" end) \(.url // "")"' \
+            > /tmp/ci.md
+          cat /tmp/ci.md
 
       - name: Build the ticket
         env:

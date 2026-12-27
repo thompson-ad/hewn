@@ -121,9 +121,11 @@ func (c *Committed[T]) Warn(w string) {
 	c.Warnings = append(c.Warnings, w)
 }
 
-// Commit is a Committed with non-nil lists.
-func Commit[T any](record T, effects, warnings []string) Committed[T] {
-	return Committed[T]{Mode: "committed", Record: record, Effects: nonNil(effects), Warnings: nonNil(warnings)}
+// Report sets everything in c but its record: the mode, and the effects and
+// warnings of the plan the write ran, as non-nil lists. The write-tool module
+// calls it on every commit, so no tool sets them (design §6).
+func (c *Committed[T]) Report(effects, warnings []string) {
+	c.Mode, c.Effects, c.Warnings = "committed", nonNil(effects), nonNil(warnings)
 }
 
 // PerformanceStatus says how a performance relates to its slot (UX §3,

@@ -1,5 +1,6 @@
-# CI (design §10.7): make check, lint, shellcheck, the unit verified with
-# stubs, and the binary smoke test. One job on the droplet's Ubuntu release.
+# CI (design §10.7): make check, lint, the factory's typecheck, shellcheck, the
+# unit verified with stubs, and the binary smoke test. One job on the droplet's
+# Ubuntu release.
 name: ci
 
 on:
@@ -30,6 +31,16 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: typecheck the factory's scripts
+        run: |
+          npm ci
+          npm run typecheck
 
       - name: shellcheck
         run: shellcheck scripts/*.sh

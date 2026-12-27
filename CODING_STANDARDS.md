@@ -6,8 +6,8 @@ where its link points; if the two disagree, that document is right.
 ## Rules are pure, handlers are thin
 
 A product rule is a pure function in `internal/training`: standard library
-only, no I/O. A handler loads a snapshot, calls the rule, saves, and shapes
-the output. (Design §3, decision 0008.)
+only, no I/O. A handler wires: it holds no rule and no SQL of its own.
+(Design §3, decision 0008.)
 
 ## Inject the clock
 
