@@ -1222,7 +1222,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A19 | §5.3, §7 | An unremembered set (`load: null` plus a note) is accepted. |
 | A20 | §5.3 | Recap bodyweight creates an entry, appears in the session read, and is deleted with the workout. |
 | A21 | §5.3, §7 | `performed_on` defaults to today in the profile timezone (`now` = 23:30 UTC, Pacific/Auckland gives the next day). Backdating works; a future date is invalid. |
-| A22 | §5.3, §6 | Dropped slots still complete the session. A repeat is allowed, with a warning. |
+| A22 | §5.3, §6 | Dropped slots still complete the session. A repeat is allowed, with a warning, and so is a workout against a session that is skipped or before the resume point. |
 | A23 | §5.3 | An inline `{create}` movement exists only after the commit; the preview describes it and creates nothing. A `{name}` that would create a movement under a name the user already has is `conflict` in the preview and the commit. |
 | A24 | §2.4 | `preview_write` writes nothing for every write tool. Row counts (excluding `_litestream_*`) are unchanged. |
 | A25 | §2.4 | The commit echoes the stored record with ids, and `get_workout` returns it identically. |

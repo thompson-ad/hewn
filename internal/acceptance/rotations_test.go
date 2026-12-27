@@ -86,11 +86,14 @@ func TestA50_ARotationRepeatsInPasses(t *testing.T) {
 	}
 
 	// When they do Push in pass 2, then Push again
-	record(1)
+	push, _ := record(1)
 	_, c = record(1)
 	// Then the second Push is a repeat in this pass (and, all being today, a possible duplicate), and Pull is next
-	if len(c.Warnings) == 0 || c.Warnings[0] != "Session 1 is already done in pass 2, so this one is a repeat" {
-		t.Errorf("repeat warnings = %q", c.Warnings)
+	if diff := cmp.Diff([]string{
+		"Session 1 is already done in pass 2, so this one is a repeat",
+		"there are already 2 workouts for Session 1 on 2026-10-12 (the latest " + push + "); this may be a duplicate",
+	}, c.Warnings); diff != "" {
+		t.Errorf("repeat warnings (-want +got):\n%s", diff)
 	}
 	if !slices.Contains(c.Effects, "Repeats Session 1") || at(t, c.Position) != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
 		t.Errorf("repeat effects %q, position %+v", c.Effects, c.Position)

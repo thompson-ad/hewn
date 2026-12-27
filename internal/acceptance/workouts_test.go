@@ -1001,6 +1001,35 @@ func TestA26_UpdateCanMoveAWorkoutToAnotherSession(t *testing.T) {
 	}
 }
 
+func TestA22_AWorkoutForASkippedOrResumedPastSessionWarns(t *testing.T) {
+	t.Parallel()
+	// Given a user who resumed the reference program at Week 1 Day 2, then skipped that session
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.FixtureProgram(t), "resume_at": map[string]any{"week": 1, "day": 2}})
+	if res := aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}); res.IsError {
+		t.Fatal(res.Text)
+	}
+
+	// When they record Week 1 Day 1, from before the resume point
+	before := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Week1Day1().Build()))
+
+	// Then the preview and the commit warn that it already counted
+	want := []string{"Week 1 Day 1 is before the resume point, so it already counted as complete; this workout is a repeat"}
+	if diff := cmp.Diff(want, before.Warnings); diff != "" {
+		t.Errorf("before the resume point: warnings (-want +got):\n%s", diff)
+	}
+
+	// When they record the skipped Week 1 Day 2
+	skipped := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Session(1, 2).Done(1, hewntest.Sets(3, 5, 100)).
+		Dropped(2, "time").Dropped(3, "time").Dropped(4, "time").Dropped(5, "time").Dropped(6, "time").Build()))
+
+	// Then the preview and the commit warn that it is skipped
+	want = []string{"Week 1 Day 2 is marked skipped; the workout is recorded against it all the same and the skip stays"}
+	if diff := cmp.Diff(want, skipped.Warnings); diff != "" {
+		t.Errorf("skipped: warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestA27_ADuplicateWarnsAndDeletingItRecomputesCompletion(t *testing.T) {
 	t.Parallel()
 	// Given a user who recorded Week 1 Day 1 today
