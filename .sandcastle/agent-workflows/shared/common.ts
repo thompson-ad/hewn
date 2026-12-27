@@ -32,5 +32,8 @@ export const claudeAgent = () =>
   sandcastle.claudeCode("claude-opus-5-6", {
     env: {
       CLAUDE_CODE_OAUTH_TOKEN: required("CLAUDE_CODE_OAUTH_TOKEN"),
+      // Characters of Bash output the agent sees. At the default, 30000, one
+      // of the larger files or a normal diff is cut and has to be read again.
+      BASH_MAX_OUTPUT_LENGTH: "100000",
     },
   });
