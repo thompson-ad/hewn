@@ -13,4 +13,5 @@
   - The comment on `skipped_on` in migration `0003` still says today, because migrations are immutable. Design §5.6 has the rule.
   - Skips already stored with an earlier date stay as they are: nothing repairs data outside the tools (decision 0014).
   - A workout keeps the day the user trained as its `performed_on`, even when that falls in an earlier pass.
+  - A workout made after such a skip, but before the local date catches up, is walked before it. In a two-session rotation with Session 1 done on 13 October, skipping Session 2 from Los Angeles finishes pass 1; training Session 1 again that day, 12 October there, then lands in pass 1 as a repeat, so pass 2 stays empty and Session 1 stays next. With the skip dated today that workout counted for pass 2. A workout made after workouts dated ahead already behaves this way; changing it means changing how workouts are ordered.
 - **Links:** design §5.4, §5.6; decisions 0014, 0041; A51.
