@@ -442,22 +442,7 @@ func (s *server) planSkip(tx *sqlite.Tx, c call, in skipSessionIn) (writePlan[tr
 }
 
 func (s *server) saveSkip(tx *sqlite.Tx, c call, _ skipSessionIn, p training.SkipPlan) (skipSessionOut, error) {
-	var err error
-	switch {
-	case p.Repeats && p.Skip:
-		err = tx.RotationSkip(c.userID, p.ProgramID, p.Ordinal, p.Reason, p.SkippedOn, training.Timestamp(c.now))
-	case p.Repeats:
-		for _, id := range p.SkipIDs {
-			if err = tx.RotationUnskip(c.userID, id); err != nil {
-				break
-			}
-		}
-	case p.Skip:
-		err = tx.Skip(c.userID, p.ProgramID, p.Ordinal, p.Reason, training.Timestamp(c.now))
-	default:
-		err = tx.Unskip(c.userID, p.ProgramID, p.Ordinal)
-	}
-	if err != nil {
+	if err := tx.SaveSkip(c.userID, p, training.Timestamp(c.now)); err != nil {
 		return skipSessionOut{}, err
 	}
 	// The position is read back as stored, as the workout writes' echo is.

@@ -86,11 +86,14 @@ func TestA50_ARotationRepeatsInPasses(t *testing.T) {
 	}
 
 	// When they do Push in pass 2, then Push again
-	record(1)
+	push, _ := record(1)
 	_, c = record(1)
 	// Then the second Push is a repeat in this pass (and, all being today, a possible duplicate), and Pull is next
-	if len(c.Warnings) == 0 || c.Warnings[0] != "Session 1 is already done in pass 2, so this one is a repeat" {
-		t.Errorf("repeat warnings = %q", c.Warnings)
+	if diff := cmp.Diff([]string{
+		"Session 1 is already done in pass 2, so this one is a repeat",
+		"there are already 2 workouts for Session 1 on 2026-10-12 (the latest " + push + "); this may be a duplicate",
+	}, c.Warnings); diff != "" {
+		t.Errorf("repeat warnings (-want +got):\n%s", diff)
 	}
 	if !slices.Contains(c.Effects, "Repeats Session 1") || at(t, c.Position) != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
 		t.Errorf("repeat effects %q, position %+v", c.Effects, c.Position)
@@ -137,6 +140,42 @@ func TestA50_ABackdatedWorkoutLandsInItsDatesPass(t *testing.T) {
 	// so the second Push is pass 2's, and Pull is next
 	if got := at(t, c.Position); got != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
 		t.Errorf("after the backdated Pull: %+v", got)
+	}
+}
+
+func TestA50_ACorrectionCanFinishARotationsPass(t *testing.T) {
+	t.Parallel()
+	// Given a user on Push, Pull, Legs who finished pass 1, and in pass 2 did Push and Pull, then recorded Legs as Pull by mistake
+	clk := &clock{t: time.Date(2026, 10, 15, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+	recap := func(ordinal int) *hewntest.WorkoutBuilder {
+		return hewntest.Workout().Ordinal(ordinal).Done(1, hewntest.Sets(3, 8, 60))
+	}
+	var last hewntest.Recorded
+	for _, ordinal := range []int{1, 2, 3, 1, 2, 2} {
+		last = aaron.RecordWorkout(t, recap(ordinal).Build())
+		clk.advance(24 * time.Hour)
+	}
+	if got := at(t, committedWorkout(t, last).Position); got != (rotationAt{Next: 3, Pass: 2, Completed: 2}) {
+		t.Fatalf("before the correction: %+v", got)
+	}
+
+	// When they correct the last one to Legs
+	c := committedWorkout(t, aaron.UpdateWorkout(t, last.ID, recap(3).Build()))
+
+	// Then the preview and the commit say it completes Legs, which with pass 2's Push and Pull starts pass 3
+	want := []string{
+		"Updates workout " + last.ID + ": Session 3 on 2026-10-20 at Home",
+		"Moves it from Session 2 to Session 3",
+		"Completes Session 3",
+		"Starts pass 3: next session becomes Session 1",
+	}
+	if diff := cmp.Diff(want, c.Effects); diff != "" || len(c.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, c.Warnings)
+	}
+	if got := at(t, c.Position); got != (rotationAt{Next: 1, Pass: 3, Completed: 0}) {
+		t.Errorf("after the correction: %+v", got)
 	}
 }
 
@@ -328,6 +367,55 @@ func TestA51_UnskippingTheSkipThatFinishedAPassReturnsToIt(t *testing.T) {
 		t.Errorf("after the unskip: %+v", unskipped)
 	}
 	if diff := cmp.Diff([]string{"Unskips Session 1", "Returns to pass 1: next session becomes Session 1"}, unskipped.Effects); diff != "" {
+		t.Errorf("unskip effects (-want +got):\n%s", diff)
+	}
+}
+
+func TestA51_ASkipAfterTheTimezoneMovesWestCountsForTheCurrentPass(t *testing.T) {
+	t.Parallel()
+	// Given a user who finished pass 1 of Push, Pull, Legs on 13 October in UTC
+	clk := &clock{t: time.Date(2026, 10, 13, 3, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": pushPullLegs().Markdown()})
+	for ordinal := 1; ordinal <= 3; ordinal++ {
+		clk.advance(time.Minute)
+		aaron.RecordWorkout(t, hewntest.Workout().Ordinal(ordinal).On("2026-10-13").Done(1, hewntest.Sets(3, 8, 60)).Build())
+	}
+	// And who then moved to Los Angeles, where today is still 12 October
+	decode(t, aaron.Call(t, "update_profile", map[string]any{"mode": "append", "timezone": "America/Los_Angeles"}), &profileCommitted{})
+	skip := func(skipped bool) hewntest.Result {
+		clk.advance(time.Minute)
+		return aaron.Call(t, "skip_session", map[string]any{"session": map[string]any{"ordinal": 1}, "skipped": skipped})
+	}
+
+	// When they skip Push
+	var skipped skipCommitted
+	decode(t, skip(true), &skipped)
+	// Then the skip counts for pass 2, and Pull is next
+	if got := at(t, skipped.Position); got != (rotationAt{Next: 2, Pass: 2, Completed: 1}) {
+		t.Errorf("after the skip: %+v", got)
+	}
+	if diff := cmp.Diff([]string{"Skips Session 1", "Next session becomes Session 2"}, skipped.Effects); diff != "" {
+		t.Errorf("skip effects (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"skipped", "pending", "pending"}, statuses(t, aaron)); diff != "" {
+		t.Errorf("pass 2 statuses (-want +got):\n%s", diff)
+	}
+
+	// When they skip it again
+	// Then it is a conflict
+	if res := skip(true); !res.IsError || !strings.HasPrefix(res.Text, "conflict: session: Session 1 is already skipped this pass") {
+		t.Errorf("second skip = %+v", res)
+	}
+
+	// When they change their mind and unskip it
+	var unskipped skipCommitted
+	decode(t, skip(false), &unskipped)
+	// Then Push is pending, and next again, still in pass 2
+	if got := at(t, unskipped.Position); got != (rotationAt{Next: 1, Pass: 2, Completed: 0}) || unskipped.Record.Status != "pending" {
+		t.Errorf("after the unskip: %+v, status %s", got, unskipped.Record.Status)
+	}
+	if diff := cmp.Diff([]string{"Unskips Session 1", "Next session becomes Session 1"}, unskipped.Effects); diff != "" {
 		t.Errorf("unskip effects (-want +got):\n%s", diff)
 	}
 }
