@@ -15,7 +15,7 @@ import (
 // It keeps w's kind, its program, its date unless the recap gives one, and its
 // id and created_at, which order a rotation's events on one date.
 func planCorrection(r Recap, w StoredWorkout, lib *Library, now time.Time) (WorkoutPlan, *Error) {
-	if err := keepsKind(w, r.In.Session); err != nil {
+	if err := checkKind(w, r.In.Session); err != nil {
 		return WorkoutPlan{}, err
 	}
 	if err := r.checkProgram(); err != nil {
@@ -36,7 +36,7 @@ func planCorrection(r Recap, w StoredWorkout, lib *Library, now time.Time) (Work
 		return WorkoutPlan{}, err
 	}
 
-	stored := r.program()
+	stored := r.activeProgram()
 	after := stored.recorded(a.session.Ordinal, d.workout.PerformedOn, Timestamp(now), &w)
 	at := a.lands(stored.recorded(0, "", "", &w), after, w.ID) // w hasn't already done its own session
 
@@ -45,9 +45,9 @@ func planCorrection(r Recap, w StoredWorkout, lib *Library, now time.Time) (Work
 	return r.plan(d, effects, r.warnings(d, at, w.ID, w.PerformedOn, now), after), nil
 }
 
-// keepsKind checks that a correction of w keeps its kind: a one-off stays a
+// checkKind checks that a correction of w keeps its kind: a one-off stays a
 // one-off, and a workout against a session keeps answering one.
-func keepsKind(w StoredWorkout, session *SessionRef) *Error {
+func checkKind(w StoredWorkout, session *SessionRef) *Error {
 	switch {
 	case w.Session == nil && session != nil:
 		return Invalid("session", fmt.Sprintf("workout %s is a one-off, so it can't answer a session", w.ID)).

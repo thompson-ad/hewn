@@ -234,7 +234,7 @@ func planNewWorkout(r Recap, lib *Library, now time.Time) (WorkoutPlan, *Error) 
 	}
 
 	w := d.workout
-	before := r.program()
+	before := r.activeProgram()
 	after := before.recorded(a.session.Ordinal, w.PerformedOn, Timestamp(now), nil)
 	at := a.lands(before, after, plannedID)
 
@@ -295,8 +295,8 @@ func (r Recap) answers() (answer, *Error) {
 	return answer{session: s, label: SessionLabel(s.SessionOut), slots: r.Program.Slots[s.Ordinal]}, nil
 }
 
-// program is the recap's program; the zero program when it has none.
-func (r Recap) program() ActiveProgram {
+// activeProgram is the recap's program; the zero program when it has none.
+func (r Recap) activeProgram() ActiveProgram {
 	if r.Program == nil {
 		return ActiveProgram{}
 	}
