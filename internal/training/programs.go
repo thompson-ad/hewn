@@ -248,7 +248,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	var counts ResolvedCounts
 	for i, n := range names {
 		field := "markdown"
-		res, err := planned.settle(refs[i].ref, refs[i].defaults)
+		res, err := planned.settle(refs[i])
 		if j, ok := resolutionFor[n.key]; ok {
 			field = fmt.Sprintf("resolutions[%d]", j)
 			if err != nil {
@@ -256,8 +256,8 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 			}
 			if res.Status == ResolvedUnresolved {
 				return ProgramImport{}, Invalid(field+".movement.name",
-					fmt.Sprintf("%q matches none of your movements and no library entry", req.Resolutions[j].Movement.Name)).
-					WithHint(unmatchedHint(req.Resolutions[j].Movement.Name, ms, lib))
+					fmt.Sprintf("%q matches none of your movements and no library entry", refs[i].ref.Name)).
+					WithHint(unmatchedHint(refs[i].ref.Name, ms, lib))
 			}
 			if owner, aliased := ms.Aliases[n.key]; aliased && (res.Planned() || res.Movement.ID != owner) {
 				m, _ := ms.byID(owner)

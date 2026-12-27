@@ -21,18 +21,18 @@ func (t MovementTarget) StoredID(created []string) string {
 
 // plannedMovements are the movements one write will create, and what each
 // reference in that write means given them (design §5.1, decision 0067). It
-// knows every creation before it settles a name, so where in the write a
-// name comes doesn't matter.
+// knows every {create}, and every movement created by default, before it
+// settles a name, so where in the write a name comes doesn't matter.
 type plannedMovements struct {
 	ms     Movements
 	lib    *Library
 	byName map[string]plannedMovement // Key(name) → what a {name} finds, before the library
 	create []Movement                 // what the settled references create, in the order first settled
-	index  map[string]int             // Key(name) → index into create
+	shared map[string]int             // Key(name) → index into create
 }
 
 type plannedMovement struct {
-	Movement
+	Resolution
 	byDefault bool // created for a name that matches nothing, not by a {create}
 }
 
@@ -50,50 +50,51 @@ type settledRef struct {
 	ByDefault bool // the planned movement is one created for a name that matches nothing
 }
 
-// planMovements finds every movement refs create. A reference that is
-// itself wrong creates nothing here: settle returns its error, in the
-// caller's order.
+// planMovements finds the movements refs create, by a {create} or by default.
+// A reference that is itself wrong creates nothing here: settle returns its
+// error, in the caller's order.
 func planMovements(refs []writeRef, ms Movements, lib *Library) *plannedMovements {
-	p := &plannedMovements{ms: ms, lib: lib, byName: map[string]plannedMovement{}, index: map[string]int{}}
-	add := func(create MovementCreate, defaults CreateDefaults, byDefault bool) {
-		res, err := Resolve(MovementRef{Create: &create}, ms, lib, defaults)
+	p := &plannedMovements{ms: ms, lib: lib, byName: map[string]plannedMovement{}, shared: map[string]int{}}
+	add := func(ref MovementRef, defaults CreateDefaults, byDefault bool) {
+		res, err := Resolve(ref, ms, lib, defaults)
 		if err != nil || !res.Planned() {
 			return
 		}
-		if k := Key(res.Movement.Name); p.byName[k].Name == "" { // a different second one is a clash when it is settled
-			p.byName[k] = plannedMovement{res.Movement, byDefault}
+		k := Key(res.Movement.Name)
+		if _, dup := p.byName[k]; !dup { // a different second one is a clash when it is settled
+			p.byName[k] = plannedMovement{res, byDefault}
 		}
 	}
 	for _, r := range refs {
 		if r.ref.Create != nil {
-			add(*r.ref.Create, r.defaults, false)
+			add(r.ref, r.defaults, false)
 		}
 	}
 	// A name matches nothing only once every {create} is known.
 	for _, r := range refs {
-		if !r.orCreate || p.byName[Key(r.ref.Name)].Name != "" {
+		if _, planned := p.byName[Key(r.ref.Name)]; planned || !r.orCreate {
 			continue
 		}
 		if res, err := Resolve(r.ref, ms, lib, CreateDefaults{}); err == nil && res.Status == ResolvedUnresolved {
-			add(MovementCreate{}, r.defaults, true)
+			add(MovementRef{Create: &MovementCreate{}}, r.defaults, true)
 		}
 	}
 	return p
 }
 
-// settle says what ref means: the user's movement, a planned one, or the
-// library's entry, in that order for a {name}. Every reference to a planned
-// movement shares it. The caller words what settle leaves to it: the
-// statuses unresolved, name_used and clash.
-func (p *plannedMovements) settle(ref MovementRef, defaults CreateDefaults) (settledRef, *Error) {
+// settle says what r, one of the references p was planned from, means: the
+// user's movement, a planned one, or the library's entry, in that order for a
+// {name}. Every reference to a planned movement shares it. The caller words
+// what settle leaves to it: the statuses unresolved, name_used and clash.
+func (p *plannedMovements) settle(r writeRef) (settledRef, *Error) {
 	var s settledRef
 	// A planned movement never has a name the user's movements have, so
 	// finding it first can't hide one of theirs.
-	if m, ok := p.byName[Key(ref.Name)]; ok && ref == (MovementRef{Name: ref.Name}) {
-		s.Resolution, s.ByDefault = Resolution{Status: plannedStatus(m.Movement), Movement: m.Movement}, m.byDefault
+	if m, ok := p.byName[Key(r.ref.Name)]; ok && r.ref == (MovementRef{Name: r.ref.Name}) {
+		s.Resolution, s.ByDefault = m.Resolution, m.byDefault
 	} else {
 		var err *Error
-		if s.Resolution, err = Resolve(ref, p.ms, p.lib, defaults); err != nil {
+		if s.Resolution, err = Resolve(r.ref, p.ms, p.lib, r.defaults); err != nil {
 			return settledRef{}, err
 		}
 	}
@@ -102,11 +103,11 @@ func (p *plannedMovements) settle(ref MovementRef, defaults CreateDefaults) (set
 		return s, nil
 	}
 	k := Key(s.Movement.Name)
-	i, shared := p.index[k]
+	i, shared := p.shared[k]
 	switch {
 	case !shared:
 		i = len(p.create)
-		p.index[k] = i
+		p.shared[k] = i
 		p.create = append(p.create, s.Movement)
 	case p.create[i] != s.Movement:
 		s.Status = ResolvedClash
@@ -114,13 +115,6 @@ func (p *plannedMovements) settle(ref MovementRef, defaults CreateDefaults) (set
 	}
 	s.Target = MovementTarget{New: i}
 	return s, nil
-}
-
-func plannedStatus(m Movement) ResolveStatus {
-	if m.LibraryID != "" {
-		return ResolvedLibraryNew
-	}
-	return ResolvedUnlinkedNew
 }
 
 // checkAliases refuses aliases that would claim one key twice, between them

@@ -72,7 +72,8 @@ func (m Movement) Brief(lib *Library) MovementBrief {
 }
 
 // MovementRef names a movement in an input: exactly one of an id, a name
-// that resolves by alias or library, or a movement to create.
+// that resolves by alias, by a movement the write creates or by library, or a
+// movement to create.
 type MovementRef struct {
 	ID     string          `json:"id,omitzero" jsonschema:"one of the user's movement ids (mov_…)"`
 	Name   string          `json:"name,omitzero" jsonschema:"a name: matched against the user's aliases, then the movements this write creates, then the library"`

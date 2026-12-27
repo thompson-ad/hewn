@@ -181,6 +181,35 @@ func TestPlanWorkoutNamesFindPlannedMovements(t *testing.T) {
 	}
 }
 
+// A creation that is itself an error plans nothing, so the name before it is
+// still the first error.
+func TestAMalformedCreationPlansNothing(t *testing.T) {
+	t.Parallel()
+	name := MovementRef{Name: "Sled Push"}
+	create := &MovementCreate{Name: "Sled Push", RepUnit: Reps, Laterality: Bilateral}
+	tests := []struct {
+		name string
+		ref  MovementRef
+	}{
+		{"a name and a create", MovementRef{Name: "Sled Push", Create: create}},
+		{"an id and a create", MovementRef{ID: "mov_x", Create: create}},
+		{"a create without its unit", MovementRef{Create: &MovementCreate{Name: "Sled Push", Laterality: Bilateral}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := planWorkoutErr(t, Recap{Profile: DefaultProfile("2026-10-01T00:00:00Z"), In: WorkoutIn{Gym: "Home", Performances: []PerformanceIn{
+				{Status: Added, Movement: &name, Sets: []SetIn{{Value: 10}}},
+				{Status: Added, Movement: &tt.ref, Sets: []SetIn{{Value: 8}}},
+			}}})
+			want := `invalid_input: performances[0].movement.name: "Sled Push" matches none of your movements and no library entry`
+			if !strings.HasPrefix(got, want) {
+				t.Errorf("error\n got %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
 func TestMovementTargetStoredID(t *testing.T) {
 	t.Parallel()
 	created := []string{"mov_a", "mov_b"}

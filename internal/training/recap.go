@@ -1033,7 +1033,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 // resolve settles a performed movement (design §5.1). An unresolved name is
 // an error in a recap. Error fields are relative to the performance.
 func (p *recapPlanner) resolve(ref MovementRef) (Movement, MovementTarget, *Error) {
-	res, err := p.movements.settle(ref, CreateDefaults{})
+	res, err := p.movements.settle(writeRef{ref: ref})
 	if err != nil {
 		return Movement{}, MovementTarget{}, err.Under("movement")
 	}
