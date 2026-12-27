@@ -53,6 +53,19 @@ const (
 // MeasureUnits lists every MeasureUnit, in the order schemas show them.
 var MeasureUnits = []MeasureUnit{Reps, Seconds}
 
+// DistanceUnit is the unit of how far a set went: "m", "km" or "mi".
+type DistanceUnit string
+
+// The distance units.
+const (
+	Metres     DistanceUnit = "m"
+	Kilometres DistanceUnit = "km"
+	Miles      DistanceUnit = "mi"
+)
+
+// DistanceUnits lists every DistanceUnit, in the order schemas show them.
+var DistanceUnits = []DistanceUnit{Metres, Kilometres, Miles}
+
 // Laterality says whether a movement is done one side at a time.
 type Laterality string
 
@@ -177,23 +190,27 @@ var Sides = []Side{Left, Right, None}
 
 // SetIn is one set as a recap gives it.
 type SetIn struct {
-	Side     Side        `json:"side,omitzero" jsonschema:"left or right for a unilateral movement (required there); none or omitted otherwise"`
-	Value    float64     `json:"value" jsonschema:"reps or seconds actually done: whole reps 0–1000, or seconds 0–7200"`
-	Unit     MeasureUnit `json:"unit,omitzero" jsonschema:"what value counts; defaults to the movement's rep_unit and must equal it"`
-	Load     *float64    `json:"load,omitzero" jsonschema:"external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); omitted or null when not recorded, 0 unloaded, negative assisted"`
-	LoadUnit LoadUnit    `json:"load_unit,omitzero" jsonschema:"the load's unit; defaults to the profile's units; only with a load"`
-	Notes    string      `json:"notes,omitzero" jsonschema:"anything about this set, such as why its load is unknown"`
+	Side         Side         `json:"side,omitzero" jsonschema:"left or right for a unilateral movement (required there); none or omitted otherwise"`
+	Value        float64      `json:"value" jsonschema:"reps or seconds actually done: whole reps 0–1000, or seconds 0–7200"`
+	Unit         MeasureUnit  `json:"unit,omitzero" jsonschema:"what value counts; defaults to the movement's rep_unit and must equal it"`
+	Load         *float64     `json:"load,omitzero" jsonschema:"external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); omitted or null when not recorded, 0 unloaded, negative assisted"`
+	LoadUnit     LoadUnit     `json:"load_unit,omitzero" jsonschema:"the load's unit; defaults to the profile's units; only with a load"`
+	Distance     *float64     `json:"distance,omitzero" jsonschema:"how far the set went, in distance_unit: 0 or more, at most 1,000 km (1,000,000 m or 620 mi); stored as given, whatever the set counts; omitted or null when not recorded"`
+	DistanceUnit DistanceUnit `json:"distance_unit,omitzero" jsonschema:"the distance's unit, which has no default: required with a distance, and only with one"`
+	Notes        string       `json:"notes,omitzero" jsonschema:"anything about this set, such as why its load is unknown"`
 }
 
 // SetOut is one set as stored and echoed.
 type SetOut struct {
-	Position int         `json:"position" jsonschema:"the set's place in the performance, from 1"`
-	Side     Side        `json:"side" jsonschema:"left or right for a unilateral movement, none otherwise"`
-	Value    float64     `json:"value" jsonschema:"reps or seconds actually done"`
-	Unit     MeasureUnit `json:"unit" jsonschema:"what value counts"`
-	Load     *float64    `json:"load" jsonschema:"external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted"`
-	LoadUnit *LoadUnit   `json:"load_unit" jsonschema:"the load's unit; null when there is no load"`
-	Notes    *string     `json:"notes" jsonschema:"the set's note; null when none"`
+	Position     int           `json:"position" jsonschema:"the set's place in the performance, from 1"`
+	Side         Side          `json:"side" jsonschema:"left or right for a unilateral movement, none otherwise"`
+	Value        float64       `json:"value" jsonschema:"reps or seconds actually done"`
+	Unit         MeasureUnit   `json:"unit" jsonschema:"what value counts"`
+	Load         *float64      `json:"load" jsonschema:"external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted"`
+	LoadUnit     *LoadUnit     `json:"load_unit" jsonschema:"the load's unit; null when there is no load"`
+	Distance     *float64      `json:"distance" jsonschema:"how far the set went, in distance_unit, as it was given; null when not recorded"`
+	DistanceUnit *DistanceUnit `json:"distance_unit" jsonschema:"the distance's unit; null when there is no distance"`
+	Notes        *string       `json:"notes" jsonschema:"the set's note; null when none"`
 }
 
 // PerformanceIn is one movement done, swapped, dropped or added in a recap.

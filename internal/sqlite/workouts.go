@@ -237,13 +237,17 @@ func (tx *Tx) insertWorkoutBody(userID, workoutID string, plan training.WorkoutP
 			if s.LoadUnit != nil {
 				loadUnit = string(*s.LoadUnit)
 			}
+			var distanceUnit any
+			if s.DistanceUnit != nil {
+				distanceUnit = string(*s.DistanceUnit)
+			}
 			var notes any
 			if s.Notes != nil {
 				notes = *s.Notes
 			}
-			if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sets (id, performance_id, position, side, value, unit, load, load_unit, notes)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, training.NewID(training.KindSet), pid, s.Position, string(s.Side), s.Value, string(s.Unit),
-				s.Load, loadUnit, notes); err != nil {
+			if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sets (id, performance_id, position, side, value, unit, load, load_unit, distance, distance_unit, notes)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, training.NewID(training.KindSet), pid, s.Position, string(s.Side), s.Value, string(s.Unit),
+				s.Load, loadUnit, s.Distance, distanceUnit, notes); err != nil {
 				return fmt.Errorf("insert set: %w", err)
 			}
 		}
@@ -339,7 +343,7 @@ func (tx *Tx) performances(userID, workoutID string) ([]training.StoredPerforman
 		return nil, err
 	}
 
-	sets, err := tx.tx.QueryContext(tx.ctx, `SELECT s.performance_id, s.position, s.side, s.value, s.unit, s.load, s.load_unit, s.notes
+	sets, err := tx.tx.QueryContext(tx.ctx, `SELECT s.performance_id, s.position, s.side, s.value, s.unit, s.load, s.load_unit, s.distance, s.distance_unit, s.notes
 		FROM sets s JOIN performances p ON p.id = s.performance_id JOIN workouts w ON w.id = p.workout_id
 		WHERE w.user_id = ? AND w.id = ?
 		ORDER BY p.position, s.position`, userID, workoutID)
@@ -349,12 +353,12 @@ func (tx *Tx) performances(userID, workoutID string) ([]training.StoredPerforman
 	defer func() { _ = sets.Close() }()
 	for sets.Next() {
 		var (
-			pid, side, unit string
-			s               training.SetOut
-			load            sql.NullFloat64
-			loadUnit, notes sql.NullString
+			pid, side, unit               string
+			s                             training.SetOut
+			load, distance                sql.NullFloat64
+			loadUnit, distanceUnit, notes sql.NullString
 		)
-		if err := sets.Scan(&pid, &s.Position, &side, &s.Value, &unit, &load, &loadUnit, &notes); err != nil {
+		if err := sets.Scan(&pid, &s.Position, &side, &s.Value, &unit, &load, &loadUnit, &distance, &distanceUnit, &notes); err != nil {
 			return nil, err
 		}
 		s.Side, s.Unit, s.Notes = training.Side(side), training.MeasureUnit(unit), nullString(notes)
@@ -363,6 +367,12 @@ func (tx *Tx) performances(userID, workoutID string) ([]training.StoredPerforman
 		}
 		if loadUnit.Valid {
 			s.LoadUnit = new(training.LoadUnit(loadUnit.String))
+		}
+		if distance.Valid {
+			s.Distance = new(distance.Float64)
+		}
+		if distanceUnit.Valid {
+			s.DistanceUnit = new(training.DistanceUnit(distanceUnit.String))
 		}
 		i := index[pid]
 		out[i].Sets = append(out[i].Sets, s)

@@ -134,7 +134,7 @@ CREATE TABLE sets (
   unit           TEXT NOT NULL,                -- measure unit (UX §9): 'reps' | 'seconds' today
   load           REAL,                         -- external load: NULL not recorded, 0 unloaded, <0 assisted
   load_unit      TEXT,                         -- 'kg' | 'lb'; NULL iff load IS NULL
-  notes          TEXT,
+  notes          TEXT, distance REAL CHECK (distance >= 0), distance_unit TEXT CHECK ((distance IS NULL) = (distance_unit IS NULL)),
   UNIQUE (performance_id, position),
   CHECK ((load IS NULL) = (load_unit IS NULL))
 ) STRICT
