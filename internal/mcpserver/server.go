@@ -1,6 +1,7 @@
 // Package mcpserver is Hewn's edge: the HTTP routes, the MCP server and
-// every tool handler. A handler is thin: db.Read or db.Write → load →
-// a pure rule from training → save → shape the output.
+// every tool handler. A handler is thin: db.Read → load → a pure rule
+// from training → shape the output. A write is a plan (load → rule) and a
+// save, which addWriteTool runs in the write's one transaction.
 //
 // It receives its token verifier as an auth.TokenVerifier and never imports
 // authn (enforced by internal/arch); cmd wires the two together.
