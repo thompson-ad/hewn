@@ -24,7 +24,7 @@
   - A ride's history, corrections, skips and swaps work as a lift's do, with nothing new to learn or to maintain.
   - A distance keeps the unit it was given in: a rower reads metres and a bike kilometres, so there is no default. Hewn never converts or totals, so comparing 5 km with 3 miles is the agent's work.
   - Hewn can't say whether mobility was done, and can't hold a distance goal or a pace as data.
-  - Prescribed and recorded time share one ceiling, 43,200 seconds (12 hours). A distance over 1,000 km (1,000,000 m, 620 mi) is refused as a runaway value, in the style of 0044, with no warning tier below it.
+  - Prescribed and recorded time share one ceiling, 43,200 seconds (12 hours). A distance over its unit's limit (1,000,000 m, 1,000 km or 620 mi, compared as given) is refused as a runaway value, in the style of 0044, with no warning tier below it.
   - Every contract change is an optional input, an added output field or a widened bound, and both migrations only add nullable columns (roadmap §3).
   - This record and the design sections it names were written before the code, as the contract its tickets build against. The manual's text (design §8), the library's cardio entries (§5.8) and the acceptance rows (§11.2) change with the tickets that build them.
 - **Links:** issue #61; `GLOSSARY.md`; UX §1, §3, §5.1–§5.3, §5.8, §7–§10; design §4, §5.2, §5.5, §7.3, §7.4; roadmap §3, §5, §6; decisions 0032, 0036, 0038, 0044, 0066.
