@@ -30,7 +30,8 @@ func CheckQuery(query string) *Error {
 // either may read as one ("pull down" matches "Lat Pulldown"), so a
 // novice's "squats", "dumbbell curl" or "lat pull down" finds the library's
 // name (decision 0063). The query is tried as typed and in the library's words
-// for it (readings), so another reading only adds matches. A query with no words (CheckQuery) matches anything.
+// for it (readings), so another reading only adds matches. A query with no
+// words (CheckQuery) matches anything.
 func MatchesQuery(query string, names ...string) bool {
 	qs := readings(query)
 	if len(qs[0]) == 0 {

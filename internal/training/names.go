@@ -269,9 +269,9 @@ func listMovements(ms []Movement) string {
 // Closest is what a name that matches nothing most likely means (decision
 // 0063): up to three of the user's movements, by name or alias, then up to
 // three library entries, each sharing more than half the words of the name, or
-// of another of its readings, as MatchesQuery reads them. Each list is ranked by the words shared, then the
-// fewest words, then by name. A library entry one of the listed movements
-// links to is that movement, so it isn't listed again.
+// of another of its readings, as MatchesQuery reads them. Each list is ranked
+// by the words shared, then the fewest words, then by name. A library entry one
+// of the listed movements links to is that movement, so it isn't listed again.
 func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries []LibraryMovement) {
 	qs := readings(name)
 	if len(qs[0]) == 0 {
