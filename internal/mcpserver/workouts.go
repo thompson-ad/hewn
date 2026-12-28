@@ -13,9 +13,9 @@ func (s *server) addWorkoutTools() {
 		name:  "record_workout",
 		title: "Record a workout",
 		description: "Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout " +
-			"that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. " +
+			"that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason if one was given) plus any added work. " +
 			"A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds, with external load and distance where recorded, " +
-			"left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. " +
+			"left and right sets for unilateral movements; work done without its numbers has no sets. Warm-ups are not recorded; RPE and RIR belong in notes. " +
 			"Not for choosing loads or writing programs.",
 		kind: kindWrite,
 	}, s.planRecord, s.saveRecord)

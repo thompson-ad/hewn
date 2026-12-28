@@ -245,8 +245,8 @@ func TestA17_SwappedDroppedAndAddedFollowTheirRules(t *testing.T) {
 		w    *hewntest.WorkoutBuilder
 		want string
 	}{
-		"swapped without a reason": {hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "status": "swapped", "movement": map[string]any{"name": "Chin Up"}, "sets": []any{map[string]any{"value": 8}}}),
-			"invalid_input: performances[0].reason: a swapped performance needs a reason"},
+		"done with a reason": {hewntest.Week1Day1().Perf(map[string]any{"slot": 1, "status": "done", "reason": "time", "sets": []any{map[string]any{"value": 8}}}),
+			"invalid_input: performances[0].reason: a done performance has no reason"},
 		"swapped for the slot's own movement": {hewntest.Week1Day1().Swapped(1, hewntest.Movement().Name("Pull Up"), "other", hewntest.Sets(3, 8, 0)),
 			"invalid_input: performances[0].movement: Pull Up is slot 1's own movement"},
 		"dropped with sets": {hewntest.Week1Day1().Perf(map[string]any{"slot": 5, "status": "dropped", "reason": "time", "sets": []any{map[string]any{"value": 8}}}),
@@ -2568,5 +2568,203 @@ func TestA88_ASetLastsUpTo12Hours(t *testing.T) {
 	}
 	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA92_ASwapOrADropNeedsNoReason(t *testing.T) {
+	t.Parallel()
+	// Given a user at the start of the reference program
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportFixtureProgram(t)
+
+	// When their recap swaps the pull-up and drops the face pulls, and they never said why
+	recap := func() *hewntest.WorkoutBuilder {
+		return hewntest.Week1Day1().
+			Swapped(1, hewntest.Movement().Name("Chin Up"), "", hewntest.Holds(3, 8)).
+			Dropped(5, "")
+	}
+	rec := aaron.RecordWorkout(t, recap().Build())
+	c := committedWorkout(t, rec)
+
+	// Then both are stored with a null reason, and the effects give none
+	for _, i := range []int{0, 4} {
+		if p := c.Record.Performances[i]; p.Reason != nil {
+			t.Errorf("performance %d (%s) has reason %q, want null", i, p.Status, *p.Reason)
+		}
+	}
+	want := []string{
+		"Records Week 1 Day 1 on " + c.Record.PerformedOn + " at Home",
+		"Completes Week 1 Day 1",
+		"Swaps slot 1 Pull Up for Chin Up",
+		"Drops slot 5 Cable Face Pulls",
+		"Next session becomes Week 1 Day 2",
+	}
+	if diff := cmp.Diff(want, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// And the history says what the swap replaced, with no reason
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Chin Up"}, &prog)
+	if len(prog.Performances) != 1 || prog.Performances[0].Reason != nil || prog.Performances[0].Prescribed == nil || prog.Performances[0].Prescribed.Name != "Pull Up" {
+		t.Errorf("progression = %+v, want one swap for Pull Up with no reason", prog.Performances)
+	}
+
+	// When a correction adds the reasons, then its effects say so
+	header := "Updates workout " + rec.ID + ": Week 1 Day 1 on " + c.Record.PerformedOn + " at Home"
+	added := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, hewntest.Week1Day1().
+		Swapped(1, hewntest.Movement().Name("Chin Up"), "equipment_busy", hewntest.Holds(3, 8)).Dropped(5, "time").Build()))
+	want = []string{
+		header,
+		"Changes slot 1 Pull Up: swapped for Chin Up → swapped for Chin Up (equipment_busy)",
+		"Changes slot 5 Cable Face Pulls: dropped → dropped (time)",
+	}
+	if diff := cmp.Diff(want, added.Effects); diff != "" {
+		t.Errorf("reasons added (-want +got):\n%s", diff)
+	}
+
+	// And when another removes them, it says that
+	removed := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, recap().Build()))
+	want = []string{
+		header,
+		"Changes slot 1 Pull Up: swapped for Chin Up (equipment_busy) → swapped for Chin Up",
+		"Changes slot 5 Cable Face Pulls: dropped (time) → dropped",
+	}
+	if diff := cmp.Diff(want, removed.Effects); diff != "" {
+		t.Errorf("reasons removed (-want +got):\n%s", diff)
+	}
+}
+
+// setCounts is how many sets each performance has, newest first.
+func setCounts(ps []pastPerformance) []int {
+	out := []int{}
+	for _, p := range ps {
+		out = append(out, len(p.Sets))
+	}
+	return out
+}
+
+func TestA93_WorkDoneWithoutItsNumbersIsStoredAsDone(t *testing.T) {
+	t.Parallel()
+	// Given a user who did a rotation's session on Monday, with numbers for the bench, the chin-up and the plank
+	clk := &clock{t: time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)}
+	aaron := hewntest.Start(t, hewntest.WithClock(clk.now)).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": "# Push\n\n## Day 1\n\n| Exercise | Sets × Reps |\n|---|---|\n" +
+		"| Flat BB Bench Press | 3 × 8–10 |\n| Pull Up | 3 × 5–8 |\n| Chin Up | 3 × 5–8 |\n| Plank | 2 × 30–60 s |\n"})
+	aaron.RecordWorkout(t, hewntest.Workout().Ordinal(1).
+		Done(1, hewntest.Sets(3, 8, 80)).Done(2, hewntest.Sets(3, 6, 0)).Done(3, hewntest.Sets(3, 5, 0)).Done(4, hewntest.Holds(2, 60)).Build())
+
+	// When on Wednesday they say they did the bench, chin-ups in place of the pull-ups and an extra plank,
+	// without the numbers for any of them
+	clk.advance(48 * time.Hour)
+	chinUp, plank := hewntest.Movement().Name("Chin Up"), hewntest.Movement().Name("Plank")
+	recap := func() *hewntest.WorkoutBuilder {
+		return hewntest.Workout().Ordinal(1).Done(1, nil).Swapped(2, chinUp, "equipment_busy", nil).Dropped(3, "time").Dropped(4, "time")
+	}
+	rec := aaron.RecordWorkout(t, recap().Did(plank, nil).Build())
+	c := committedWorkout(t, rec)
+
+	// Then the preview and the commit say each was done with its sets not recorded, the session is complete, and nothing warns
+	want := []string{
+		"Records Session 1 on 2026-10-14 at Home",
+		"Completes Session 1",
+		"Records slot 1 Flat BB Bench Press as done, sets not recorded",
+		"Swaps slot 2 Pull Up for Chin Up (equipment_busy), sets not recorded",
+		"Drops slot 3 Chin Up (time)",
+		"Drops slot 4 Plank (time)",
+		"Adds Plank, sets not recorded",
+		"Starts pass 3: next session becomes Session 1",
+	}
+	if diff := cmp.Diff(want, c.Effects); diff != "" || len(c.Warnings) != 0 {
+		t.Errorf("effects (-want +got):\n%s\nwarnings %q", diff, c.Warnings)
+	}
+	// And each reads back with its status and an empty list of sets
+	for i, status := range []string{"done", "swapped", "dropped", "dropped", "added"} {
+		if p := c.Record.Performances[i]; p.Status != status || p.Sets == nil || len(p.Sets) != 0 {
+			t.Errorf("performance %d = %+v, want %s with an empty list of sets", i, p, status)
+		}
+	}
+
+	// And the next session read shows, for each movement, Monday's performance with its numbers, even one deep
+	lastSets := func(history int) map[string][]int {
+		t.Helper()
+		var read sessionRead
+		aaron.Decode(t, "get_next_session", map[string]any{"history": history}, &read)
+		out := map[string][]int{}
+		for _, sl := range read.Session.Slots {
+			out[sl.DocumentName] = setCounts(sl.LastPerformances)
+		}
+		return out
+	}
+	monday := map[string][]int{"Flat BB Bench Press": {3}, "Pull Up": {3}, "Chin Up": {3}, "Plank": {2}}
+	for _, history := range []int{1, 5} {
+		if diff := cmp.Diff(monday, lastSets(history)); diff != "" {
+			t.Errorf("last performances' sets, history %d (-want +got):\n%s", history, diff)
+		}
+	}
+
+	// And the progression shows both and counts both, as the movement list does
+	for name, sets := range map[string][]int{"Flat BB Bench Press": {0, 3}, "Chin Up": {0, 3}, "Plank": {0, 2}} {
+		var prog progression
+		aaron.Decode(t, "get_progression", map[string]any{"name": name}, &prog)
+		if diff := cmp.Diff(sets, setCounts(prog.Performances)); diff != "" || prog.Total != 2 {
+			t.Errorf("%s: total %d, sets (-want +got):\n%s", name, prog.Total, diff)
+		}
+		if m := movementNamed(t, aaron, name); m.PerformanceCount != 2 || m.LastPerformedOn == nil || *m.LastPerformedOn != "2026-10-14" {
+			t.Errorf("%s in list_movements = %+v, want 2 performances, the last on 2026-10-14", name, m)
+		}
+	}
+
+	// When they find the numbers and correct the workout, then the effects say which sets were added
+	fixed := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, recap().
+		Done(1, hewntest.Reps(82.5, 8, 7)).
+		Swapped(2, chinUp, "equipment_busy", hewntest.Holds(1, 6)).
+		Did(plank, hewntest.Holds(1, 50)).Build()))
+	want = []string{
+		"Updates workout " + rec.ID + ": Session 1 on 2026-10-14 at Home",
+		"Changes slot 1 Flat BB Bench Press: adds set 1 8 at 82.5 kg, adds set 2 7 at 82.5 kg",
+		"Changes slot 2 Pull Up: adds set 1 6",
+		"Changes added Plank: adds set 1 50 s",
+	}
+	if diff := cmp.Diff(want, fixed.Effects); diff != "" {
+		t.Errorf("sets added (-want +got):\n%s", diff)
+	}
+	// And the session read shows the workout now
+	now := map[string][]int{"Flat BB Bench Press": {2, 3}, "Pull Up": {3}, "Chin Up": {1, 3}, "Plank": {1, 2}}
+	if diff := cmp.Diff(now, lastSets(5)); diff != "" {
+		t.Errorf("last performances' sets once corrected (-want +got):\n%s", diff)
+	}
+}
+
+func TestA93_ADropThatWasInFactDoneIsCorrectedWithoutItsNumbers(t *testing.T) {
+	t.Parallel()
+	// Given a user whose cardio day was stored as dropped, though they rode
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Dropped(1, "other").Build())
+
+	// When a correction records it as done, with sets left out since the user doesn't know the time
+	c := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID,
+		hewntest.Workout().Session(1, 1).Perf(map[string]any{"slot": 1, "status": "done"}).Build()))
+
+	// Then the effects say it was done and that its sets aren't recorded
+	want := []string{
+		"Updates workout " + rec.ID + ": Week 1 Day 1 on " + c.Record.PerformedOn + " at Home",
+		"Changes slot 1 Outdoor Ride: dropped (other) → done, sets not recorded",
+	}
+	if diff := cmp.Diff(want, c.Effects); diff != "" {
+		t.Errorf("effects (-want +got):\n%s", diff)
+	}
+
+	// And the session read has no performance of the ride to show, while its progression has one
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"week": 1, "day": 1}}, &read)
+	if last := read.Session.Slots[0].LastPerformances; last == nil || len(last) != 0 {
+		t.Errorf("last performances = %+v, want an empty list", last)
+	}
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Outdoor Ride"}, &prog)
+	if prog.Total != 1 || len(prog.Performances) != 1 || prog.Performances[0].Status != "done" || prog.Performances[0].Sets == nil {
+		t.Errorf("progression = %+v, want the ride, done", prog)
 	}
 }

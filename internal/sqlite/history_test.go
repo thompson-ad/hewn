@@ -121,6 +121,72 @@ func TestPastPerformancesAndLatestBodyweight(t *testing.T) {
 	}
 }
 
+// LastPerformances leaves out work done without its numbers, which would push
+// out a performance with some; PastPerformances has it, with no sets.
+func TestLastPerformancesLeaveOutThoseWithNoSets(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.Open(t)
+	a := sqlitetest.SeedUser(t, db, "sub_a", "A")
+	b := sqlitetest.SeedUser(t, db, "sub_b", "B")
+	var movement string
+	err := db.Write(t.Context(), func(tx *sqlite.Tx) error {
+		saved, err := tx.SaveImport(a.ID, oneSlotImport("First"), sqlitetest.SeedTime)
+		if err != nil {
+			return err
+		}
+		movement = saved.Created[0]
+		m := training.Movement{ID: movement, Name: "Pull Up", RepUnit: training.Reps, Laterality: training.Bilateral}
+		for on, sets := range map[string][]training.SetOut{
+			"2026-10-01": {{Position: 1, Side: training.None, Value: 8, Unit: training.Reps}},
+			"2026-10-02": nil,
+			"2026-10-03": {{Position: 1, Side: training.None, Value: 9, Unit: training.Reps}},
+			"2026-10-04": nil,
+		} {
+			w := training.StoredWorkout{PerformedOn: on, Gym: "Home",
+				Performances: []training.StoredPerformance{{Status: training.Added, Movement: &m, Sets: sets}}}
+			if _, err := tx.SaveWorkout(a.ID, training.WorkoutPlan{Workout: w, Targets: []training.MovementTarget{{ID: movement, New: -1}}}, sqlitetest.SeedTime); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dates := func(ps []training.PastPerformance) []string {
+		out := []string{}
+		for _, p := range ps {
+			out = append(out, p.PerformedOn)
+		}
+		return out
+	}
+	err = db.Read(t.Context(), func(tx *sqlite.Tx) error {
+		for limit, want := range map[int][]string{1: {"2026-10-03"}, 5: {"2026-10-03", "2026-10-01"}} {
+			last, err := tx.LastPerformances(a.ID, movement, limit)
+			if err != nil {
+				return err
+			}
+			if diff := cmp.Diff(want, dates(last)); diff != "" {
+				t.Errorf("last performances, limit %d (-want +got):\n%s", limit, diff)
+			}
+		}
+		past, total, err := tx.PastPerformances(a.ID, []string{movement}, "", 2)
+		if err != nil {
+			return err
+		}
+		if diff := cmp.Diff([]string{"2026-10-04", "2026-10-03"}, dates(past)); diff != "" || total != 4 || past[0].Sets == nil {
+			t.Errorf("past performances: total %d (-want +got):\n%s", total, diff)
+		}
+		if last, err := tx.LastPerformances(b.ID, movement, 5); len(last) != 0 || err != nil {
+			t.Errorf("B sees A's performances: %+v, %v", last, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // longHistory is the shape the stress test grew (docs/stress-test-2026-10-24.md,
 // finding 12): a 90-session program of six slots each, and 600 one-off
 // workouts of Pull Up, one of the slots' movements, on 600 days. It returns

@@ -132,9 +132,9 @@ type StoredPerformance struct {
 	Status     PerformanceStatus
 	Movement   *Movement // performed; nil when dropped; a planned movement has no ID
 	Prescribed *Movement // the slot's movement; nil when added
-	Reason     Reason    // "" when done
+	Reason     Reason    // "" when done, or when none was given
 	Notes      string    // "" when none
-	Sets       []SetOut
+	Sets       []SetOut  // none when dropped, or when the work was done and its numbers weren't recorded
 }
 
 // Out is the workout as outputs return it.
@@ -419,7 +419,7 @@ func (r Recap) performances(a answer, lib *Library) (recapDraft, *Error) {
 			what = strconv.Itoa(len(missing)) + " slots"
 		}
 		return recapDraft{}, Invalid("performances", fmt.Sprintf("%s has %s missing from the recap: %s", a.label, what, strings.Join(missing, ", "))).
-			WithHint("give every slot a performance: done, swapped, or dropped with a reason")
+			WithHint("give every slot a performance: done, swapped or dropped")
 	}
 	if len(in) == 0 { // a one-off: a session's recap names its slots above
 		return recapDraft{}, Invalid("performances", "a workout needs at least one performance").
@@ -786,7 +786,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 	switch in.Status {
 	case Done, Swapped, Dropped:
 		if in.Slot == 0 {
-			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("%s performance needs the slot it answers", article(in.Status))).
+			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("a %s performance needs the slot it answers", in.Status)).
 				WithHint("give slot: the slot's position in the session")
 		}
 		if in.Slot < 1 || in.Slot > len(p.slots) {
@@ -808,20 +808,14 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 		return StoredPerformance{}, none, Invalid("status", fmt.Sprintf("%q is not done, swapped, dropped or added", in.Status))
 	}
 
-	if in.Status == Done {
-		if in.Reason != "" {
-			return StoredPerformance{}, none, Invalid("reason", "a done performance has no reason").
-				WithHint("omit reason, or use swapped if a different movement was done")
-		}
-	} else {
-		switch {
-		case in.Reason == "" && in.Status == Added: // added work has no slot to deviate from
-		case in.Reason == "":
-			return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%s performance needs a reason: %s", article(in.Status), reasonList()))
-		case !slices.Contains(Reasons, in.Reason):
-			return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%q is not a reason: use %s", in.Reason, reasonList())).
-				WithHint("use other, with the details in notes")
-		}
+	switch {
+	case in.Reason == "": // never required: the user may not have said (decision 0073)
+	case in.Status == Done:
+		return StoredPerformance{}, none, Invalid("reason", "a done performance has no reason").
+			WithHint("omit reason, or use swapped if a different movement was done")
+	case !slices.Contains(Reasons, in.Reason):
+		return StoredPerformance{}, none, Invalid("reason", fmt.Sprintf("%q is not a reason: use %s", in.Reason, reasonList())).
+			WithHint("use other, with the details in notes")
 	}
 
 	out := StoredPerformance{Slot: in.Slot, Status: in.Status, Reason: in.Reason}
@@ -845,7 +839,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 			}
 			if t != target {
 				return StoredPerformance{}, none, Invalid("movement", fmt.Sprintf("%s is not slot %d's movement (%s)", m.Name, slot.Position, slot.Movement.Name)).
-					WithHint("use swapped, with a reason, when a different movement was done")
+					WithHint("use swapped when a different movement was done")
 			}
 		}
 	case Swapped, Added:
@@ -879,10 +873,6 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 				WithHint("use done or swapped if any of it was done")
 		}
 	} else {
-		if len(in.Sets) == 0 {
-			return StoredPerformance{}, none, Invalid("sets", fmt.Sprintf("%s performance needs at least one set", article(in.Status))).
-				WithHint("use dropped, with a reason, if none of it was done")
-		}
 		if n := len(in.Sets); n > MaxSets {
 			return StoredPerformance{}, none, Invalid("sets", fmt.Sprintf("the performance has %d sets; the limit is %d", n, MaxSets))
 		}
@@ -916,16 +906,19 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 
 	switch in.Status {
 	case Swapped:
-		p.effects = append(p.effects, fmt.Sprintf("Swaps slot %d %s for %s (%s)", slot.Position, slot.DocumentName, out.Movement.Name, in.Reason))
+		p.effects = append(p.effects, noting(reasoned(fmt.Sprintf("Swaps slot %d %s for %s", slot.Position, slot.DocumentName, out.Movement.Name), in.Reason), out))
 		if out.Movement.RepUnit != slot.Prescription.Unit {
 			p.warnings = append(p.warnings, fmt.Sprintf("slot %d %s prescribes %s, but %s counts %s",
 				slot.Position, slot.DocumentName, slot.Prescription.Unit, out.Movement.Name, out.Movement.RepUnit))
 		}
 	case Dropped:
-		p.effects = append(p.effects, fmt.Sprintf("Drops slot %d %s (%s)", slot.Position, slot.DocumentName, in.Reason))
+		p.effects = append(p.effects, reasoned(fmt.Sprintf("Drops slot %d %s", slot.Position, slot.DocumentName), in.Reason))
 	case Added:
-		p.effects = append(p.effects, reasoned("Adds "+out.Movement.Name, in.Reason))
+		p.effects = append(p.effects, adds(out))
 	case Done:
+		if out.unrecorded() {
+			p.effects = append(p.effects, noting(fmt.Sprintf("Records slot %d %s as done", slot.Position, slot.DocumentName), out))
+		}
 	}
 	return out, target, nil
 }
@@ -1057,21 +1050,34 @@ func note(s string) (string, *Error) {
 	return s, nil
 }
 
-// reasoned is s with its reason in brackets, or s alone when it has none,
-// as added work may not.
+// setsNotRecorded says that work was done and its numbers weren't recorded.
+const setsNotRecorded = "sets not recorded"
+
+// unrecorded is true when the work was done and its numbers weren't recorded
+// (decision 0073).
+func (p StoredPerformance) unrecorded() bool {
+	return p.Status != Dropped && len(p.Sets) == 0
+}
+
+// noting is the effect s of p, which says so when p's sets aren't recorded.
+func noting(s string, p StoredPerformance) string {
+	if p.unrecorded() {
+		return s + ", " + setsNotRecorded
+	}
+	return s
+}
+
+// adds is the effect of an added performance.
+func adds(p StoredPerformance) string {
+	return noting(reasoned("Adds "+p.Movement.Name, p.Reason), p)
+}
+
+// reasoned is s with its reason in brackets, or s alone when it has none.
 func reasoned(s string, r Reason) string {
 	if r == "" {
 		return s
 	}
 	return fmt.Sprintf("%s (%s)", s, r)
-}
-
-// article is "a done", "a swapped", "a dropped" or "an added".
-func article(s PerformanceStatus) string {
-	if s == Added {
-		return "an " + string(s)
-	}
-	return "a " + string(s)
 }
 
 func reasonList() string {

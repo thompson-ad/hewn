@@ -78,7 +78,7 @@ Use these terms exactly. `GLOSSARY.md` holds the cardio terms, and week and day,
 | **Movement** | The user's identity for something they train, a lift or a cardio activity: a name, aliases, and an optional link to a library entry. All history attaches here. |
 | **Library** | The read-only, shared movement dataset. Supplies metadata (family, equipment, demo video, rep unit, laterality, caution tags). |
 | **Progression** | A movement's performances in order. A derived view, never a stored object. Day 0 has none; the first workout starts it. |
-| **Deviation** | Where a performance differs from its slot: *swapped* (different movement), *dropped* (slot not done), or *added* (performance with no slot). Carries a reason, which added work may leave out. |
+| **Deviation** | Where a performance differs from its slot: *swapped* (different movement), *dropped* (slot not done), or *added* (performance with no slot). Carries a reason when the user gives one. |
 | **Profile** | The user's standing information: units, gyms and their equipment, injuries and constraints, standing rules, how they want the agent to behave. Opaque text to the app apart from units and timezone. |
 | **Manual** | The app's own guidance to any agent: how the operations fit together and the behavioural rules in §8. |
 
@@ -132,7 +132,7 @@ Returns:
 
 - The session's position, any week-level notes from the program, and the session's own notes: for cardio, they say how hard to go.
 - Each slot in order: the movement, sets, rep or seconds range, library metadata (demo URL, family, equipment).
-- Per slot, the last one or two performances of that movement — **per side** for unilateral movements — each labelled with the gym it happened at, and with each set's distance where one was recorded.
+- Per slot, the last one or two performances of that movement — **per side** for unilateral movements — each labelled with the gym it happened at, and with each set's distance where one was recorded. Work done without its numbers is passed over (§5.3).
 - The profile, or its relevant sections.
 - If a gym was stated: any slot whose equipment is not listed for that gym, flagged, with same-family library alternatives that the gym can support.
 - Any pending proposals (see §8): a swap that has reached the promotion threshold, a recurring note that may belong in the profile.
@@ -151,7 +151,9 @@ Rules for structuring:
 - A distance goes on the set it belongs to, with its unit as the user said it (m, km or mi). It is optional, is never converted, and has no default unit. Any set may have one, a loaded carry included. If the user knows only the total over several rounds, it goes in the performance's note.
 - Heart rate, calories, pace, how it felt and machine settings are notes.
 - Warm-up sets are discarded if mentioned, and so is a cardio slot's easy lead-in.
-- A slot done with a different movement is a *swapped* deviation with a reason. A slot not done is a *dropped* deviation with a reason. Anything done that isn't a slot is an *added* performance.
+- A slot done with a different movement is a *swapped* deviation. A slot not done is a *dropped* deviation. Anything done that isn't a slot is an *added* performance.
+- A reason is recorded when the user gives one. The agent doesn't ask for it, and never makes one up.
+- Work done without its numbers is *done* (or *swapped*, or *added*) with no sets, never *dropped*. The agent asks for the numbers first, unless the user has said they don't have them, and never makes them up. The session read passes over it to the last performance that has numbers; progression includes it. A correction can add the sets later.
 - Reasons: equipment busy, equipment unavailable, time, pain, preference, fatigue, other.
 - A set the user can't remember is recorded without a load and with a note. No field is invented for this.
 - Notes attach to the workout, to a specific performance or to a set.
@@ -160,9 +162,9 @@ Rules for structuring:
 
 Then: the agent shows the full intended record; the user confirms; the app stores it and returns the stored record with its identifier; the agent reads it back.
 
-Recording a workout against a session completes that session, even if slots were dropped. The user can repeat a session if they want; that is a second workout against the same session.
+Recording a workout against a session completes that session, even if slots were dropped or done without their numbers. The user can repeat a session if they want; that is a second workout against the same session.
 
-A **one-off workout** answers no session, with or without an active program. Every performance is added work; reasons are optional, since there is nothing to deviate from. It never moves position. Its history lands on the movements like any other workout, so the session read and progression show it.
+A **one-off workout** answers no session, with or without an active program. Every performance is added work, with a reason only if the user gives one. It never moves position. Its history lands on the movements like any other workout, so the session read and progression show it.
 
 In the same breath, the agent raises any proposal that the recap has triggered (§8).
 
@@ -257,7 +259,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Intervals | Each round is a set, with its own distance when known. Rest between rounds is not recorded. |
 | Only the total distance over several rounds is known | It goes in the performance's note. No set gets a distance the user didn't give. |
 | Cardio cut short | *Done*, with the seconds actually done. Fewer rounds is fewer sets. |
-| A different cardio activity from the slot's | Swapped, with a reason, as for a lift. An either-or slot works the same way: it names one movement, and doing the other is a swap. |
+| A different cardio activity from the slot's | Swapped, as for a lift. An either-or slot works the same way: it names one movement, and doing the other is a swap. |
 | Program names a rest day, weekdays or dates | Left out at import, and its days numbered without a gap (§5.1). Weekdays stay if the user says their days are fixed. |
 | "Is today a rest day?" | Hewn doesn't plan rest, said plainly, with what is next. |
 | Asks for a session by a weekday the program doesn't hold | The agent asks which session, unless it is clear. |
@@ -266,9 +268,10 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Workout done outside a gym | The gym is the place, in the user's words: the road, the park, home. |
 | Rep range prescribed, actual reps done | Slot keeps the range; set stores the actual. |
 | Can't remember a lift | Set with no load and a note. |
-| Partial session (did 3 of 6 slots) | Workout recorded; missing slots are dropped deviations with reasons; session is complete. |
+| Partial session (did 3 of 6 slots) | Workout recorded; missing slots are dropped deviations, with reasons where the user gave them; session is complete. |
+| Did a slot, but has no numbers for it (cardio with no time included) | *Done* with no sets, once the agent has asked for the numbers. Never dropped. |
 | Extra work not in the program | Added performance in the workout. |
-| Equipment busy or missing | Swapped deviation with reason; agent may offer same-family substitutes from the library using the gym's equipment list. |
+| Equipment busy or missing | Swapped deviation, with the reason; agent may offer same-family substitutes from the library using the gym's equipment list. |
 | Same swap recurring | On the third occurrence of the same prescribed → performed swap, the agent proposes promotion. User confirms. |
 | Two gyms | Gym on every workout; gyms and their equipment in the profile. Last performances are labelled with gym so machine loads are interpretable. Session read can flag equipment mismatches for a stated gym. |
 | Injury or constraint | A standing rule in the profile. Library caution tags are available to the agent for reasoning about substitutes; the app enforces nothing. |
@@ -311,6 +314,7 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - Heart rate, calories, pace, how it felt and machine settings are notes.
 - Never volunteer load, pace, distance or duration targets, or progression advice. Show history; the user decides. Advise only if asked.
 - Record unilateral movements per side.
+- Don't ask for a reason; record one only if the user gave it. Work done without its numbers is done with no sets, never dropped and never with made-up numbers (§5.3).
 - A load is a weight, never a count of plates or a pin number: the weight the working limb or limbs move (§7).
 - Workout notes stay on the workout. Only standing rules go in the profile. Condense the profile; do not append indefinitely.
 - On the third occurrence of the same swap, propose promotion.

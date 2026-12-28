@@ -20,6 +20,26 @@ const pastPerformancesCountQuery = `SELECT count(*)
 	FROM performances p CROSS JOIN workouts w ON w.id = p.workout_id
 	WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?`
 
+// pastPerformancesQuery loads what pastPerformancesCountQuery counts, and
+// pastPerformancesOrder puts it newest first, up to a limit.
+const (
+	pastPerformancesQuery = `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
+		p.status, m.id, m.name, pm.id, pm.name, p.reason, p.notes
+	FROM performances p
+	JOIN workouts w ON w.id = p.workout_id
+	JOIN movements m ON m.id = p.movement_id AND m.user_id = w.user_id
+	LEFT JOIN movements pm ON pm.id = p.prescribed_movement_id AND pm.user_id = w.user_id AND p.status = 'swapped'
+	LEFT JOIN sessions s ON s.program_id = w.program_id AND s.ordinal = w.ordinal
+	WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?`
+	pastPerformancesOrder = `
+	ORDER BY w.performed_on DESC, w.created_at DESC, w.id DESC, p.position DESC
+	LIMIT ?`
+)
+
+// withSets leaves out, in a query over performances p, those with no sets:
+// work done without its numbers (decision 0073).
+const withSets = ` AND EXISTS (SELECT 1 FROM sets st WHERE st.performance_id = p.id)`
+
 // PastPerformances loads the user's performances of the given movements
 // done on or after since ("" for all), newest first: by the workout's date,
 // then by when it was recorded, then later in the workout first. A dropped
@@ -27,29 +47,40 @@ const pastPerformancesCountQuery = `SELECT count(*)
 // slot's movement it replaced; any other has no prescribed movement (decision
 // 0031). It returns at most limit, and how many there are in all. The newest
 // are found by walking the user's workouts newest first, which stops once it
-// has them; when there are none, nothing is walked.
+// has them; when there are none, nothing is walked. Work done without its
+// numbers is among them, with no sets.
 func (tx *Tx) PastPerformances(userID string, movementIDs []string, since string, limit int) ([]training.PastPerformance, int, error) {
+	return tx.pastPerformances(userID, movementIDs, since, limit, false)
+}
+
+// LastPerformances loads a movement's newest performances for the session
+// read, at most limit, as PastPerformances does but only those with sets: one
+// without would push out one whose numbers the user can go by (decision 0073).
+func (tx *Tx) LastPerformances(userID, movementID string, limit int) ([]training.PastPerformance, error) {
+	past, _, err := tx.pastPerformances(userID, []string{movementID}, "", limit, true)
+	return past, err
+}
+
+// pastPerformances is PastPerformances, or with onlyWithSets those that have
+// sets. The count and the walk leave out the same ones: were they to differ, a
+// movement with nothing to find would walk the user's whole history.
+func (tx *Tx) pastPerformances(userID string, movementIDs []string, since string, limit int, onlyWithSets bool) ([]training.PastPerformance, int, error) {
 	ids, err := json.Marshal(append([]string{}, movementIDs...))
 	if err != nil {
 		return nil, 0, err
 	}
+	count, walk := pastPerformancesCountQuery, pastPerformancesQuery+pastPerformancesOrder
+	if onlyWithSets {
+		count, walk = pastPerformancesCountQuery+withSets, pastPerformancesQuery+withSets+pastPerformancesOrder
+	}
 	var total int
-	if err := tx.tx.QueryRowContext(tx.ctx, pastPerformancesCountQuery, userID, string(ids), since).Scan(&total); err != nil {
+	if err := tx.tx.QueryRowContext(tx.ctx, count, userID, string(ids), since).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count past performances: %w", err)
 	}
 	if total == 0 {
 		return []training.PastPerformance{}, 0, nil
 	}
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT p.id, w.id, w.performed_on, w.gym, w.program_id, w.ordinal, s.week, s.day, s.title,
-			p.status, m.id, m.name, pm.id, pm.name, p.reason, p.notes
-		FROM performances p
-		JOIN workouts w ON w.id = p.workout_id
-		JOIN movements m ON m.id = p.movement_id AND m.user_id = w.user_id
-		LEFT JOIN movements pm ON pm.id = p.prescribed_movement_id AND pm.user_id = w.user_id AND p.status = 'swapped'
-		LEFT JOIN sessions s ON s.program_id = w.program_id AND s.ordinal = w.ordinal
-		WHERE w.user_id = ? AND p.movement_id IN (SELECT value FROM json_each(?)) AND w.performed_on >= ?
-		ORDER BY w.performed_on DESC, w.created_at DESC, w.id DESC, p.position DESC
-		LIMIT ?`, userID, string(ids), since, limit)
+	rows, err := tx.tx.QueryContext(tx.ctx, walk, userID, string(ids), since, limit)
 	if err != nil {
 		return nil, 0, fmt.Errorf("past performances: %w", err)
 	}

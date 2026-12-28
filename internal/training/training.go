@@ -219,9 +219,9 @@ type PerformanceIn struct {
 	Slot     int               `json:"slot,omitzero" jsonschema:"the slot's position in the session, from 1; required unless added, absent when added"`
 	Status   PerformanceStatus `json:"status,omitzero" jsonschema:"done as prescribed, swapped for another movement, dropped, or added with no slot; required against a session; in a one-off workout, omitted means added"`
 	Movement *MovementRef      `json:"movement,omitzero" jsonschema:"the movement performed: optional when done (it is the slot's), required when swapped or added, absent when dropped"`
-	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it deviates: required when swapped or dropped; optional for added work; absent when done"`
+	Reason   Reason            `json:"reason,omitzero" jsonschema:"why it was swapped, dropped or added, as the user gave it; optional; absent when done"`
 	Notes    string            `json:"notes,omitzero" jsonschema:"anything about this performance"`
-	Sets     []SetIn           `json:"sets,omitzero" jsonschema:"the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped"`
+	Sets     []SetIn           `json:"sets,omitzero" jsonschema:"the work sets in order, warm-ups excluded; none when dropped; omitted or empty for work that was done without its numbers recorded"`
 }
 
 // PerformanceOut is one performance as stored and echoed.
@@ -232,9 +232,9 @@ type PerformanceOut struct {
 	Status     PerformanceStatus `json:"status" jsonschema:"done, swapped, dropped or added"`
 	Movement   *MovementBrief    `json:"movement" jsonschema:"the movement performed; null when dropped"`
 	Prescribed *MovementBrief    `json:"prescribed" jsonschema:"the slot's movement when this was recorded; null when added"`
-	Reason     *Reason           `json:"reason" jsonschema:"why it deviates; null when done"`
+	Reason     *Reason           `json:"reason" jsonschema:"why it deviates; null when done or when none was given"`
 	Notes      *string           `json:"notes" jsonschema:"the performance's note; null when none"`
-	Sets       []SetOut          `json:"sets" jsonschema:"the sets in order; empty when dropped"`
+	Sets       []SetOut          `json:"sets" jsonschema:"the sets in order; empty when dropped, or when the work was done and its numbers weren't recorded"`
 }
 
 // BodyweightIn is a bodyweight reading given with a recap.
@@ -293,8 +293,8 @@ type PastPerformance struct {
 	Status      PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped in for another slot's movement, or added"`
 	Movement    MovementName      `json:"movement" jsonschema:"the movement performed"`
 	Prescribed  *MovementName     `json:"prescribed" jsonschema:"the slot's movement it was done in place of, when swapped; null otherwise"`
-	Reason      *Reason           `json:"reason" jsonschema:"why it was swapped or added; null when done as prescribed"`
-	Sets        []SetOut          `json:"sets" jsonschema:"the sets in order, each with its side"`
+	Reason      *Reason           `json:"reason" jsonschema:"why it was swapped or added; null when done as prescribed or when none was given"`
+	Sets        []SetOut          `json:"sets" jsonschema:"the sets in order, each with its side; empty when the work was done and its numbers weren't recorded"`
 	Notes       *string           `json:"notes" jsonschema:"the performance's note; null when none"`
 }
 

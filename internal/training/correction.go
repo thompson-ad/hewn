@@ -158,7 +158,7 @@ func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
 		}
 		i := slices.IndexFunc(added, func(o StoredPerformance) bool { return sameMovement(o, p) })
 		if i < 0 {
-			out = append(out, reasoned("Adds "+p.Movement.Name, p.Reason))
+			out = append(out, adds(p))
 			continue
 		}
 		if c := performanceChange(added[i], p); len(c) > 0 {
@@ -173,7 +173,8 @@ func performanceChanges(old, perfs []StoredPerformance, slots []Slot) []string {
 }
 
 // performanceChange lists what differs between a stored performance and its
-// replacement: what was done, then its sets (of the same movement), then its note.
+// replacement: what was done, then its sets (of the same movement), or that a
+// different one's aren't recorded, then its note.
 func performanceChange(old, p StoredPerformance) []string {
 	var out []string
 	if a, b := performanceState(old), performanceState(p); a != b {
@@ -190,6 +191,8 @@ func performanceChange(old, p StoredPerformance) []string {
 				out = append(out, setChange(i+1, old.Sets[i], p.Sets[i])...)
 			}
 		}
+	} else if p.unrecorded() {
+		out = append(out, setsNotRecorded)
 	}
 	if c := noteChange(old.Notes, p.Notes); c != "" {
 		out = append(out, c)
@@ -203,9 +206,9 @@ func performanceState(p StoredPerformance) string {
 	case Done:
 		return "done"
 	case Swapped:
-		return fmt.Sprintf("swapped for %s (%s)", p.Movement.Name, p.Reason)
+		return reasoned("swapped for "+p.Movement.Name, p.Reason)
 	case Dropped:
-		return fmt.Sprintf("dropped (%s)", p.Reason)
+		return reasoned("dropped", p.Reason)
 	case Added:
 		return reasoned("added", p.Reason)
 	}

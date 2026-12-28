@@ -127,14 +127,22 @@ func (b *WorkoutBuilder) Done(slot int, sets SetList) *WorkoutBuilder {
 	return b.Perf(map[string]any{"slot": slot, "status": "done", "sets": sets.build()})
 }
 
-// Swapped records slot as done with movement m instead, for reason.
+// Swapped records slot as done with movement m instead, for reason; "" gives none.
 func (b *WorkoutBuilder) Swapped(slot int, m *MovementBuilder, reason string, sets SetList) *WorkoutBuilder {
-	return b.Perf(map[string]any{"slot": slot, "status": "swapped", "movement": m.Ref(), "reason": reason, "sets": sets.build()})
+	return b.Perf(because(reason, map[string]any{"slot": slot, "status": "swapped", "movement": m.Ref(), "sets": sets.build()}))
 }
 
-// Dropped records slot as not done, for reason.
+// Dropped records slot as not done, for reason; "" gives none.
 func (b *WorkoutBuilder) Dropped(slot int, reason string) *WorkoutBuilder {
-	return b.Perf(map[string]any{"slot": slot, "status": "dropped", "reason": reason})
+	return b.Perf(because(reason, map[string]any{"slot": slot, "status": "dropped"}))
+}
+
+// because gives p its reason, or leaves the field out when there is none.
+func because(reason string, p map[string]any) map[string]any {
+	if reason != "" {
+		p["reason"] = reason
+	}
+	return p
 }
 
 // Added records work with no slot.

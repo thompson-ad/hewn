@@ -30,7 +30,6 @@ var namesItsFix = map[string]string{
 	"%q is not kg or lb":                                                                        "lists the values",
 	"must be more than 0, not %s":                                                               "says the range",
 	"%q is not done, swapped, dropped or added":                                                 "lists the values",
-	"%s performance needs a reason: %s":                                                         "lists the reasons",
 	"a swapped performance needs the movement done instead":                                     "says what to add",
 	"an added performance needs its movement":                                                   "says what to add",
 	"%q is not left, right or none":                                                             "lists the values",

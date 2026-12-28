@@ -113,7 +113,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped or dropped; optional for added work; absent when done",
+              "description": "why it was swapped, dropped or added, as the user gave it; optional; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -126,7 +126,7 @@
               "type": "string"
             },
             "sets": {
-              "description": "the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped",
+              "description": "the work sets in order, warm-ups excluded; none when dropped; omitted or empty for work that was done without its numbers recorded",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -687,7 +687,7 @@
                   ]
                 },
                 "reason": {
-                  "description": "why it deviates; null when done",
+                  "description": "why it deviates; null when done or when none was given",
                   "enum": [
                     "equipment_busy",
                     "equipment_unavailable",
@@ -704,7 +704,7 @@
                   ]
                 },
                 "sets": {
-                  "description": "the sets in order; empty when dropped",
+                  "description": "the sets in order; empty when dropped, or when the work was done and its numbers weren't recorded",
                   "items": {
                     "additionalProperties": false,
                     "properties": {

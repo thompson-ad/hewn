@@ -97,7 +97,7 @@ func (s *server) getNextSession(ctx context.Context, c call, in getNextSessionIn
 			if _, done := past[sl.Movement.ID]; done {
 				continue
 			}
-			if past[sl.Movement.ID], _, err = tx.PastPerformances(c.userID, []string{sl.Movement.ID}, "", history); err != nil {
+			if past[sl.Movement.ID], err = tx.LastPerformances(c.userID, sl.Movement.ID, history); err != nil {
 				return err
 			}
 		}

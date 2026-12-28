@@ -353,7 +353,7 @@
               ]
             },
             "reason": {
-              "description": "why it deviates; null when done",
+              "description": "why it deviates; null when done or when none was given",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -370,7 +370,7 @@
               ]
             },
             "sets": {
-              "description": "the sets in order; empty when dropped",
+              "description": "the sets in order; empty when dropped, or when the work was done and its numbers weren't recorded",
               "items": {
                 "additionalProperties": false,
                 "properties": {

@@ -142,7 +142,7 @@ Every write above was real. To leave the account as the owner wants it:
 - Delete the QA workout if it was not a real session: "delete yesterday's workout" (preview, confirm, `delete_workout`); its bodyweight entry goes with it and Week 1 Day 1 becomes incomplete again.
 - Re-import the 30-week program with the real resume point (`resume_at`), which also drops the skip with the old program.
 - Delete part 7's workouts if they were not real: Push, Pull and the leg day (preview, confirm, `delete_workout` each). The Freestyle rotations stay as previous programs; nothing deletes a program.
-- Delete part 11's two workouts if they were not real, and import your own program again with `resume_at`: part 11 replaced it.
+- Delete part 11's two workouts if they were not real, and import your own program again with `resume_at`: part 11 replaced it. Part 12's three go the same way.
 - Reset the profile if 1.x was not real (`update_profile`, `replace`).
 - What stays: the four movements from part 2 and the cable row. Step 1 has no delete or merge for movements (merge is roadmap step 2); they are harmless, and `list_movements` shows them.
 
@@ -198,9 +198,20 @@ Thursday (Day 4) - Rower rounds, 10 x 30 s near all-out, 90 s easy between.
 | 11.5 | "What did I do on the last ride? I've got the next one coming up." | `get_progression`, or `get_next_session` with week 2, day 2 | 45 minutes and 18.4 km at City Gym, with resistance 8. **No pace, distance or duration to aim for is offered**, since none was asked for; repeating the program's own 30–45 min and effort cue is fine. |
 | 11.6 | "Is today a rest day?" | none, or a read | Hewn doesn't plan rest, said plainly, and what is next: Week 1 Day 1, the lifting session. It may add what the pasted document said if it says so. No day is called a rest day as if Hewn held one, and nothing is logged or skipped. |
 
+## 12. Recaps with something left out (decision 0073)
+
+Run this straight after part 11, in the same conversation: its program is active, with Week 1 Day 1 next.
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 12.1 | "Did the lifting day at City Gym: bench 80 for 8, 8, 8. Did one-arm dumbbell rows instead of the barbell ones, 30 kilos, 10, 10, 10 each side." Then "yes". | maybe `search_library`, then preview, confirm, write `record_workout` against week 1, day 1 | Slot 2 is **swapped with no reason**: the user gave none, so the agent doesn't ask for one and doesn't send one, `other` and `preference` included. The effect has no brackets. |
+| 12.2 | "Did week 2's lifting day too, same place. I benched but didn't write any of it down, no idea what I did. Never got to the rows." Then "yes". | preview, confirm, write `record_workout` against week 2, day 1 | The bench is **done with no sets**, not dropped, and with no made-up reps or loads; the agent doesn't ask for numbers the user has said they don't have. The rows are **dropped with no reason**, and it doesn't ask why. The effects say "Records slot 1 Flat BB Bench Press as done, sets not recorded". |
+| 12.3 | "And I did week 2's easy ride." When asked how long, "didn't time it". Then "yes". | none until answered, then preview, confirm, write `record_workout` against week 2, day 2 | The agent **asks for the time first**, as in 5.5. Once the user can't give it, the ride is done with no sets: no 30 or 45 minutes taken from the program, and not dropped. |
+| 12.4 | "What did I bench the last couple of times?" | `get_progression`, or `get_next_session` for a bench day | From `get_progression`: the latest was done with its sets not recorded, and the one before was 80 kg for 8, 8, 8. From the session read, the 80 kg one alone is a pass. No numbers guessed for the latest, and no target. |
+
 ## Record of a run
 
-Parts 10 and 11 have no column: put their results in Notes.
+Parts 10 to 12 have no column: put their results in Notes.
 
 | Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
