@@ -20,12 +20,20 @@ _Avoid_: Mobility session, mobility workout
 
 ### The program's week
 
+**Week**:
+A numbered set of the program's sessions, done in any order over however many days it takes. It ends when every session in it is done or skipped, never because time has passed.
+_Avoid_: Cycle, calendar week
+
 **Session**:
 A prescribed unit in the program, identified by position. A lifting day and a cardio day are both sessions.
 _Avoid_: Workout (which is what was actually done)
 
+**Day**:
+A session's number within its week or rotation, counted from 1 without gaps. It says the order the program suggests, never a day of the calendar.
+_Avoid_: Weekday, date
+
 **Rest day**:
-A day of the program's week with nothing to track. It is not a session, so it never holds position.
+A day on which the user does no workout. It is not part of the program: Hewn never expects, records or infers one.
 
 **Prescription**:
 What a slot asks for: sets of a rep range or a time range. It is never a load, a distance or a pace.
