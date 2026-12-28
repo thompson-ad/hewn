@@ -248,4 +248,21 @@ func TestJourney_AFirstDayWithHewn(t *testing.T) {
 	if len(rdl.Performances) != 1 || rdl.Performances[0].WorkoutID != legs.Record.ID {
 		t.Errorf("RDL history = %+v, want only the one-off", rdl.Performances)
 	}
+
+	// A recap with things left out (QA part 12): the bench done with no numbers, the presses dropped, no reason said.
+	vague := committedWorkout(t, aaron.RecordWorkout(t, hewntest.Workout().Ordinal(1).Done(1, nil).Dropped(2, "").Build()))
+	if !slices.Contains(vague.Effects, "Records slot 1 Flat BB Bench Press as done, sets not recorded") ||
+		!slices.Contains(vague.Effects, "Drops slot 2 Standing BB Shoulder Press") {
+		t.Errorf("vague recap effects = %q", vague.Effects)
+	}
+	// The bench's progression has it, while the session read goes by the last one with numbers.
+	var benched progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Flat BB Bench Press"}, &benched)
+	if len(benched.Performances) == 0 || benched.Performances[0].WorkoutID != vague.Record.ID || len(benched.Performances[0].Sets) != 0 {
+		t.Errorf("bench progression = %+v, want the vague recap first, with no sets", benched.Performances)
+	}
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"ordinal": 1}}, &read)
+	if last := read.Session.Slots[0].LastPerformances; len(last) == 0 || last[0].WorkoutID != monday.Record.ID {
+		t.Errorf("bench history = %+v, want Monday's first", last)
+	}
 }
