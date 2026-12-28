@@ -97,12 +97,13 @@ const (
 var SessionStatuses = []SessionStatus{StatusCompleted, StatusSkipped, StatusBeforeResume, StatusPending}
 
 // SessionState is a session with what position needs to know about it, and
-// the notes a read of the session shows.
+// the notes a read of the session shows. Only a session loaded from storage
+// has its notes: a state built to work out position leaves them out.
 type SessionState struct {
 	SessionOut
 	Workouts int    // workouts recorded against it
 	Skipped  bool   // a skip exists
-	Notes    string // the program's text for it; "" if none
+	Notes    string // the program's text for it; "" if none, or not loaded
 }
 
 // StatusOf is the session's status in a program resumed at resumeOrdinal.

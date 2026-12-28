@@ -76,9 +76,10 @@ type SlotRead struct {
 // ReadSession assembles a session for the session read: its labels and
 // notes, its week's title and notes (week is nil for a session without one),
 // whether it is completed (status, which in a rotation is the current
-// pass's) and how often, and each slot with its movement's history. history holds each movement's last performances by movement id,
-// newest first, already cut to the length asked for. It returns no target
-// and no suggestion: the user decides what to lift (UX §2).
+// pass's) and how often, and each slot with its movement's history. history
+// holds each movement's last performances by movement id, newest first,
+// already cut to the length asked for. It returns no target and no
+// suggestion: the user decides what to lift (UX §2).
 func ReadSession(s SessionState, status SessionStatus, week *DraftWeek, slots []Slot, history map[string][]PastPerformance, lib *Library) SessionDetail {
 	d := SessionDetail{
 		SessionOut:     s.SessionOut,
