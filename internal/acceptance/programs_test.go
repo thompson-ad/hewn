@@ -1077,23 +1077,23 @@ func TestA49_ADocumentWithoutWeeksImportsAsARotation(t *testing.T) {
 
 func TestA59_AnImportWithMissingWeeksOrDaysWarnsAndStillImports(t *testing.T) {
 	t.Parallel()
-	// Given a user and a document that jumps from Week 1 to Week 5, and whose
-	// Week 5 starts at Day 3: what an agent's cut-off reply looks like
+	// Given a user and a document that jumps from Week 1 to Week 5, where each
+	// week has a day the other lacks: what an agent's cut-off reply looks like
 	srv := hewntest.Start(t)
 	aaron := srv.User(t, "Aaron")
 	md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5–8").
 		Week(5).Day(3, "").Slot("Deadlift", "3 × 3–6").Markdown()
+	week1 := "line " + itoa(lineOf(md, "# Week 1")) + ": "
 	week5 := "line " + itoa(lineOf(md, "# Week 5")) + ": "
-	want := []string{week5 + "weeks 2–4 are missing", week5 + "Week 5 has no Day 1 or Day 2"}
+	want := []string{week1 + "Week 1 has no Day 3", week5 + "weeks 2–4 are missing", week5 + "Week 5 has no Day 1"}
 
 	// When they preview it
 	var pre importPreview
 	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &pre)
-	// Then it warns that weeks 2–4 are missing and that Week 5 has no Day 1 or Day 2
-	for _, w := range want {
-		if !slices.Contains(pre.Warnings, w) {
-			t.Errorf("preview warnings = %q, want %q", pre.Warnings, w)
-		}
+	// Then it warns that weeks 2–4 are missing and of the day each week lacks,
+	// but not of Day 2, which neither has
+	if diff := cmp.Diff(want, pre.Warnings); diff != "" {
+		t.Errorf("preview warnings (-want +got):\n%s", diff)
 	}
 
 	// When they import it
@@ -1103,10 +1103,8 @@ func TestA59_AnImportWithMissingWeeksOrDaysWarnsAndStillImports(t *testing.T) {
 	if com.Record.Weeks != 2 || com.Record.Sessions != 2 {
 		t.Errorf("committed %d weeks and %d sessions, want 2 and 2", com.Record.Weeks, com.Record.Sessions)
 	}
-	for _, w := range want {
-		if !slices.Contains(com.Warnings, w) {
-			t.Errorf("commit warnings = %q, want %q", com.Warnings, w)
-		}
+	if diff := cmp.Diff(want, com.Warnings); diff != "" {
+		t.Errorf("commit warnings (-want +got):\n%s", diff)
 	}
 }
 
@@ -1477,5 +1475,44 @@ Near all-out. Easy pedalling between rounds.
 	}
 	if s := pull.Session; s == nil || s.Notes != nil {
 		t.Errorf("session 2 = %+v, want null notes", s)
+	}
+}
+
+func TestA90_ARestDayDrawsNoWarningAndADayOneWeekLacksDoes(t *testing.T) {
+	t.Parallel()
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	// program is six weeks of Days 1, 2, 4, 5, 6 and 7, without Day 2 in Week
+	// lacksDay2; 0 leaves every week whole
+	program := func(lacksDay2 int) string {
+		b := hewntest.Program()
+		for week := 1; week <= 6; week++ {
+			b.Week(week)
+			for _, day := range []int{1, 2, 4, 5, 6, 7} {
+				if week != lacksDay2 || day != 2 {
+					b.Day(day, "").Slot("Pull Up", "3 × 5–8")
+				}
+			}
+		}
+		return b.Markdown()
+	}
+
+	// Given a program whose every week rests on Day 3
+	// When they preview it
+	var rest importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": program(0)}), &rest)
+	// Then all its sessions are there and nothing warns
+	if rest.Record.Sessions != 36 || len(rest.Warnings) != 0 {
+		t.Errorf("preview = %d sessions with warnings %q, want 36 and none", rest.Record.Sessions, rest.Warnings)
+	}
+
+	// Given the same program with Day 2 gone from Week 5 alone
+	md := program(5)
+	// When they preview it
+	var cut importPreview
+	decode(t, aaron.Preview(t, "import_program", map[string]any{"markdown": md}), &cut)
+	// Then it warns of Week 5's Day 2, at the week's line, and of nothing else
+	want := []string{"line " + itoa(lineOf(md, "# Week 5")) + ": Week 5 has no Day 2"}
+	if diff := cmp.Diff(want, cut.Warnings); diff != "" {
+		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
 }

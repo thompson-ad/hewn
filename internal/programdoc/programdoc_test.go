@@ -173,8 +173,8 @@ func TestParseStructure(t *testing.T) {
 		"| Squat | 5 × 5 |", // 20
 	)
 	got, problems := Parse(src)
-	if len(problems) != 0 {
-		t.Fatalf("problems: %v", problems)
+	if diff := cmp.Diff([]Problem{{Line: 16, Severity: Warning, Message: "Week 2 has no Day 2"}}, problems); diff != "" {
+		t.Fatalf("problems (-want +got):\n%s", diff)
 	}
 	want := Document{
 		Title: "My Program",
@@ -300,7 +300,10 @@ func TestParseOrdersSessionsByWeekThenDay(t *testing.T) {
 		"# Week 1", "## Day 3", table[0], table[1], "| 1 | A | 1x1 |",
 	)
 	got, problems := Parse(src)
-	if diff := cmp.Diff([]Problem{{Line: 10, Severity: Warning, Message: "Week 1 has no Day 1 or Day 2"}}, problems); diff != "" {
+	if diff := cmp.Diff([]Problem{
+		{Line: 1, Severity: Warning, Message: "Week 2 has no Day 3"},
+		{Line: 10, Severity: Warning, Message: "Week 1 has no Day 1 or Day 2"},
+	}, problems); diff != "" {
 		t.Fatalf("problems (-want +got):\n%s", diff)
 	}
 	var order []string
@@ -363,7 +366,7 @@ func TestParseHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, problems := Parse(doc("# Week 1", tt.header, table[0], table[1], "| 1 | A | 1x1 |"))
-			if HasErrors(problems) { // a day after Day 1 warns that the days before it are missing
+			if len(problems) != 0 {
 				t.Fatalf("problems: %v", problems)
 			}
 			if s := got.Sessions[0]; s.Day != tt.day || s.Title != tt.title {
@@ -563,7 +566,9 @@ func TestParseErrors(t *testing.T) {
 
 // Numbers that skip look like a document cut off or pasted short, so they
 // warn. Weeks are checked between the first and the last, since a block of
-// weeks may start after Week 1 (decision 0036); days from Day 1.
+// weeks may start after Week 1 (decision 0036); a week's days against those
+// any week has, since a day no week has is a rest day (decision 0069); a
+// rotation's days from Day 1.
 func TestParseWarnsOfMissingWeeksAndDays(t *testing.T) {
 	t.Parallel()
 	day := func(n int) []string {
@@ -582,21 +587,34 @@ func TestParseWarnsOfMissingWeeksAndDays(t *testing.T) {
 		src  string
 		want []Problem
 	}{
-		{"no gaps", join(week(1, 1, 2, 3), week(2, 1, 2)), nil},
-		{"a block that starts after Week 1", join(week(11, 1, 2), week(12, 1)), nil},
+		{"no gaps", join(week(1, 1, 2, 3), week(2, 1, 2, 3)), nil},
+		{"a block that starts after Week 1", join(week(11, 1, 2), week(12, 1, 2)), nil},
 		{"weeks out of order", join(week(2, 1), week(1, 1)), nil},
 		{"one week missing", join(week(1, 1), week(3, 1)), []Problem{
 			{Line: 6, Severity: Warning, Message: "Week 2 is missing"}}},
 		{"weeks and days missing", join(week(1, 1), week(5, 3)), []Problem{
+			{Line: 1, Severity: Warning, Message: "Week 1 has no Day 3"},
 			{Line: 6, Severity: Warning, Message: "weeks 2–4 are missing"},
-			{Line: 6, Severity: Warning, Message: "Week 5 has no Day 1 or Day 2"}}},
+			{Line: 6, Severity: Warning, Message: "Week 5 has no Day 1"}}},
 		{"two gaps", join(week(1, 1), week(3, 1), week(6, 1)), []Problem{
 			{Line: 6, Severity: Warning, Message: "Week 2 is missing"},
 			{Line: 11, Severity: Warning, Message: "weeks 4–5 are missing"}}},
-		{"a day missing", join(week(1, 1, 3)), []Problem{
-			{Line: 1, Severity: Warning, Message: "Week 1 has no Day 2"}}},
-		{"days missing in runs", join(week(1, 2, 5, 11)), []Problem{
-			{Line: 1, Severity: Warning, Message: "Week 1 has no Day 1, Day 3, Day 4 or Days 6–10"}}},
+		{"a single week with a gap", join(week(1, 1, 3)), nil},
+		{"a single week with gaps from its first day", join(week(1, 2, 5, 11)), nil},
+		{"a rest day in every week", join(week(1, 1, 2, 4), week(2, 1, 2, 4)), nil},
+		{"a week whose first day is missing", join(week(1, 1, 2), week(2, 2)), []Problem{
+			{Line: 10, Severity: Warning, Message: "Week 2 has no Day 1"}}},
+		{"a week whose last day is missing", join(week(1, 1, 2, 4), week(2, 1, 2)), []Problem{
+			{Line: 14, Severity: Warning, Message: "Week 2 has no Day 4"}}},
+		{"weeks lacking different days", join(week(1, 1, 2, 4), week(2, 1, 4), week(3, 1, 2), week(4, 1, 2, 4)), []Problem{
+			{Line: 14, Severity: Warning, Message: "Week 2 has no Day 2"},
+			{Line: 23, Severity: Warning, Message: "Week 3 has no Day 4"}}},
+		{"days missing in runs", join(week(1, 1, 2, 3, 4, 5, 6, 7), week(2, 2, 6)), []Problem{
+			{Line: 30, Severity: Warning, Message: "Week 2 has no Day 1, Days 3–5 or Day 7"}}},
+		{"days missing on either side of a rest day", join(week(1, 1, 2, 4), week(2, 1)), []Problem{
+			{Line: 14, Severity: Warning, Message: "Week 2 has no Day 2 or Day 4"}}},
+		{"a week with no days is an error alone", join(week(1, 1), week(2)), []Problem{
+			{Line: 6, Severity: Error, Message: "Week 2 has no days"}}},
 		{"a rotation's day missing", join(day(1), day(3)), []Problem{
 			{Line: 5, Severity: Warning, Message: "the rotation has no Day 2"}}},
 		{"a rotation that starts at Day 2", join(day(2), day(3)), []Problem{
