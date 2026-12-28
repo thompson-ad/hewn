@@ -2,6 +2,7 @@ package training
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,6 +55,23 @@ func TestMatchesQuery(t *testing.T) {
 		{"dumb", []string{"Dumbbell RDL"}, true}, // a name's words still match as written, so matches only widen
 		{"bar", []string{"Barbell Back Squat"}, true},
 		{"later", []string{"Lateral Lunge"}, true},
+		// Everyday words for cardio (decision 0071) match whole words, in any query, and only add matches
+		{"cycle", []string{"Stationary Bike"}, true},
+		{"cycles", []string{"Stationary Bike"}, true},
+		{"bicycle", []string{"Stationary Bike"}, false},
+		{"bicycle crunch", []string{"Bicycle Crunch"}, true},
+		{"cycl", []string{"Stationary Bike"}, false},
+		{"treadmill jog", []string{"Treadmill Run"}, true},
+		{"treadmill jog", []string{"Outdoor Run"}, false},
+		{"skipping rope", []string{"Jump Rope"}, true},
+		{"cross-trainer", []string{"Elliptical"}, true},
+		{"cross", []string{"Elliptical"}, false}, // two words together, not either
+		{"trainer", []string{"Elliptical"}, false},
+		{"jog", []string{"Morning Jog"}, true}, // the user's own names still match as typed
+		{"spin bike", []string{"Spin Bike at work"}, true},
+		{"erg", []string{"Ski Erg"}, true},
+		{"cycling", []string{"Indoor Cycling"}, true},
+		{"lengths", []string{"Lengths, front crawl"}, true},
 	}
 	for _, tt := range tests {
 		if got := MatchesQuery(tt.query, tt.names...); got != tt.want {
@@ -197,6 +215,49 @@ func TestLibrarySearch(t *testing.T) {
 		if _, err := lib.Search(f.f); err == nil || !strings.HasPrefix(err.Error(), f.want) {
 			t.Errorf("Search(%+v) = %v, want %s…", f.f, err, f.want)
 		}
+	}
+}
+
+// The spec's table (issue #61, behaviour 7): each cardio entry leads the
+// results for its own name, and is among those for each of its everyday words.
+func TestLibrarySearchFindsCardio(t *testing.T) {
+	t.Parallel()
+	lib, _ := LoadLibrary()
+	tests := []struct {
+		id, name string
+		words    []string
+	}{
+		{"stationary-bike", "Stationary Bike", []string{"bike", "spin bike", "exercise bike", "cycle"}},
+		{"air-bike", "Air Bike", []string{"assault bike", "airdyne", "fan bike"}},
+		{"outdoor-ride", "Outdoor Ride", []string{"ride", "cycling", "bike ride"}},
+		{"rowing-machine", "Rowing Machine", []string{"rower", "rowing", "erg"}},
+		{"ski-erg", "Ski Erg", []string{"skierg", "ski machine"}},
+		{"treadmill-run", "Treadmill Run", []string{"run", "jog", "treadmill"}},
+		{"treadmill-walk", "Treadmill Walk", []string{"walk", "treadmill walk"}},
+		{"incline-treadmill-walk", "Incline Treadmill Walk", []string{"incline walk", "uphill walk"}},
+		{"outdoor-run", "Outdoor Run", []string{"run", "jog", "road run"}},
+		{"outdoor-walk", "Outdoor Walk", []string{"walk", "hike"}},
+		{"stair-climber", "Stair Climber", []string{"stairmaster", "stepper", "stairs"}},
+		{"elliptical", "Elliptical", []string{"cross trainer"}},
+		{"swim", "Swim", []string{"swimming", "lengths"}},
+		{"jump-rope", "Jump Rope", []string{"skipping", "skip rope"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			t.Parallel()
+			if got, err := lib.Search(LibraryFilter{Query: tt.name}); err != nil || len(got) == 0 || got[0].ID != tt.id {
+				t.Errorf("%q: %d results, %v; want %s first", tt.name, len(got), err, tt.id)
+			}
+			for _, w := range tt.words {
+				got, err := lib.Search(LibraryFilter{Query: w})
+				if err != nil || !slices.ContainsFunc(got, func(m LibraryMovement) bool { return m.ID == tt.id }) {
+					t.Errorf("%q: %d results, %v; want %s among them", w, len(got), err, tt.id)
+				}
+			}
+		})
+	}
+	if got, _ := lib.Search(LibraryFilter{Family: "cardio"}); len(got) != len(tests) {
+		t.Errorf("the cardio family has %d entries, the table %d", len(got), len(tests))
 	}
 }
 

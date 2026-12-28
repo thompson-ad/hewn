@@ -17,7 +17,7 @@ type LibraryMovement struct {
 	ID                string      `json:"id" jsonschema:"stable slug; link_movement and create.library_id take it"`
 	Name              string      `json:"name" jsonschema:"display name"`
 	SourceName        string      `json:"source_name,omitzero" jsonschema:"the original name, when the name was cleaned; names match it too"`
-	BodyRegion        string      `json:"body_region" jsonschema:"coarse grouping: arms, back, chest, core, legs or shoulders"`
+	BodyRegion        string      `json:"body_region" jsonschema:"coarse grouping: arms, back, cardio, chest, core, legs or shoulders"`
 	PrimaryMuscles    []string    `json:"primary_muscles" jsonschema:"muscles the movement is chosen for"`
 	SecondaryMuscles  []string    `json:"secondary_muscles" jsonschema:"muscles that meaningfully assist"`
 	MovementPattern   string      `json:"movement_pattern" jsonschema:"biomechanical category, such as hinge, squat or vertical_pull"`
@@ -145,7 +145,7 @@ func ParseLibrary(data []byte) (*Library, error) {
 	return lib, nil
 }
 
-// Version is "<schema_version>+<generated>", e.g. 1.2.0+2026-10-25.
+// Version is "<schema_version>+<generated>", e.g. 1.3.0+2026-12-28.
 func (l *Library) Version() string { return l.version }
 
 // Len is the number of entries.

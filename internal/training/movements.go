@@ -29,12 +29,10 @@ func CheckQuery(query string) *Error {
 // "Machine". Words are compared as matchWords reads them, and two words of
 // either may read as one ("pull down" matches "Lat Pulldown"), so a
 // novice's "squats", "dumbbell curl" or "lat pull down" finds the library's
-// name (decision 0063). A query with no words (CheckQuery) matches anything.
+// name (decision 0063). The query is tried as typed and in the library's words
+// for it (readings), so another reading only adds matches. A query with no words (CheckQuery) matches anything.
 func MatchesQuery(query string, names ...string) bool {
-	qs := [][]string{matchWords(query)}
-	if p := queryPhrases.Replace(Key(query)); p != Key(query) {
-		qs = append(qs, matchWords(p))
-	}
+	qs := readings(query)
 	if len(qs[0]) == 0 {
 		return true
 	}
@@ -66,6 +64,70 @@ var (
 	queryPhrases = strings.NewReplacer("romanian deadlift", "rdl", "overhead press", "shoulder press", "military press", "shoulder press",
 		"dumbbell bench press", "db press", "db bench press", "db press", "dumbbell bench", "db press", "db bench", "db press")
 )
+
+// everydayWords are the everyday words for cardio that begin no word of the
+// entry they mean, and that entry's own words (decision 0071). Unlike
+// queryPhrases they match whole words, so "cycle" leaves "bicycle" alone. Keys
+// are one or two words as matchWords gives them: singular, so "lengths" is here
+// as "length".
+var everydayWords = map[string][]string{
+	"spin bike":     {"stationary", "bike"},
+	"exercise bike": {"stationary", "bike"},
+	"cycle":         {"stationary", "bike"},
+	"assault bike":  {"air", "bike"},
+	"fan bike":      {"air", "bike"},
+	"airdyne":       {"air", "bike"},
+	"bike ride":     {"outdoor", "ride"},
+	"cycling":       {"outdoor", "ride"},
+	"rower":         {"rowing", "machine"},
+	"erg":           {"rowing", "machine"}, // as typed it begins Ski Erg's
+	"ski machine":   {"ski", "erg"},
+	"jog":           {"run"},
+	"road run":      {"outdoor", "run"},
+	"uphill walk":   {"incline", "walk"},
+	"hike":          {"outdoor", "walk"},
+	"stairmaster":   {"stair", "climber"},
+	"stepper":       {"stair", "climber"},
+	"cross trainer": {"elliptical"},
+	"swimming":      {"swim"},
+	"length":        {"swim"},
+	"skipping":      {"jump", "rope"},
+	"skip rope":     {"jump", "rope"},
+}
+
+// readings are the ways to read a query, each as its matchWords: as typed
+// first, then with queryPhrases renamed, then with everydayWords renamed.
+func readings(query string) [][]string {
+	typed := matchWords(query)
+	qs := [][]string{typed}
+	if p := queryPhrases.Replace(Key(query)); p != Key(query) {
+		qs = append(qs, matchWords(p))
+	}
+	if e := inLibraryWords(typed); !slices.Equal(e, typed) {
+		qs = append(qs, e)
+	}
+	return qs
+}
+
+// inLibraryWords is w with its everydayWords renamed, two words before one.
+func inLibraryWords(w []string) []string {
+	var out []string
+	for i := 0; i < len(w); i++ {
+		if i+1 < len(w) {
+			if named, ok := everydayWords[w[i]+" "+w[i+1]]; ok {
+				out = append(out, named...)
+				i++
+				continue
+			}
+		}
+		if named, ok := everydayWords[w[i]]; ok {
+			out = append(out, named...)
+			continue
+		}
+		out = append(out, w[i])
+	}
+	return out
+}
 
 // nameWords is a name's words as a query word may begin them: as matching
 // reads them, each with the next joined on, and as written, so "dumb" still

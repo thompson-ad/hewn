@@ -215,7 +215,7 @@ hewn/
 ├── README.md
 └── docs/
     ├── ux-spec.md, system-design.md, roadmap.md
-    ├── movement-schema.md               the library's schema (v1.2.0)
+    ├── movement-schema.md               the library's schema (v1.3.0)
     ├── decisions/                       one record per decision that changed a shape; frozen once written
     ├── runbook.md                       production and local operations, the host
     └── qa-script.md                     the agent QA script and its run log
@@ -638,9 +638,9 @@ The input is a `WorkoutIn` (§7.3), normalised in this order:
 
 - Loaded once from the embedded `library.json` with `sync.OnceValues`.
 - Loading fails if `schema_version` is not `1.x`; an `id` is duplicated; two entries share a `Key(name)` or `Key(source_name)`; or an `equipment`, `laterality` or `rep_unit` value is unknown.
-- Version string `<schema_version>+<generated>`, now `1.2.0+2026-10-25`. A minor version adds values, entries or fixes data; ids and names stay.
-- 595 entries. 588 are the owner's export, each with its demo link byte-identical to the source; 1.2.0 added seven beginner staples with an empty `client_demo`, so a brief's `demo_url` is empty for them too (decision 0066).
-- Equipment vocabulary (19): `back_extension_bench band barbell bench bodyweight box cable dip_station dumbbell ez_bar ghd kettlebell machine preacher_bench pull_up_bar rack smith_machine trap_bar trx`. `bench` and `rack` came in 1.1.0 (decision 0043); a bench-press station is both.
+- Version string `<schema_version>+<generated>`, now `1.3.0+2026-12-28`. A minor version adds values, entries or fixes data; ids and names stay.
+- 609 entries, in 40 movement patterns and 72 families. 588 are the owner's export, each with its demo link byte-identical to the source; 1.2.0 added seven beginner staples with an empty `client_demo`, so a brief's `demo_url` is empty for them too (decision 0066). 1.3.0 added fourteen cardio entries, also without a demo, in one family and one pattern, both `cardio`; each counts seconds and lists no muscles (decision 0071).
+- Equipment vocabulary (29): `air_bike back_extension_bench band barbell bench bicycle bodyweight box cable dip_station dumbbell elliptical ez_bar ghd jump_rope kettlebell machine pool preacher_bench pull_up_bar rack rower ski_erg smith_machine stair_climber stationary_bike trap_bar treadmill trx`. `bench` and `rack` came in 1.1.0 (decision 0043); a bench-press station is both. 1.3.0 added the ten for cardio: `air_bike bicycle elliptical jump_rope pool rower ski_erg stair_climber stationary_bike treadmill`.
 - `UsableWith(m, available)` is true when every value in `m.equipment` is in `available ∪ {bodyweight}`.
 
 ---
@@ -713,7 +713,7 @@ mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOpt
 - **Descriptions describe; the manual instructs** (decision 0015). The first sentence says what the tool is for and when to call it; a second may say what it is *not* for ("Not for …"), because both directories reward precision on negative cases. A description never tells the model how to behave, when to call another tool, or what to say to the user: the Claude review criteria and the ChatGPT plugin guidelines both reject descriptions that steer the model, and the behavioural rules already live in the manual (§8) and, later, the skill. Every write tool's description contains the **WRITE sentence**, which is descriptive: `Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.` Every field has a `jsonschema` description. Enums are declared through `TypeSchemas`.
 - **Sizes**: nothing returns the whole library; capped lists always report a `total`. `list_movements` returns at most 100 of the user's movements, 50 by default (decision 0052).
 - **Queries need a word.** A `query` matches names by their words (`MatchesQuery`): runs of letters and digits. One with none, such as `"💪"`, would match everything, so `list_movements` and `search_library` refuse it: `invalid_input: query: "💪" has no letters or digits to match Next: give a word from the name, or omit query` (`training.CheckQuery`, A71). An empty query is no query.
-- **A novice's words match** (decision 0063). Words are compared singular (`squats` is `squat`, `crunches` is `crunch`), with the library's spelling for five words (dumbbell → DB, barbell → BB, lateral → Lat, kb → Kettlebell, flye → fly). Two adjacent words of either side may read as one (`pull down` matches `Pulldown`). A query is also tried with a few phrases renamed (romanian deadlift → RDL, overhead or military press → shoulder press, db or dumbbell bench (press) → DB press) as well as as typed, so a user's own "Romanian Deadlift" still matches itself. `search_library` sorts an exact name first, as matching reads both, then the fewest words, then by name, so the plain entry leads its variants (A80).
+- **A novice's words match** (decision 0063). Words are compared singular (`squats` is `squat`, `crunches` is `crunch`), with the library's spelling for five words (dumbbell → DB, barbell → BB, lateral → Lat, kb → Kettlebell, flye → fly). Two adjacent words of either side may read as one (`pull down` matches `Pulldown`). A query is also tried with a few phrases renamed (romanian deadlift → RDL, overhead or military press → shoulder press, db or dumbbell bench (press) → DB press) as well as as typed, so a user's own "Romanian Deadlift" still matches itself. `search_library` sorts an exact name first, as matching reads both, then the fewest words, then by name, so the plain entry leads its variants (A80). Everyday words for cardio (`everydayWords`, decision 0071) are renamed in one more reading of the query, as whole words, so "cycle" finds Stationary Bike and leaves "bicycle" alone; a word two entries share, such as "jog", finds both (A91).
 
 ### 7.3 Vocabulary (`internal/training/training.go`; JSON names in snake_case)
 
@@ -724,7 +724,7 @@ type SessionOut = { ordinal: number, week: number | null, day: number | null, ti
 type MeasureUnit = "reps" | "seconds"; type LoadUnit = "kg" | "lb"; type DistanceUnit = "m" | "km" | "mi"; type Side = "left" | "right" | "none"
 type Laterality = "bilateral" | "unilateral" | "alternating"; type Status = "done" | "swapped" | "dropped" | "added"
 type Reason = "equipment_busy" | "equipment_unavailable" | "time" | "pain" | "preference" | "fatigue" | "other"
-type Equipment = /* 19 values, §5.8 */ string
+type Equipment = /* 29 values, §5.8 */ string
 
 type LibraryBrief  = { id, name, family, equipment: Equipment[], demo_url, load_progression, caution_tags: string[] }  // demo_url is "" when the entry has none (decision 0066)
 type MovementBrief = { id: ID, name, laterality: Laterality, rep_unit: MeasureUnit, library: LibraryBrief | null }  // id is "" only in a preview, for a movement the write would create (decision 0033)
@@ -1347,6 +1347,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A88 | §5.1, §5.3 | A program with `1 × 45 min`, `1 × 30–45 min`, `1 × 90 min` and `10 × 30 s` imports, and `get_program` reads them back as 2,700–2,700, 1,800–2,700, 5,400–5,400 and 30–30 seconds. `1 × 800 min` is `invalid_input` at its line, with the 43,200-second limit, and so is `1 × 45 m`, unparseable, with a minutes example; nothing is stored. A set of 10,800 seconds records and reads back; one of 46,800 is `invalid_input` with the limit in the message and the hint, in the preview and the commit. |
 | A89 | §5.1, §5.2 | A program with text before and after a day's table, a `### Mobility` heading and a `---` imports, and `get_next_session` returns both parts and the heading, without the divider, in `session.notes` beside `week_notes`; `get_program`'s week view returns the same, a day without text has null notes in both, and the source document is byte for byte what was submitted. A rotation's session returns its notes too. |
 | A90 | §5.1 | A program whose every week has Days 1, 2, 4, 5, 6 and 7 previews with no warning: Day 3 is a rest day. The same program without Week 5's Day 2 warns `Week 5 has no Day 2`, with the week's line, and of nothing else. |
+| A91 | §5.3, §5.5, §5.6 | `search_library` with family `cardio` returns the fourteen entries, and with a gym's `available_equipment` only what that gym supports, Outdoor Run and Outdoor Walk always among them. "run" and "jog" find both Treadmill Run and Outdoor Run, and "erg", "spin bike", "stepper" and "skip ropes" the entries they mean. An unlinked movement that counts seconds links to Stationary Bike without a warning, and its history is in the family's progression. A recap that names Outdoor Run creates a movement linked to it (decision 0071). |
 
 ### 11.3 Guard tests: the roadmap's rules as code
 
