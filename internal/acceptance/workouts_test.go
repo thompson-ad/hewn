@@ -2571,19 +2571,6 @@ func TestA88_ASetLastsUpTo12Hours(t *testing.T) {
 	}
 }
 
-// noReason is a performance of slot with no reason: a drop, or with a name a
-// swap for that movement.
-func noReason(slot int, swappedFor string, sets int) map[string]any {
-	if swappedFor == "" {
-		return map[string]any{"slot": slot, "status": "dropped"}
-	}
-	done := make([]any, sets)
-	for i := range done {
-		done[i] = map[string]any{"value": 8}
-	}
-	return map[string]any{"slot": slot, "status": "swapped", "movement": map[string]any{"name": swappedFor}, "sets": done}
-}
-
 func TestA92_ASwapOrADropNeedsNoReason(t *testing.T) {
 	t.Parallel()
 	// Given a user at the start of the reference program
@@ -2592,7 +2579,9 @@ func TestA92_ASwapOrADropNeedsNoReason(t *testing.T) {
 
 	// When their recap swaps the pull-up and drops the face pulls, and they never said why
 	recap := func() *hewntest.WorkoutBuilder {
-		return hewntest.Week1Day1().Perf(noReason(1, "Chin Up", 3)).Perf(noReason(5, "", 0))
+		return hewntest.Week1Day1().
+			Swapped(1, hewntest.Movement().Name("Chin Up"), "", hewntest.Holds(3, 8)).
+			Dropped(5, "")
 	}
 	rec := aaron.RecordWorkout(t, recap().Build())
 	c := committedWorkout(t, rec)
