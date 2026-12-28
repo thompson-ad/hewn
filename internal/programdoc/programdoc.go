@@ -501,18 +501,42 @@ func columns(header []string) (name, dose int) {
 	return name, dose
 }
 
-// missing gives the runs of day numbers, from Day 1 to the last day in
-// days, that days lacks: {{1, 2}, {4, 4}}.
-func missing(days map[int]*day) [][2]int {
+// missing gives the runs of consecutive day numbers in want, which is in
+// order, that days lacks: {{1, 2}, {4, 4}}.
+func missing(days map[int]*day, want []int) [][2]int {
 	var runs [][2]int
-	next := 1
-	for _, n := range slices.Sorted(maps.Keys(days)) {
-		if n > next {
-			runs = append(runs, [2]int{next, n - 1})
+	for _, n := range want {
+		if days[n] != nil {
+			continue
 		}
-		next = n + 1
+		if last := len(runs) - 1; last >= 0 && runs[last][1] == n-1 {
+			runs[last][1] = n
+		} else {
+			runs = append(runs, [2]int{n, n})
+		}
 	}
 	return runs
+}
+
+// rotationDays are the day numbers a rotation should have: Day 1 to its last.
+func (p *parser) rotationDays() []int {
+	var days []int
+	for n := range slices.Max(append(slices.Collect(maps.Keys(p.rotation)), 0)) {
+		days = append(days, n+1)
+	}
+	return days
+}
+
+// weeklyDays are the day numbers that any week has, in order. One that no
+// week has is a rest day (decision 0069).
+func (p *parser) weeklyDays() []int {
+	days := map[int]bool{}
+	for _, w := range p.weeks {
+		for n := range w.days {
+			days[n] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(days))
 }
 
 // dayList names runs of day numbers: "Day 2", "Day 1 or Day 2", "Days 1–3",
@@ -559,7 +583,7 @@ func (p *parser) document() (Document, []Problem) {
 		}
 	}
 	keep(p.rotation)
-	if runs := missing(p.rotation); len(runs) > 0 {
+	if runs := missing(p.rotation, p.rotationDays()); len(runs) > 0 {
 		p.warn(p.rotation[runs[0][1]+1].Line, "the rotation has no "+dayList(runs))
 	}
 	// Weeks that skip look like a document cut off or pasted short. They are
@@ -575,6 +599,7 @@ func (p *parser) document() (Document, []Problem) {
 			p.warn(p.weeks[n].Line, fmt.Sprintf("weeks %d–%d are missing", prev+1, n-1))
 		}
 	}
+	weekly := p.weeklyDays()
 	for _, w := range p.weeks {
 		w.Notes = strings.Join(w.notes, "\n")
 		doc.Weeks = append(doc.Weeks, w.Week)
@@ -582,7 +607,8 @@ func (p *parser) document() (Document, []Problem) {
 			p.errorf(w.Line, "Week %d has no days", w.Number)
 		}
 		keep(w.days)
-		if runs := missing(w.days); len(runs) > 0 {
+		// A week with no days at all is an error already.
+		if runs := missing(w.days, weekly); len(w.days) > 0 && len(runs) > 0 {
 			p.warn(w.Line, fmt.Sprintf("Week %d has no %s", w.Number, dayList(runs)))
 		}
 	}
