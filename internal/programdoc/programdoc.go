@@ -162,17 +162,25 @@ func ParsePrescription(cell string) (Prescription, error) {
 	}
 	// Values are held to the bound as written, 720 min for 43,200 s, so a long
 	// run of digits can't overflow into the range when it is converted.
+	value := func(s string) (int, error) {
+		n, ok := bounded(s, maxValue/scale)
+		if !ok {
+			return 0, fmt.Errorf("%s must be between 1 and %s, got %s%s", p.Unit, limit, digits(s), written)
+		}
+		return n, nil
+	}
 	var ok bool
 	if p.Sets, ok = bounded(m[1], MaxSets); !ok {
 		return Prescription{}, fmt.Errorf("sets must be between 1 and %d, got %s", MaxSets, digits(m[1]))
 	}
-	if p.Min, ok = bounded(m[2], maxValue/scale); !ok {
-		return Prescription{}, fmt.Errorf("%s must be between 1 and %s, got %s%s", p.Unit, limit, digits(m[2]), written)
+	var err error
+	if p.Min, err = value(m[2]); err != nil {
+		return Prescription{}, err
 	}
 	p.Max = p.Min
 	if m[3] != "" {
-		if p.Max, ok = bounded(m[3], maxValue/scale); !ok {
-			return Prescription{}, fmt.Errorf("%s must be between 1 and %s, got %s%s", p.Unit, limit, digits(m[3]), written)
+		if p.Max, err = value(m[3]); err != nil {
+			return Prescription{}, err
 		}
 	}
 	if p.Max < p.Min {
