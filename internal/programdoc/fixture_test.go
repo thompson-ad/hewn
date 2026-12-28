@@ -177,7 +177,7 @@ func render(doc programdoc.Document, problems []programdoc.Problem) string {
 		fmt.Fprintf(&b, "week %d %q line %d notes %q\n", w.Number, w.Title, w.Line, w.Notes)
 	}
 	for _, s := range doc.Sessions {
-		fmt.Fprintf(&b, "session %d week %d day %d %q line %d\n", s.Ordinal, s.Week, s.Day, s.Title, s.Line)
+		fmt.Fprintf(&b, "session %d week %d day %d %q line %d notes %q\n", s.Ordinal, s.Week, s.Day, s.Title, s.Line, s.Notes)
 		for _, sl := range s.Slots {
 			p := sl.Prescription
 			fmt.Fprintf(&b, "  slot %d %q %d × %d–%d %s line %d\n", sl.Position, sl.Name, p.Sets, p.Min, p.Max, p.Unit, sl.Line)
