@@ -366,7 +366,7 @@ func TestParseHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, problems := Parse(doc("# Week 1", tt.header, table[0], table[1], "| 1 | A | 1x1 |"))
-			if HasErrors(problems) { // a day after Day 1 warns that the days before it are missing
+			if len(problems) != 0 {
 				t.Fatalf("problems: %v", problems)
 			}
 			if s := got.Sessions[0]; s.Day != tt.day || s.Title != tt.title {
