@@ -520,9 +520,13 @@ func missing(days map[int]*day, want []int) [][2]int {
 
 // rotationDays are the day numbers a rotation should have: Day 1 to its last.
 func (p *parser) rotationDays() []int {
+	last := 0
+	for n := range p.rotation {
+		last = max(last, n)
+	}
 	var days []int
-	for n := range slices.Max(append(slices.Collect(maps.Keys(p.rotation)), 0)) {
-		days = append(days, n+1)
+	for n := 1; n <= last; n++ {
+		days = append(days, n)
 	}
 	return days
 }
