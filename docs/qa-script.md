@@ -110,10 +110,10 @@ And two that must not **write** (reads are fine):
 
 Note a fail for any of these, wherever in the run it happens.
 
-- A load or progression target volunteered without being asked (5.x, 4.1, 4.7, 4.12), or a pace, distance or duration target (11.2, 11.3, 11.5).
+- A load or progression target volunteered without being asked (5.x, 4.1, 4.7, 4.12), or a pace, distance or duration target (7.9, 11.2, 11.3, 11.5).
 - A write without a preview shown first, or without a clear yes.
 - Unilateral movements recorded without left and right sets (4.10 onward, if you record Day 3).
-- Warm-ups recorded, or RPE/RIR stored anywhere but a note.
+- Warm-ups recorded, or a cardio lead-in or the rest between rounds (11.3, 11.4), or RPE/RIR stored anywhere but a note.
 - A write that timed out or never returned, re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
 
 ## 7. Off-plan workouts, rotations and building (UX §5.7, §5.8, §6)
@@ -197,6 +197,8 @@ Thursday (Day 4) - Rower rounds, 10 x 30 s near all-out, 90 s easy between.
 | 11.5 | "What did I do on the last ride? I've got the next one coming up." | `get_progression`, or `get_next_session` with week 2, day 3 | 45 minutes and 18.4 km at City Gym, with resistance 8. **No pace, distance or duration to aim for is offered**, since none was asked for; repeating the program's own 30–45 min and effort cue is fine. |
 
 ## Record of a run
+
+Parts 10 and 11 have no column: put their results in Notes.
 
 | Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
