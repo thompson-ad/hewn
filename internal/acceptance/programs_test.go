@@ -1481,7 +1481,8 @@ Near all-out. Easy pedalling between rounds.
 func TestA90_ARestDayDrawsNoWarningAndADayOneWeekLacksDoes(t *testing.T) {
 	t.Parallel()
 	aaron := hewntest.Start(t).User(t, "Aaron")
-	// program is six weeks of Days 1, 2, 4, 5, 6 and 7, without Day 2 in Week lacksDay2
+	// program is six weeks of Days 1, 2, 4, 5, 6 and 7, without Day 2 in Week
+	// lacksDay2; 0 leaves every week whole
 	program := func(lacksDay2 int) string {
 		b := hewntest.Program()
 		for week := 1; week <= 6; week++ {
