@@ -26,6 +26,7 @@ func TestHotQueriesReadOnlyWhatTheyNeed(t *testing.T) {
 	}{
 		{"session states", programSessionsQuery, []any{"usr_a", "prg_a"}, "w", "workouts_by_session (program_id=? AND ordinal=?)"},
 		{"a movement's performance count", pastPerformancesCountQuery, []any{"usr_a", `["mov_a"]`, ""}, "p", "performances_by_movement (movement_id=?)"},
+		{"a movement's count of performances with sets", pastPerformancesCountQuery + withSets, []any{"usr_a", `["mov_a"]`, ""}, "p", "performances_by_movement (movement_id=?)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

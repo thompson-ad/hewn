@@ -247,7 +247,7 @@
               ]
             },
             "reason": {
-              "description": "why it was swapped or added; null when done as prescribed",
+              "description": "why it was swapped or added; null when done as prescribed or when none was given",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -305,7 +305,7 @@
               ]
             },
             "sets": {
-              "description": "the sets in order, each with its side",
+              "description": "the sets in order, each with its side; empty when the work was done and its numbers weren't recorded",
               "items": {
                 "additionalProperties": false,
                 "properties": {

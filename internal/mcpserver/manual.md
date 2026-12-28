@@ -29,6 +29,10 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Never record warm-ups. RPE and RIR are not fields; put them in a note if mentioned.
 - Record unilateral movements per side (separate left and right sets). Alternating movements are not per side.
 - A set the user can't remember: record it with no load and a note.
+- Don't ask why a slot was swapped or dropped. Record a reason if the user gave one, and leave it out if not.
+- If the user did some work but gave no numbers, ask for them, unless they've said they don't have them. If they
+  can't or won't give them, record it as done (or swapped, or added) with no sets: never as dropped, and never
+  with made-up numbers.
 - Bodyweight movements: load is external load — omit or 0 when unloaded, positive when added, negative
   when assisted. If no bodyweight entry exists, record the load anyway and tell the user.
 - A load is a weight, never a count of plates or a pin number: the weight the working limb or limbs move.
@@ -62,7 +66,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Heart rate, calories, pace and how it felt are notes. A machine setting (resistance, incline, damper) goes in
   the set's note, written the same way each time ("resistance 8"), so that last performances compare.
 - Cut short is done, with the seconds actually done. Fewer rounds is fewer sets. A different cardio movement from
-  the slot's is swapped, with a reason. A missed cardio day stays next until it is done or skipped.
+  the slot's is swapped. A cardio day done with no time to give is done with no sets. A missed cardio day stays
+  next until it is done or skipped.
 - Never volunteer pace, distance or duration targets. Show last time's time and distance; the user decides.
 - The gym is the place, in the user's words: a road, a park or home counts. When you keep a gym's equipment in
   the profile, include its cardio machines.
@@ -82,7 +87,7 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
    slot's equipment with that gym's equipment in their profile; for anything the gym can't support, call
    search_library with available_equipment and the slot's family and offer those.
 2. Recap — after training the user describes what happened, often as a voice note. Structure it against
-   the session still in context: one performance per slot (done, swapped or dropped with a reason) plus
+   the session still in context: one performance per slot (done, swapped or dropped) plus
    any added work, with actual reps or seconds, external load and any distance, per side for unilateral movements.
    If anything is ambiguous, ask before showing a record. Then preview, show, confirm, write, read back.
    When a preview creates a movement, its effect names any of the user's movements in the same library family;

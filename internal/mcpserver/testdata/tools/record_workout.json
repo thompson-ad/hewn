@@ -5,7 +5,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
   },
-  "description": "Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason) plus any added work. A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds, with external load and distance where recorded, left and right sets for unilateral movements. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
+  "description": "Post-workout recap. Records what the user did, against one session of the active program or as a one-off workout that answers no session. Against a session: one performance per slot (done, swapped or dropped, with a reason if one was given) plus any added work. A one-off: added work only, and the position does not move. Each performance has sets of actual reps or seconds, with external load and distance where recorded, left and right sets for unilateral movements; work done without its numbers has no sets. Warm-ups are not recorded; RPE and RIR belong in notes. Not for choosing loads or writing programs. Commits a write. preview_write takes the same name and arguments and returns the normalised record and effects without writing, so the user can confirm first. The result echoes what was stored.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -109,7 +109,7 @@
               "type": "string"
             },
             "reason": {
-              "description": "why it deviates: required when swapped or dropped; optional for added work; absent when done",
+              "description": "why it was swapped, dropped or added, as the user gave it; optional; absent when done",
               "enum": [
                 "equipment_busy",
                 "equipment_unavailable",
@@ -122,7 +122,7 @@
               "type": "string"
             },
             "sets": {
-              "description": "the work sets in order, warm-ups excluded: at least one unless dropped, none when dropped",
+              "description": "the work sets in order, warm-ups excluded; none when dropped; omitted or empty for work that was done without its numbers recorded",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -678,7 +678,7 @@
                   ]
                 },
                 "reason": {
-                  "description": "why it deviates; null when done",
+                  "description": "why it deviates; null when done or when none was given",
                   "enum": [
                     "equipment_busy",
                     "equipment_unavailable",
@@ -695,7 +695,7 @@
                   ]
                 },
                 "sets": {
-                  "description": "the sets in order; empty when dropped",
+                  "description": "the sets in order; empty when dropped, or when the work was done and its numbers weren't recorded",
                   "items": {
                     "additionalProperties": false,
                     "properties": {

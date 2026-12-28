@@ -70,7 +70,7 @@ type SlotRead struct {
 	DocumentName     string            `json:"document_name" jsonschema:"the exercise name as the program wrote it"`
 	Movement         MovementBrief     `json:"movement" jsonschema:"the user's movement the slot prescribes, with its library metadata"`
 	Prescription     Prescription      `json:"prescription" jsonschema:"sets and the rep or seconds range"`
-	LastPerformances []PastPerformance `json:"last_performances" jsonschema:"the movement's latest performances in any program, newest first; empty when it has none"`
+	LastPerformances []PastPerformance `json:"last_performances" jsonschema:"the movement's latest performances with recorded sets, in any program, newest first; empty when it has none"`
 }
 
 // ReadSession assembles a session for the session read: its labels and

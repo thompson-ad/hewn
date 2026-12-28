@@ -181,11 +181,10 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 		{"done: no slot", with(0, PerformanceIn{Status: Done, Sets: tenReps}),
 			"invalid_input: performances[0].slot: a done performance needs the slot it answers Next: give slot: the slot's position in the session"},
 		{"done: another movement", with(0, PerformanceIn{Slot: 1, Status: Done, Movement: byID(chinUp.ID), Sets: tenReps}),
-			"invalid_input: performances[0].movement: Chin Up is not slot 1's movement (Pull Up) Next: use swapped, with a reason, when a different movement was done"},
+			"invalid_input: performances[0].movement: Chin Up is not slot 1's movement (Pull Up) Next: use swapped when a different movement was done"},
 		{"done: a reason", with(0, PerformanceIn{Slot: 1, Status: Done, Reason: Time, Sets: tenReps}),
 			"invalid_input: performances[0].reason: a done performance has no reason Next: omit reason, or use swapped if a different movement was done"},
-		{"done: no sets", with(0, PerformanceIn{Slot: 1, Status: Done}),
-			"invalid_input: performances[0].sets: a done performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+		{"done: no sets", with(0, PerformanceIn{Slot: 1, Status: Done}), ""},
 
 		// swapped
 		{"swapped: slot, other movement, reason, sets", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy, Sets: tenReps}), ""},
@@ -195,10 +194,8 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 			"invalid_input: performances[0].movement: a swapped performance needs the movement done instead"},
 		{"swapped: the slot's own movement", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Pull Up"), Reason: EquipmentBusy, Sets: tenReps}),
 			"invalid_input: performances[0].movement: Pull Up is slot 1's own movement Next: use done when the slot's movement was done"},
-		{"swapped: no reason", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Sets: tenReps}),
-			"invalid_input: performances[0].reason: a swapped performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
-		{"swapped: no sets", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy}),
-			"invalid_input: performances[0].sets: a swapped performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+		{"swapped: no reason", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Sets: tenReps}), ""},
+		{"swapped: no sets", with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: byName("Chins"), Reason: EquipmentBusy}), ""},
 
 		// dropped
 		{"dropped: slot, reason", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Time}), ""},
@@ -206,8 +203,7 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 			"invalid_input: performances[3].slot: a dropped performance needs the slot it answers Next: give slot: the slot's position in the session"},
 		{"dropped: a movement", with(3, PerformanceIn{Slot: 4, Status: Dropped, Movement: byName("Plank"), Reason: Time}),
 			"invalid_input: performances[3].movement: a dropped performance has no movement Next: use swapped if another movement was done instead"},
-		{"dropped: no reason", with(3, PerformanceIn{Slot: 4, Status: Dropped}),
-			"invalid_input: performances[3].reason: a dropped performance needs a reason: equipment_busy, equipment_unavailable, time, pain, preference, fatigue, other"},
+		{"dropped: no reason", with(3, PerformanceIn{Slot: 4, Status: Dropped}), ""},
 		{"dropped: sets", with(3, PerformanceIn{Slot: 4, Status: Dropped, Reason: Time, Sets: tenReps}),
 			"invalid_input: performances[3].sets: a dropped performance has no sets Next: use done or swapped if any of it was done"},
 
@@ -219,8 +215,7 @@ func TestPlanWorkoutStatusTable(t *testing.T) {
 		{"added: no movement", plus(PerformanceIn{Status: Added, Reason: Preference, Sets: tenReps}),
 			"invalid_input: performances[4].movement: an added performance needs its movement"},
 		{"added: no reason, as in a one-off", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Sets: []SetIn{{Value: 60}}}), ""},
-		{"added: no sets", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Reason: Preference}),
-			"invalid_input: performances[4].sets: an added performance needs at least one set Next: use dropped, with a reason, if none of it was done"},
+		{"added: no sets", plus(PerformanceIn{Status: Added, Movement: byName("Plank"), Reason: Preference}), ""},
 
 		// status and reason values
 		{"an unknown status", with(0, PerformanceIn{Slot: 1, Status: "partial", Sets: tenReps}),
@@ -261,9 +256,9 @@ func TestPlanWorkoutSlotsAndMovements(t *testing.T) {
 		wantErr string
 	}{
 		{"two slots missing", missing,
-			"invalid_input: performances: Week 1 Day 1 has 2 slots missing from the recap: slot 3 Side Plank, slot 4 Hip Adduction Machine Next: give every slot a performance: done, swapped, or dropped with a reason"},
+			"invalid_input: performances: Week 1 Day 1 has 2 slots missing from the recap: slot 3 Side Plank, slot 4 Hip Adduction Machine Next: give every slot a performance: done, swapped or dropped"},
 		{"one slot missing", missingOne,
-			"invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 1 Pull Up Next: give every slot a performance: done, swapped, or dropped with a reason"},
+			"invalid_input: performances: Week 1 Day 1 has a slot missing from the recap: slot 1 Pull Up Next: give every slot a performance: done, swapped or dropped"},
 		{"a slot twice", plus(PerformanceIn{Slot: 1, Status: Done, Sets: tenReps}),
 			"invalid_input: performances[4].slot: slot 1 already has a performance (performances[0]) Next: give each slot one performance; extra work is an added performance"},
 		{"a slot past the end", plus(PerformanceIn{Slot: 5, Status: Dropped, Reason: Time}),
@@ -486,7 +481,7 @@ func TestPlanWorkoutSize(t *testing.T) {
 		{"a one-off with null performances", WorkoutIn{Gym: "Home"}, empty},
 		{"a session's recap with no performances names its slots", WorkoutIn{Session: &SessionRef{Ordinal: 1}, Gym: "Home"},
 			"invalid_input: performances: Week 1 Day 1 has 4 slots missing from the recap: slot 1 Pull Up, slot 2 RFE DB Split Squat, slot 3 Side Plank, slot 4 Hip Adduction Machine " +
-				"Next: give every slot a performance: done, swapped, or dropped with a reason"},
+				"Next: give every slot a performance: done, swapped or dropped"},
 		{"50 performances of 50 sets", planks(MaxPerformances, MaxSets), ""},
 		{"51 performances", planks(MaxPerformances+1, 1), "invalid_input: performances: the workout has 51 performances; the limit is 50"},
 		{"51 sets", planks(1, MaxSets+1), "invalid_input: performances[0].sets: the performance has 51 sets; the limit is 50"},
@@ -806,6 +801,12 @@ func TestPlanWorkoutEffects(t *testing.T) {
 	inactive.Program.Active = false
 
 	unreasoned := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Sets: []SetIn{{Value: 60}}})
+	noReasons := day1()
+	noReasons.Performances[0] = PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Chin Up"}, Sets: tenReps}
+	noReasons.Performances[3] = PerformanceIn{Slot: 4, Status: Dropped}
+	noSets := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Reason: Preference, Sets: []SetIn{}})
+	noSets.Performances[0] = PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Chin Up"}, Reason: EquipmentBusy}
+	noSets.Performances[2] = PerformanceIn{Slot: 3, Status: Done}
 	// A movement created in a library family the user trains (decision 0063): a novice's near-duplicate, said as a fact
 	sibling := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "D Handle Pull Up"}, Sets: tenReps})
 	unlinked := plus(PerformanceIn{Status: Added, Movement: &MovementRef{Create: &MovementCreate{Name: "Pull Thing", RepUnit: Reps, Laterality: Bilateral}}, Sets: tenReps})
@@ -838,6 +839,15 @@ func TestPlanWorkoutEffects(t *testing.T) {
 		}},
 		{"an unlinked movement has no family", recap(unlinked), []string{
 			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds Pull Thing", "Creates movement Pull Thing (unlinked)", "Next session becomes Week 1 Day 2",
+		}},
+		{"a swap and a drop with no reason give none", recap(noReasons), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1",
+			"Swaps slot 1 Pull Up for Chin Up", "Drops slot 4 Hip Adduction Machine", "Next session becomes Week 1 Day 2",
+		}},
+		{"work done without its sets says so", recap(noSets), []string{
+			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1",
+			"Swaps slot 1 Pull Up for Chin Up (equipment_busy), sets not recorded", "Records slot 3 Side Plank as done, sets not recorded",
+			"Adds Plank (preference), sets not recorded", "Next session becomes Week 1 Day 2",
 		}},
 		{"added work with no reason gives none", recap(unreasoned), []string{
 			"Records Week 1 Day 1 on 2026-10-12 at Home", "Completes Week 1 Day 1", "Adds Plank", "Next session becomes Week 1 Day 2",
@@ -1088,6 +1098,20 @@ func TestPlanWorkoutUpdateEffects(t *testing.T) {
 			in.Performances[4].Reason = Other
 			in.Performances[4].Sets[0].Value = 45
 		}, []string{"Changes added Plank: added (preference) → added (other), set 1 60 s → 45 s"}},
+		{"a swap's reason removed, and its sets", swapped(), nil, func(in *WorkoutIn) {
+			*in = swapped()
+			in.Performances[0].Reason, in.Performances[0].Sets = "", []SetIn{}
+		}, []string{"Changes slot 1 Pull Up: swapped for Chin Up (equipment_busy) → swapped for Chin Up, removes set 1 (10 at 30 kg)"}},
+		{"a drop's reason removed", dropped(), nil, func(in *WorkoutIn) { *in = dropped(); in.Performances[3].Reason = "" },
+			[]string{"Changes slot 4 Hip Adduction Machine: dropped (time) → dropped"}},
+		{"a drop that was done, sets not recorded", dropped(), nil, func(in *WorkoutIn) { in.Performances[3].Sets = nil },
+			[]string{"Changes slot 4 Hip Adduction Machine: dropped (time) → done, sets not recorded"}},
+		{"a swap, sets not recorded", day1(), nil, func(in *WorkoutIn) { *in = swapped(); in.Performances[0].Sets = nil },
+			[]string{"Changes slot 1 Pull Up: done → swapped for Chin Up (equipment_busy), sets not recorded"}},
+		{"sets where there were none", with(3, PerformanceIn{Slot: 4, Status: Done}), nil, func(*WorkoutIn) {},
+			[]string{"Changes slot 4 Hip Adduction Machine: adds set 1 15 at 50 kg"}},
+		{"an added performance, sets not recorded", day1(), nil, func(in *WorkoutIn) { *in = withPlank(); in.Performances[4].Sets = nil },
+			[]string{"Adds Plank (preference), sets not recorded"}},
 		{"an added performance removed", withPlank(), nil, func(*WorkoutIn) {}, []string{"Removes added Plank (preference)"}},
 		{"the gym and the workout's note", day1(), nil, func(in *WorkoutIn) { in.Gym, in.Notes = "City Gym", "felt strong" },
 			[]string{"Changes the gym from Home to City Gym", "Adds a note to the workout"}},
