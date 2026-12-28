@@ -14,11 +14,14 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lib.Len() != 595 {
-		t.Errorf("Len = %d, want 595", lib.Len())
+	if lib.Len() != 609 {
+		t.Errorf("Len = %d, want 609", lib.Len())
 	}
-	if got := len(lib.Families()); got != 71 {
-		t.Errorf("families = %d, want 71", got)
+	if got := len(lib.Families()); got != 72 {
+		t.Errorf("families = %d, want 72", got)
+	}
+	if got := len(lib.MovementPatterns()); got != 40 {
+		t.Errorf("patterns = %d, want 40", got)
 	}
 	used := map[Equipment]bool{}
 	for _, m := range lib.All() {
@@ -26,15 +29,15 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 			used[e] = true
 		}
 	}
-	if len(used) != 19 || len(EquipmentValues) != 19 {
-		t.Errorf("equipment used = %d, vocabulary = %d, want 19 and 19", len(used), len(EquipmentValues))
+	if len(used) != 29 || len(EquipmentValues) != 29 {
+		t.Errorf("equipment used = %d, vocabulary = %d, want 29 and 29", len(used), len(EquipmentValues))
 	}
 	for _, e := range EquipmentValues {
 		if !used[e] {
 			t.Errorf("equipment %s is in the vocabulary but no movement uses it", e)
 		}
 	}
-	if lib.Version() != "1.2.0+2026-10-25" {
+	if lib.Version() != "1.3.0+2026-12-28" {
 		t.Errorf("Version = %q", lib.Version())
 	}
 	again, _ := LoadLibrary()
@@ -44,8 +47,8 @@ func TestEmbeddedLibraryLoads(t *testing.T) {
 }
 
 // The owner's demo links are byte-identical to the source export, and the
-// beginner staples came without one (decision 0066): an entry has a YouTube
-// link or none, and only the staples have none.
+// beginner staples and the cardio entries came without one (decisions 0066,
+// 0071): an entry has a YouTube link or none, and only those have none.
 func TestLibraryDemos(t *testing.T) {
 	t.Parallel()
 	lib, err := LoadLibrary()
@@ -62,12 +65,46 @@ func TestLibraryDemos(t *testing.T) {
 		}
 	}
 	slices.Sort(none)
-	want := []string{"bird-dog", "db-walking-lunge", "dead-bug", "glute-bridge", "machine-assisted-pull-up", "pec-deck-fly", "tricep-pushdown"}
+	want := []string{"air-bike", "bird-dog", "db-walking-lunge", "dead-bug", "elliptical", "glute-bridge", "incline-treadmill-walk",
+		"jump-rope", "machine-assisted-pull-up", "outdoor-ride", "outdoor-run", "outdoor-walk", "pec-deck-fly", "rowing-machine",
+		"ski-erg", "stair-climber", "stationary-bike", "swim", "treadmill-run", "treadmill-walk", "tricep-pushdown"}
 	if diff := cmp.Diff(want, none); diff != "" {
 		t.Errorf("entries without a demo (-want +got):\n%s", diff)
 	}
 	if m, _ := lib.ByID("glute-bridge"); m.Brief().DemoURL != "" {
 		t.Errorf("glute-bridge brief demo = %q, want empty", m.Brief().DemoURL)
+	}
+}
+
+// A cardio entry counts seconds and trains no muscle for volume, and the
+// cardio pattern, family and body region are the same entries (decision 0071).
+func TestLibraryCardioEntries(t *testing.T) {
+	t.Parallel()
+	lib, err := LoadLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var impact []string
+	for _, m := range lib.All() {
+		if m.Family != "cardio" {
+			if m.MovementPattern == "cardio" || m.BodyRegion == "cardio" {
+				t.Errorf("%s has pattern %s and region %s in family %s", m.ID, m.MovementPattern, m.BodyRegion, m.Family)
+			}
+			continue
+		}
+		if slices.Contains(m.CautionTags, "ballistic_or_impact") {
+			impact = append(impact, m.ID)
+		}
+		want := LibraryMovement{ID: m.ID, Name: m.Name, BodyRegion: "cardio", PrimaryMuscles: []string{}, SecondaryMuscles: []string{},
+			MovementPattern: "cardio", Family: "cardio", Equipment: m.Equipment, Mechanic: "compound", Laterality: Bilateral,
+			ResistanceProfile: "even", FatigueCost: m.FatigueCost, SkillDemand: m.SkillDemand, RepRangeFit: []int{600, 3600},
+			RepUnit: Seconds, LoadProgression: "bodyweight_only", CautionTags: m.CautionTags}
+		if diff := cmp.Diff(want, m); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", m.ID, diff)
+		}
+	}
+	if diff := cmp.Diff([]string{"treadmill-run", "outdoor-run", "jump-rope"}, impact); diff != "" {
+		t.Errorf("entries with impact (-want +got):\n%s", diff)
 	}
 }
 

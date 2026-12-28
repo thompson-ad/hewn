@@ -213,7 +213,7 @@ func TestA01_ImportingTheFixtureCreatesLinkedMovementsAndStartsAtWeek1Day1(t *te
 	if committed.Mode != "committed" || committed.Record.MovementsCreated.Linked != 105 || committed.Record.MovementsCreated.Unlinked != 0 {
 		t.Errorf("committed %q, created %+v", committed.Mode, committed.Record.MovementsCreated)
 	}
-	if !strings.HasPrefix(committed.Record.Program.ID, "prg_") || committed.Record.Program.LibraryVersion != "1.2.0+2026-10-25" {
+	if !strings.HasPrefix(committed.Record.Program.ID, "prg_") || committed.Record.Program.LibraryVersion != "1.3.0+2026-12-28" {
 		t.Errorf("program = %+v", committed.Record.Program)
 	}
 	wantPos := position{Next: &wantResume, CompletedSessions: 0, TotalSessions: 90}

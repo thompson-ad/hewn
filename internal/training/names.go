@@ -268,19 +268,17 @@ func listMovements(ms []Movement) string {
 
 // Closest is what a name that matches nothing most likely means (decision
 // 0063): up to three of the user's movements, by name or alias, then up to
-// three library entries, each sharing more than half the name's words as
-// MatchesQuery reads them. Each list is ranked by the words shared, then the
-// fewest words, then by name. A library entry one of the listed movements
-// links to is that movement, so it isn't listed again.
+// three library entries, each sharing more than half the words of the name, or
+// of another of its readings, as MatchesQuery reads them. Each list is ranked
+// by the words shared, then the fewest words, then by name. A library entry one
+// of the listed movements links to is that movement, so it isn't listed again.
 func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries []LibraryMovement) {
-	qs := [][]string{matchWords(name)}
-	if p := queryPhrases.Replace(Key(name)); p != Key(name) {
-		qs = append(qs, matchWords(p))
-	}
+	qs := readings(name)
 	if len(qs[0]) == 0 {
 		return nil, nil
 	}
-	need := len(qs[0])/2 + 1
+	// shared is the most words n shares with a reading, 0 when no reading
+	// shares more than half of its own.
 	shared := func(n string) int {
 		w := nameWords(n)
 		best := 0
@@ -291,7 +289,9 @@ func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries 
 					c++
 				}
 			}
-			best = max(best, c)
+			if c > len(q)/2 {
+				best = max(best, c)
+			}
 		}
 		return best
 	}
@@ -313,7 +313,7 @@ func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries 
 		}
 	}
 	for _, m := range ms.List {
-		if byID[m.ID].shared >= need {
+		if byID[m.ID].shared > 0 {
 			mine = append(mine, m)
 		}
 	}
@@ -322,7 +322,7 @@ func Closest(name string, ms Movements, lib *Library) (mine []Movement, entries 
 
 	var found []LibraryMovement
 	for _, e := range lib.movements {
-		if s := shared(e.Name); s >= need && !slices.ContainsFunc(mine, func(m Movement) bool { return m.LibraryID == e.ID }) {
+		if s := shared(e.Name); s > 0 && !slices.ContainsFunc(mine, func(m Movement) bool { return m.LibraryID == e.ID }) {
 			found = append(found, e)
 		}
 	}

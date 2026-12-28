@@ -265,7 +265,7 @@ func TestA30_SearchLibraryFiltersAndReportsATotal(t *testing.T) {
 		t.Helper()
 		var s librarySearch
 		aaron.Decode(t, "search_library", args, &s)
-		if s.LibraryVersion != "1.2.0+2026-10-25" || len(s.Results) > s.Total {
+		if s.LibraryVersion != "1.3.0+2026-12-28" || len(s.Results) > s.Total {
 			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
 		}
 		return s
@@ -358,7 +358,7 @@ func TestA54_SearchLibraryTellsAGymWithABenchOrARackFromOneWithout(t *testing.T)
 		t.Helper()
 		var s librarySearch
 		aaron.Decode(t, "search_library", args, &s)
-		if s.LibraryVersion != "1.2.0+2026-10-25" || len(s.Results) != s.Total {
+		if s.LibraryVersion != "1.3.0+2026-12-28" || len(s.Results) != s.Total {
 			t.Errorf("search %v: version %q, %d results of %d", args, s.LibraryVersion, len(s.Results), s.Total)
 		}
 		return s
@@ -783,6 +783,122 @@ func TestA80_EverydayWordsFindTheLibrarysNames(t *testing.T) {
 	if !slices.ContainsFunc(mine.Movements, func(m listedMovement) bool { return m.Name == "Pull Up" }) {
 		t.Errorf("list_movements pull ups: %+v", mine.Movements)
 	}
+}
+
+func TestA91_SearchLibraryFindsTheCardioAGymSupports(t *testing.T) {
+	t.Parallel()
+	// Given a user whose gym has a treadmill, a rower and dumbbells
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	search := func(args map[string]any) librarySearch {
+		t.Helper()
+		var s librarySearch
+		aaron.Decode(t, "search_library", args, &s)
+		return s
+	}
+
+	// When they look for cardio with no gym in mind
+	// Then all fourteen entries are there, each counting seconds, with no demo
+	all := search(map[string]any{"family": "cardio", "limit": 50})
+	if all.Total != 14 || len(all.Results) != 14 {
+		t.Errorf("cardio: %d results of %d, want 14: %q", len(all.Results), all.Total, names(all.Results))
+	}
+	for _, r := range all.Results {
+		if r.RepUnit != "seconds" || r.MovementPattern != "cardio" || r.ClientDemo != "" {
+			t.Errorf("%s = %+v, want pattern cardio, seconds and no demo", r.ID, r)
+		}
+	}
+
+	// When they look for the cardio a gym supports
+	// Then only that is there, and running and walking outdoors always are
+	for _, tt := range []struct {
+		gym  []string
+		want []string
+	}{
+		{[]string{"treadmill", "rower", "dumbbell"},
+			[]string{"Outdoor Run", "Outdoor Walk", "Rowing Machine", "Treadmill Run", "Treadmill Walk", "Incline Treadmill Walk"}},
+		{[]string{"pool"}, []string{"Swim", "Outdoor Run", "Outdoor Walk"}},
+		{[]string{"barbell", "rack"}, []string{"Outdoor Run", "Outdoor Walk"}},
+	} {
+		got := names(search(map[string]any{"family": "cardio", "available_equipment": tt.gym}).Results)
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("cardio with %q (-want +got):\n%s", tt.gym, diff)
+		}
+	}
+
+	// When they search in their own words, then the entries that share a word are all found
+	for query, want := range map[string][]string{
+		"run":        {"Outdoor Run", "Treadmill Run"},
+		"jog":        {"Outdoor Run", "Treadmill Run"},
+		"erg":        {"Rowing Machine", "Ski Erg"},
+		"spin bike":  {"Stationary Bike"},
+		"stepper":    {"Stair Climber"},
+		"skip ropes": {"Jump Rope"},
+	} {
+		if got := names(search(map[string]any{"query": query, "family": "cardio"}).Results); !containsEach(got, want) {
+			t.Errorf("%q found %q, want %q among them", query, got, want)
+		}
+	}
+}
+
+func TestA91_AMovementThatCountsSecondsLinksToACardioEntry(t *testing.T) {
+	t.Parallel()
+	// Given a user who has ridden "The bike at work", a movement linked to nothing
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.RecordWorkout(t, hewntest.Workout().
+		Did(hewntest.Movement().Create("The bike at work").RepUnit("seconds").Laterality("bilateral"), hewntest.Holds(1, 1800)).Build())
+	bike := movementNamed(t, aaron, "The bike at work")
+	if bike.Library != nil {
+		t.Fatalf("before: %+v, want it unlinked", bike)
+	}
+
+	// When they link it to the library's Stationary Bike
+	var linked linkCommitted
+	decode(t, aaron.LinkMovement(t, bike.ID, new("stationary-bike")), &linked)
+
+	// Then it is linked without a warning, and its history is in the cardio family's
+	if r := linked.Record; r.Library == nil || r.Library.ID != "stationary-bike" || r.RepUnit != "seconds" || len(linked.Warnings) != 0 {
+		t.Errorf("linked = %+v, warnings %q", r, linked.Warnings)
+	}
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"family": "cardio"}, &prog)
+	if len(prog.Performances) != 1 {
+		t.Errorf("cardio progression = %+v, want the ride", prog.Performances)
+	}
+}
+
+func TestA91_ARecapThatNamesACardioEntryCreatesAMovementLinkedToIt(t *testing.T) {
+	t.Parallel()
+	// Given a user with no movements
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When a recap names an entry, in any case
+	aaron.RecordWorkout(t, hewntest.Workout().Gym("The canal").
+		Did(hewntest.Movement().Name("outdoor run"), hewntest.Holds(1, 1500).With("distance", 5).With("distance_unit", "km")).Build())
+
+	// Then the movement it creates has the entry's name and link, and counts seconds
+	run := movementNamed(t, aaron, "Outdoor Run")
+	if run.Library == nil || run.Library.ID != "outdoor-run" || run.Library.Family != "cardio" || run.RepUnit != "seconds" {
+		t.Errorf("movement = %+v, want it linked to outdoor-run", run)
+	}
+}
+
+func TestA91_ARecapInEverydayWordsIsPointedAtTheCardioEntry(t *testing.T) {
+	t.Parallel()
+	// Given a user with no movements
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When a recap names a machine in everyday words that share none with the library's name
+	res := aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Cross Trainer"), hewntest.Holds(1, 1200)).Build())
+
+	// Then nothing is written, and the hint names the entry they mean
+	if want := "Nothing was changed. Next: maybe the library's Elliptical"; !res.IsError || !strings.Contains(res.Text, want) {
+		t.Errorf("result = %+v\nwant it to contain %q", res, want)
+	}
+}
+
+func containsEach(got, want []string) bool {
+	return !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(got, w) })
 }
 
 func names(rs []libraryResult) []string {
