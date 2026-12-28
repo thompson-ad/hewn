@@ -1,6 +1,6 @@
 # 0071 — The library has cardio entries, found by everyday words
 
-- **Status:** accepted; adds fourteen library entries and ten equipment values (`1.3.0+2026-12-28`), and widens the matching of 0063 (design §5.8, §7.3, §7.4)
+- **Status:** accepted; adds fourteen library entries and ten equipment values (`1.3.0+2026-12-28`), and widens the matching of 0063 (design §5.5, §5.8, §7.2, §7.3, §7.4)
 - **Date:** 2026-12-28
 - **Context:**
   - Hewn tracks cardio as movements (0069), but the library had none. A ride had no family to substitute within, no equipment to filter by, and always became an unlinked movement.
@@ -16,4 +16,4 @@
   - Inflections outside the table, such as "running" and "jogging", still find nothing. A common name per entry (stress test item 7) remains the wider fix.
   - Nothing is linked automatically: a user's existing cardio movements stay unlinked until `link_movement`. No migration is needed.
   - The contract only gains enum values, and `TestToolContractsCompatible` passes against the untouched baseline.
-- **Links:** issue #61; design §5.8, §7.3, §7.4; `docs/movement-schema.md` 1.3.0; decisions 0043, 0063, 0064, 0066, 0069; A91.
+- **Links:** issue #61; design §5.5, §5.8, §7.2, §7.3, §7.4; `docs/movement-schema.md` 1.3.0; decisions 0043, 0063, 0064, 0066, 0069; A91.

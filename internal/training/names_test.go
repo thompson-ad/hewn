@@ -277,6 +277,8 @@ func TestClosest(t *testing.T) {
 		{"Cross Trainer", []string{"Elliptical"}},
 		{"Skipping", []string{"Jump Rope"}},
 		{"erg", []string{"Rowing Machine", "Ski Erg"}},
+		// a reading is measured by its own length, so the one word RDL is enough (decision 0071)
+		{"Romanian Deadlift", []string{"Barbell RDL", "Dumbbell RDL", "Cable Bar RDL"}},
 		// more than half the words must be shared: Leg Press is not your Flat DB Press
 		{"Mystery Lift", nil},
 		{"the pink one", nil},

@@ -882,6 +882,21 @@ func TestA91_ARecapThatNamesACardioEntryCreatesAMovementLinkedToIt(t *testing.T)
 	}
 }
 
+func TestA91_ARecapInEverydayWordsIsPointedAtTheCardioEntry(t *testing.T) {
+	t.Parallel()
+	// Given a user with no movements
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When a recap names a machine in everyday words that share none with the library's name
+	res := aaron.Call(t, "record_workout", hewntest.Workout().Gym("Home").
+		Did(hewntest.Movement().Name("Cross Trainer"), hewntest.Holds(1, 1200)).Build())
+
+	// Then nothing is written, and the hint names the entry they mean
+	if want := "Nothing was changed. Next: maybe the library's Elliptical"; !res.IsError || !strings.Contains(res.Text, want) {
+		t.Errorf("result = %+v\nwant it to contain %q", res, want)
+	}
+}
+
 func containsEach(got, want []string) bool {
 	return !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(got, w) })
 }
