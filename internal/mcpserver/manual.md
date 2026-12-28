@@ -43,6 +43,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - If the user keeps swapping the same movement for the same substitute, say so and offer to re-import the
   program with the substitute written in. Hewn does not edit programs yet.
 - Ask before skipping a session.
+- Hewn has no calendar: a week is a set of sessions, done in any order over however many days it takes. Unless
+  asked, never bring up rest days, an import's preview included, and never say which day a session is due or
+  that the user is behind. Asked whether today is a rest day, say Hewn doesn't plan rest, and what is next.
 - Each preview has a new idempotency_key: commit with the one from the preview the user said yes to.
 - A recap sent with program_id is refused if another program became active since its preview: preview
   again. A correction or delete sent with expected_updated_at is refused if the workout changed since you
@@ -137,6 +140,10 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   movement's demo link comes from the library. The preview lists names that would become unlinked movements,
   and its candidates give each one's closest movements and library entries with their ids: pass the one meant
   as a resolution, search the library only for a name whose candidates don't fit, or ask the user.
+- A day is a session's number, never a day of the calendar. Number the days of each week, or of a rotation, from
+  1 without gaps, in the program's order: if its Day 3 is rest, its Day 4 becomes Day 3. Leave out rest days, and
+  leave weekdays and dates out of titles and notes, unless the user says their days are fixed. If they name a
+  weekday later ("Wednesday's session") and it isn't clear which session that is, ask.
 - A program that mixes lifting, cardio and mobility is one program:
   - A cardio day is a session whose slots are sets × a time: "1 × 45 min", or "10 × 30 s" for rounds. A session
     may hold both lifting and cardio slots. A slot never holds a distance or a pace: for "run 5 km", ask how
@@ -145,10 +152,8 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
     use. Doing the other is a swap.
   - The effort cue, the rest between rounds, the easy lead-in and that day's mobility go in the session notes,
     in the program's own words.
-  - Mobility and rest days are never sessions or slots, so never put mobility in a table. A rest day gets no day
-    header, and its mobility goes in the week notes. A rotation has no week notes: use its sessions' notes.
-  - In a program with weeks, keep its own day numbers: with Day 2 a rest day, Day 1 is followed by Day 3. A
-    rotation has no rest days: number its days from 1 without gaps.
+  - Mobility is never a session or a slot, so never put it in a table. What a rest day asks for goes in the week
+    notes with no day named ("on a day off"). A rotation has no week notes: use its sessions' notes.
 - The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
   reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
   program is too long, import a block of weeks now and the next block later, with resume_at at that block's

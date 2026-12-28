@@ -94,3 +94,4 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0069](0069-hewn-tracks-cardio-and-carries-mobility-as-text.md) | Hewn tracks cardio as movements and sessions, distance is a result on a set, and mobility is text |
 | [0070](0070-a-rotations-skip-is-never-dated-before-its-latest-event.md) | A rotation's skip is dated today, or the date of the rotation's latest event when that is later |
 | [0071](0071-the-library-has-cardio-entries-found-by-everyday-words.md) | The library has cardio entries, found by everyday words matched whole |
+| [0072](0072-a-day-is-a-sessions-number-not-a-calendar-day.md) | A day is a session's number, not a calendar day, and Hewn knows nothing of rest days |

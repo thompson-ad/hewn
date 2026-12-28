@@ -1,6 +1,6 @@
 # Track Any Program — UX Specification
 
-Status: final UX, and authoritative for behaviour. The UX and edge cases below are settled; `docs/system-design.md` §0.2 says which parts step 1 implements, and `docs/roadmap.md` places the rest. Revised 2026-10-23 for one-off workouts, rotations and programs the agent builds from the library (decisions 0038, 0039), and 2026-12-27 for cardio, distance and session notes (decision 0069).
+Status: final UX, and authoritative for behaviour. The UX and edge cases below are settled; `docs/system-design.md` §0.2 says which parts step 1 implements, and `docs/roadmap.md` places the rest. Revised 2026-10-23 for one-off workouts, rotations and programs the agent builds from the library (decisions 0038, 0039), 2026-12-27 for cardio, distance and session notes (decision 0069), and 2026-12-28 for weeks and days that are not the calendar's (decision 0072).
 
 ---
 
@@ -21,7 +21,7 @@ Value proposition: **track any program.** The user engages with a program throug
 | One user (the author). Possibly one more sharing the same movement library. | Multi-user product features. |
 | Strength, hypertrophy and cardio programs. Sets of load × reps, or of time: holds, continuous efforts and rounds. | Nutrition, and goals measured in none of reps, time or distance. |
 | Distance on a set, as a result, when the user gives it. | Distance as something a slot prescribes or a set counts. Heart rate, calories, pace or machine settings as fields. |
-| Mobility and effort cues as text carried with the program. | Tracking mobility, or a rest day as a session. |
+| Mobility and effort cues as text carried with the program. | Tracking mobility or rest days. |
 | Fixed-list programs: an ordered list of sessions, each an ordered list of movements with sets and a rep or time range. | Rule-based programs (percentage schemes, "repeat until you stall"). |
 | Rotations: a list of sessions without weeks that repeats (§6). | Prescribed loads or percentages. |
 | One-off workouts that answer no session. | |
@@ -52,15 +52,17 @@ Two inputs exist and are the canonical examples the design must handle:
 
 ## 3. Vocabulary
 
-Use these terms exactly. `GLOSSARY.md` holds the cardio terms with the words to avoid.
+Use these terms exactly. `GLOSSARY.md` holds the cardio terms, and week and day, with the words to avoid.
 
 | Term | Meaning |
 |---|---|
 | **Program** | The active list of sessions: weeks → sessions → slots, or a rotation. Replaced wholesale on import. |
 | **Rotation** | A program without weeks. Its sessions repeat in passes and it never completes (§6). |
 | **Pass** | One time through a rotation: it ends when every session has been done or skipped. |
+| **Week** | A numbered set of the program's sessions, done in any order over however many days it takes. It ends when every session in it is done or skipped, never because time has passed. |
 | **Session** | A prescribed unit in the program, identified by position (e.g. Week 3, Day 2, or Session 2 of a rotation). A lifting day and a cardio day are both sessions. |
-| **Rest day** | A day of the program's week with nothing to track. Not a session, so it never holds position. |
+| **Day** | A session's number within its week or rotation, from 1 without gaps. The order the program suggests, never a day of the calendar. |
+| **Rest day** | A day on which the user does no workout. Not part of the program: Hewn never expects, records or infers one. |
 | **Session notes** | Text the program carries for one session, shown whenever that session is read. |
 | **Slot** | A prescribed movement within a session: the movement, number of sets, and a rep or seconds range, in order. |
 | **Prescription** | What a slot asks for: sets of a rep range or a time range. Never a load, a distance or a pace. |
@@ -118,7 +120,9 @@ For the reference 30-week program, every name matches the library exactly, so st
 - A distance is never prescribed: "run 5 km" is written as a time range, and the distance is recorded afterwards.
 - An either-or slot ("rower or run") names one movement: the program's default, or the one the user says they use.
 - The effort cue, the rest between rounds, the easy lead-in and that day's mobility go in the session notes.
-- Mobility and rest days are never sessions or slots. A rest day has no day header, and its mobility goes in the week notes. The program keeps its own day numbers: one that no week has is a rest day, and one that only some weeks lack is reported in the preview, since the document may be cut short. A rotation has no weeks, so it has no rest days or week notes: its mobility goes in its sessions' notes.
+- Mobility is never a session or a slot. What a rest day asks for goes in the week notes with no day named ("on a day off"). A rotation has no week notes, so its mobility goes in its sessions' notes.
+
+**Days are sessions, not dates.** A week's days are numbered from 1 without gaps, in the program's order, so a program that rests on its Day 3 has its Day 4 as Day 3. Rest days are left out, and so are weekdays and dates in titles and notes, unless the user says their days are fixed: they are wrong after the first day missed. The preview reports a day number that only some weeks lack, since the document may be cut short, and says once when no week has a number.
 
 ### 5.2 Session read
 
@@ -221,6 +225,7 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 - **Next** is the first session in program order that is not completed.
 - A session is **completed** when at least one workout references it, or it has been marked skipped, or it precedes the resume point given at upload.
 - There is no calendar. Nothing advances with time. A holiday changes nothing: the user picks up where they left off.
+- A week is done when each of its sessions is done or skipped. A session left over when the user moves on to the next week stays next until then: moving on never closes a week.
 - **Out of order**: doing Day 3 before Day 2 leaves Day 2 as next.
 - **Repeats**: a session can have several workouts; the first makes it complete.
 - **Skipping** must be explicit, or an unwanted session stays next forever.
@@ -253,8 +258,11 @@ The agent builds a program or a one-off when the user asks, and only then. The a
 | Only the total distance over several rounds is known | It goes in the performance's note. No set gets a distance the user didn't give. |
 | Cardio cut short | *Done*, with the seconds actually done. Fewer rounds is fewer sets. |
 | A different cardio activity from the slot's | Swapped, with a reason, as for a lift. An either-or slot works the same way: it names one movement, and doing the other is a swap. |
+| Program names a rest day, weekdays or dates | Left out at import, and its days numbered without a gap (§5.1). Weekdays stay if the user says their days are fixed. |
+| "Is today a rest day?" | Hewn doesn't plan rest, said plainly, with what is next. |
+| Asks for a session by a weekday the program doesn't hold | The agent asks which session, unless it is clear. |
 | Missed a cardio day | It stays next until it has a workout or a skip. The agent asks before skipping it. |
-| Program asks for mobility | Text in the session notes, or the week notes on a rest day (a rotation has only session notes, §5.1). Shown with the session, never recorded as done. |
+| Program asks for mobility | Text in the session notes, or in the week notes when it is for a day off (a rotation has only session notes, §5.1). Shown with the session, never recorded as done. |
 | Workout done outside a gym | The gym is the place, in the user's words: the road, the park, home. |
 | Rep range prescribed, actual reps done | Slot keeps the range; set stores the actual. |
 | Can't remember a lift | Set with no load and a note. |
@@ -309,7 +317,9 @@ The manual is the behavioural floor so that different harnesses behave like one 
 - When a note recurs across workouts, propose adding it to the profile.
 - Ask before skipping a session.
 - When a workout doesn't answer the session in context and no program is active, log it as a one-off and then mention it can be kept as a repeating session. With a program active, offer a one-off or keeping it as a session; nothing is written before the user chooses (§5.7).
-- Mobility and rest days are never sessions, slots or workouts. Mobility, effort cues, rest between rounds and lead-ins go in the notes (§5.1).
+- Never bring up rest days, say which day a session is due or say the user is behind, unless asked (§6).
+- Number a program's days from 1 without gaps, and leave out rest days, weekdays and dates (§5.1).
+- Mobility is never a session, slot or workout. Mobility, effort cues, rest between rounds and lead-ins go in the notes (§5.1).
 - Show the session notes with the session.
 - Build a program or a one-off only when asked: strength, hypertrophy and cardio, library names only, sets × ranges, never loads, paces or distances (§5.8).
 - The session read must include, per slot, the last performance per side with its gym, and must flag equipment mismatches for a stated gym.

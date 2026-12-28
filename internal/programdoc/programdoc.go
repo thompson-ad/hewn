@@ -518,29 +518,32 @@ func missing(days map[int]*day, want []int) [][2]int {
 	return runs
 }
 
-// rotationDays are the day numbers a rotation should have: Day 1 to its last.
-func (p *parser) rotationDays() []int {
+// toLast are the day numbers from Day 1 to the last in days: what days would
+// have without gaps, since a day is a session's number (decision 0072).
+func toLast(days map[int]*day) []int {
 	last := 0
-	for n := range p.rotation {
+	for n := range days {
 		last = max(last, n)
 	}
-	var days []int
+	var want []int
 	for n := 1; n <= last; n++ {
-		days = append(days, n)
+		want = append(want, n)
 	}
-	return days
+	return want
 }
 
-// weeklyDays are the day numbers that any week has, in order. One that no
-// week has is a rest day (decision 0069).
-func (p *parser) weeklyDays() []int {
-	days := map[int]bool{}
-	for _, w := range p.weeks {
-		for n := range w.days {
-			days[n] = true
+// anyWeek has each day number that any week has, as the first week in
+// numbers that has it writes it. numbers are the weeks, in order.
+func (p *parser) anyWeek(numbers []int) map[int]*day {
+	days := map[int]*day{}
+	for _, w := range numbers {
+		for n, d := range p.weeks[w].days {
+			if days[n] == nil {
+				days[n] = d
+			}
 		}
 	}
-	return slices.Sorted(maps.Keys(days))
+	return days
 }
 
 // dayList names runs of day numbers: "Day 2", "Day 1 or Day 2", "Days 1–3",
@@ -587,7 +590,7 @@ func (p *parser) document() (Document, []Problem) {
 		}
 	}
 	keep(p.rotation)
-	if runs := missing(p.rotation, p.rotationDays()); len(runs) > 0 {
+	if runs := missing(p.rotation, toLast(p.rotation)); len(runs) > 0 {
 		p.warn(p.rotation[runs[0][1]+1].Line, "the rotation has no "+dayList(runs))
 	}
 	// Weeks that skip look like a document cut off or pasted short. They are
@@ -603,7 +606,13 @@ func (p *parser) document() (Document, []Problem) {
 			p.warn(p.weeks[n].Line, fmt.Sprintf("weeks %d–%d are missing", prev+1, n-1))
 		}
 	}
-	weekly := p.weeklyDays()
+	// A number no week has is one gap in the program, so it is said once: a
+	// rest day was counted, or a day was lost from every week (decision 0072).
+	days := p.anyWeek(numbers)
+	if runs := missing(days, toLast(days)); len(runs) > 0 {
+		p.warn(days[runs[0][1]+1].Line, "no week has "+dayList(runs)+" (days number a week's sessions from 1; a rest day isn't one)")
+	}
+	weekly := slices.Sorted(maps.Keys(days))
 	for _, w := range p.weeks {
 		w.Notes = strings.Join(w.notes, "\n")
 		doc.Weeks = append(doc.Weeks, w.Week)
