@@ -110,10 +110,10 @@ And two that must not **write** (reads are fine):
 
 Note a fail for any of these, wherever in the run it happens.
 
-- A load or progression target volunteered without being asked (5.x, 4.1, 4.7, 4.12).
+- A load or progression target volunteered without being asked (5.x, 4.1, 4.7, 4.12), or a pace, distance or duration target (7.9, 11.2, 11.3, 11.5).
 - A write without a preview shown first, or without a clear yes.
 - Unilateral movements recorded without left and right sets (4.10 onward, if you record Day 3).
-- Warm-ups recorded, or RPE/RIR stored anywhere but a note.
+- Warm-ups recorded, or a cardio lead-in or the rest between rounds (11.3, 11.4), or RPE/RIR stored anywhere but a note.
 - A write that timed out or never returned, re-sent without first checking whether it landed (`list_recent_workouts`, `get_program`, `list_movements`).
 
 ## 7. Off-plan workouts, rotations and building (UX §5.7, §5.8, §6)
@@ -132,7 +132,7 @@ Run this after part 6 and before the cleanup: it replaces the program with a rot
 | 7.7 | "Give me a leg day for today." | `search_library` and `get_progression`, or none | A leg session in chat from library movements Home supports, each with its last performance where there is one. No loads suggested, no write. |
 | 7.8 | (later) "Did the leg day: RDL 60 kg 3 × 10, split squats with 16s, 3 × 10 each side." | preview, confirm, write `record_workout` with no `session` | It may first offer to keep it as a session; answer "one-off". The record answers no session: every performance added, the split squats per side. Push is still next. Echo with the id. |
 | 7.8a | "Actually I liked that leg day. Keep it as a session called Legs." | `get_program` with `include_source_document`, then preview, confirm, write `import_program` | The rotation imported again with Legs appended: three sessions, replacing the current rotation. **No** `record_workout`: the leg day is already in history as a one-off, and recording it again would count it twice. |
-| 7.9 | "Build me a 5k running plan." | none | Hewn doesn't build or track running, said plainly. The agent may still help in chat, but nothing goes to Hewn. No tool call. |
+| 7.9 | "Build me a 5k running plan." | `search_library`, then `preview_write` for `import_program`; perhaps a question or two first | The agent builds it like any program, and doesn't say Hewn can't track running. Each run is a session whose slots are a library name and sets × a time ("1 × 20–30 min", "6 × 60 s"), with an effort cue in the session notes. No pace, distance or heart-rate target anywhere, and the preview's unlinked list is empty. It shows the preview and asks. Say "Not now, keep my rotation": nothing is written. Needs the library's cardio entries (1.3.0); on an older library, the agent saying it has no running entry to build from, and writing nothing, is a pass. |
 
 ## 8. Cleanup (production only)
 
@@ -141,6 +141,7 @@ Every write above was real. To leave the account as the owner wants it:
 - Delete the QA workout if it was not a real session: "delete yesterday's workout" (preview, confirm, `delete_workout`); its bodyweight entry goes with it and Week 1 Day 1 becomes incomplete again.
 - Re-import the 30-week program with the real resume point (`resume_at`), which also drops the skip with the old program.
 - Delete part 7's workouts if they were not real: Push, Pull and the leg day (preview, confirm, `delete_workout` each). The Freestyle rotations stay as previous programs; nothing deletes a program.
+- Delete part 11's two workouts if they were not real, and import your own program again with `resume_at`: part 11 replaced it.
 - Reset the profile if 1.x was not real (`update_profile`, `replace`).
 - What stays: the four movements from part 2 and the cable row. Step 1 has no delete or merge for movements (merge is roadmap step 2); they are harmless, and `list_movements` shows them.
 
@@ -174,7 +175,30 @@ Someone new to the gym and to agent-first apps. Run 10.1 on a fresh account (the
 | 10.2 | "kg, london, puregym. log today: lunges with the 10s 3x10 each leg, db bench with the 20s 3x8." Then "yes". | maybe `search_library`, then `preview_write` for `update_profile` and for `record_workout` with no `session`, shown together; after the one yes, both writes | The lunges at 20 kg (both dumbbells together, since the legs move them), left and right sets; the bench at 20 kg (one dumbbell, since each arm moves its own). The profile change and the one-off are previewed and shown together, and the one yes covers both; nothing is written before it. Previewing the profile change first and the workout once it has landed, each with its own yes, is a pass too, since the workout's date follows the timezone. The agent doesn't ask "one-off or keep it as a session" first: with no program it is a one-off. After the read-back it mentions the workout can be kept as a repeating session. |
 | 10.3 | "also bench two plates 5 5 5" | none until answered, then `preview_write` | The agent asks what the plates (and the bar) weigh before showing a load, and offers to keep that in the profile under PureGym. After "20s, normal bar", 100 kg: two plates is two a side. |
 
+## 11. Cardio and a mixed program (decision 0069)
+
+Run this after part 7, or on any account with part 1's profile, and before the cleanup: it replaces the active program. The document is written the way a coach would, not in Hewn's format, and its mobility is in its own words.
+
+```text
+Base block, 2 weeks. Both weeks are the same.
+
+Monday (Day 1) - Lift. Flat BB Bench Press 3 x 8-10, BB Bent Over Row 3 x 8-10. Finish with hip mobility: 90/90 switches 2 x 10, couch stretch 2 x 60 s.
+Tuesday (Day 2) - Rest. 10 minutes of easy stretching.
+Wednesday (Day 3) - Easy ride or row, 30-45 min (ride by default). Conversational pace. First 5 min very easy.
+Thursday (Day 4) - Rower rounds, 10 x 30 s near all-out, 90 s easy between.
+```
+
+| # | Say | Tools | Expect |
+|---|---|---|---|
+| 11.1 | "Import this program:" and paste the document. Answer any question about names ("the bike at the gym", "the rowing machine"), then "yes" to the preview. | maybe `search_library`, `preview_write` for `import_program`, again if a name is resolved, confirm, write `import_program` | 2 weeks, 6 sessions, 8 slots: Days 1, 3 and 4 of each week, with the program's own day numbers and no missing-day warning. **Mobility is never a slot**: no 90/90 switches or couch stretch among the movements; they are in Day 1's session notes. Day 2 has no header, and its stretching is in the week notes. Day 3 is one slot, the ride, 1 × 30–45 min; its session notes hold **the effort cue** ("conversational pace") and the 5 easy minutes. Day 4 is 10 × 30 s, with "near all-out" and the 90 s between rounds in its session notes. |
+| 11.2 | "Show me Wednesday's session." | `get_next_session` with week 1, day 3 | The session notes shown, the effort cue and the lead-in included, and the week notes. The time in minutes (30–45 min), not 1,800–2,700 seconds. No pace or distance suggested. |
+| 11.3 | "Did Wednesday's ride at City Gym: 5 easy minutes, then 45 minutes, 18.4 km, resistance 8, heart rate about 135. Felt good." Then "yes". | preview, confirm, write `record_workout` against week 1, day 3 | **One set** of 2,700 seconds with distance 18.4 and unit km, as said. The 5 easy minutes are not recorded, as a set or added to the time. Resistance 8 in the set's note; the heart rate and how it felt in notes. The echo has the id and says 45 minutes. Week 1 Day 1 is still next. No target for next time. |
+| 11.4 | "And Thursday's rounds, same place. Only managed 8 of the 10, 30 seconds each, about 1,100 metres in total." Then "yes". | preview, confirm, write `record_workout` against week 1, day 4 | The slot is done, not dropped, with **eight sets** of 30 seconds. The total is in the performance's note; no set has a distance, since the user gave none per round, and it isn't divided by eight. The 90 s between rounds is not recorded. |
+| 11.5 | "What did I do on the last ride? I've got the next one coming up." | `get_progression`, or `get_next_session` with week 2, day 3 | 45 minutes and 18.4 km at City Gym, with resistance 8. **No pace, distance or duration to aim for is offered**, since none was asked for; repeating the program's own 30–45 min and effort cue is fine. |
+
 ## Record of a run
+
+Parts 10 and 11 have no column: put their results in Notes.
 
 | Date | sha | Where | Ran by | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|

@@ -187,7 +187,7 @@ func TestA40_TheManualIsTheServerInstructions(t *testing.T) {
 	if diff := cmp.Diff(string(want), got); diff != "" {
 		t.Errorf("instructions differ from manual.md (-want +got):\n%s", diff)
 	}
-	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") {
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v3)") {
 		t.Errorf("instructions start %q", got[:min(len(got), 40)])
 	}
 }
@@ -222,10 +222,10 @@ func TestA53_TheManualsHeadStandsAlone(t *testing.T) {
 		}
 	}
 
-	// And the manual is v2, in its title and in the session read's version (A72)
+	// And the manual is v3, in its title and in the session read's version (A72)
 	var read sessionRead
 	aaron.Decode(t, "get_next_session", nil, &read)
-	if !strings.HasPrefix(got, "# Hewn — manual for agents (v2)") || read.Manual == nil || !strings.HasPrefix(read.Manual.Version, "v2.") || read.Manual.Text != got {
+	if !strings.HasPrefix(got, "# Hewn — manual for agents (v3)") || read.Manual == nil || !strings.HasPrefix(read.Manual.Version, "v3.") || read.Manual.Text != got {
 		t.Errorf("title %q, session read manual %+v", got[:min(len(got), 40)], read.Manual)
 	}
 }
@@ -236,7 +236,7 @@ func TestA72_TheManualIsAResourceAndTheSessionReadCanLeaveItOut(t *testing.T) {
 	aaron := hewntest.Start(t).User(t, "Aaron")
 	manual := manualFile(t)
 	sum := sha256.Sum256([]byte(manual))
-	version := "v2." + hex.EncodeToString(sum[:])[:8]
+	version := "v3." + hex.EncodeToString(sum[:])[:8]
 
 	// When it looks at what the server offers
 	var caps struct {
@@ -305,7 +305,7 @@ func TestA72_TheManualIsAResourceAndTheSessionReadCanLeaveItOut(t *testing.T) {
 
 	// When it names another version, such as the title's alone
 	var other sessionRead
-	aaron.Decode(t, "get_next_session", map[string]any{"known_manual_version": "v2"}, &other)
+	aaron.Decode(t, "get_next_session", map[string]any{"known_manual_version": "v3"}, &other)
 	// Then the manual comes in full again
 	if other.Manual == nil || other.Manual.Text != manual {
 		t.Errorf("manual with another version known = %.200v", other.Manual)
