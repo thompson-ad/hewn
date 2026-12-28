@@ -179,7 +179,7 @@
                     "type": "string"
                   },
                   "value": {
-                    "description": "reps or seconds actually done: whole reps 0–1000, or seconds 0–7200",
+                    "description": "reps or seconds actually done: whole reps 0–1000, or seconds 0–43,200 (12 hours)",
                     "type": "number"
                   }
                 },

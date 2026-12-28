@@ -32,19 +32,32 @@ func TestParsePrescription(t *testing.T) {
 		{"2 × 30 s / side", Prescription{Sets: 2, Min: 30, Max: 30, Unit: Seconds}, ""},
 		{"03 × 05", Prescription{Sets: 3, Min: 5, Max: 5, Unit: Reps}, ""},
 		{"20 × 200", Prescription{Sets: 20, Min: 200, Max: 200, Unit: Reps}, ""},
-		{"1 × 3600 s", Prescription{Sets: 1, Min: 3600, Max: 3600, Unit: Seconds}, ""},
+		{"1 × 43200 s", Prescription{Sets: 1, Min: 43200, Max: 43200, Unit: Seconds}, ""},
+		{"1 × 45 min", Prescription{Sets: 1, Min: 2700, Max: 2700, Unit: Seconds}, ""},
+		{"1 × 30–45 min", Prescription{Sets: 1, Min: 1800, Max: 2700, Unit: Seconds}, ""},
+		{"2 × 5 mins.", Prescription{Sets: 2, Min: 300, Max: 300, Unit: Seconds}, ""},
+		{"1 × 1 minute", Prescription{Sets: 1, Min: 60, Max: 60, Unit: Seconds}, ""},
+		{"1 x 60-90 Minutes", Prescription{Sets: 1, Min: 3600, Max: 5400, Unit: Seconds}, ""},
+		{"3 × 2 min each side", Prescription{Sets: 3, Min: 120, Max: 120, Unit: Seconds}, ""},
+		{"1 × 720 min", Prescription{Sets: 1, Min: 43200, Max: 43200, Unit: Seconds}, ""},
 
 		{"", Prescription{}, `unparseable prescription ""`},
 		{"3 sets of 8", Prescription{}, `unparseable prescription "3 sets of 8"`},
 		{"AMRAP", Prescription{}, `unparseable prescription "AMRAP"`},
-		{"3 × 8 min", Prescription{}, `unparseable prescription "3 × 8 min"`},
+		{"1 × 45 m", Prescription{}, `unparseable prescription "1 × 45 m"`},
 		{"3 × 8–", Prescription{}, `unparseable prescription "3 × 8–"`},
 		{"0 × 8", Prescription{}, "sets must be between 1 and 20, got 0"},
 		{"21 × 8", Prescription{}, "sets must be between 1 and 20, got 21"},
 		{"3 × 0", Prescription{}, "reps must be between 1 and 200, got 0"},
 		{"3 × 8–201", Prescription{}, "reps must be between 1 and 200, got 201"},
-		{"2 × 3601 s", Prescription{}, "seconds must be between 1 and 3600, got 3601"},
-		{"2 × 0–30 s", Prescription{}, "seconds must be between 1 and 3600, got 0"},
+		{"2 × 43201 s", Prescription{}, "seconds must be between 1 and 43200, got 43201"},
+		{"2 × 0–30 s", Prescription{}, "seconds must be between 1 and 43200, got 0"},
+		{"1 × 721 min", Prescription{}, "seconds must be between 1 and 43200 (720 min), got 721 min"},
+		{"1 × 30–800 min", Prescription{}, "seconds must be between 1 and 43200 (720 min), got 800 min"},
+		{"1 × 0 min", Prescription{}, "seconds must be between 1 and 43200 (720 min), got 0 min"},
+		// 60 times this overflows an int64 to 44, inside the range.
+		{"1 × 307445734561825861 min", Prescription{}, "seconds must be between 1 and 43200 (720 min), got 307445734561825861 min"},
+		{"1 × 45–30 min", Prescription{}, "the range 45–30 runs backwards"},
 		{"3 × 10–8", Prescription{}, "the range 10–8 runs backwards"},
 		{"99999999999999999999 × 8", Prescription{}, "sets must be between 1 and 20, got 99999999999999999999"},
 	}
@@ -424,7 +437,7 @@ func TestParseErrors(t *testing.T) {
 		{"empty document", "", []Problem{
 			{Line: 1, Severity: Error, Message: "no days: the document needs at least one \"## Day N\" header"}}},
 		{"unparseable prescription", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | Pull Up | 3 sets of 8 |"), []Problem{
-			{Line: 5, Severity: Error, Message: `Pull Up: unparseable prescription "3 sets of 8" (write it like "3 × 8–10" or "2 × 30–45 s")`}}},
+			{Line: 5, Severity: Error, Message: `Pull Up: unparseable prescription "3 sets of 8" (write it like "3 × 8–10", "2 × 30–45 s" or "1 × 30–45 min")`}}},
 		{"empty name", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | **  ** | 3 × 8 |", "| 2 | B | 3 × 8 |"), []Problem{
 			{Line: 5, Severity: Error, Message: "empty exercise name"}}},
 		{"short row", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 |", "| 2 | B | 3 × 8 |"), []Problem{
@@ -433,8 +446,8 @@ func TestParseErrors(t *testing.T) {
 			{Line: 5, Severity: Error, Message: "A: sets must be between 1 and 20, got 21"}}},
 		{"reps out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 2 × 201 |"), []Problem{
 			{Line: 5, Severity: Error, Message: "A: reps must be between 1 and 200, got 201"}}},
-		{"seconds out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 2 × 3601 s |"), []Problem{
-			{Line: 5, Severity: Error, Message: "A: seconds must be between 1 and 3600, got 3601"}}},
+		{"seconds out of range", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 2 × 43201 s |"), []Problem{
+			{Line: 5, Severity: Error, Message: "A: seconds must be between 1 and 43200, got 43201"}}},
 		{"duplicate week", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "# Week 01", "## Day 2", table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 6, Severity: Error, Message: "duplicate Week 1 (first at line 1)"}}},
 		{"duplicate day", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | 1x1 |", "## Day 1", table[0], table[1], "| 1 | B | 1x1 |"), []Problem{
@@ -474,7 +487,7 @@ func TestParseErrors(t *testing.T) {
 		{"a day title too long", doc("# Week 1", "## Day 1 — "+strings.Repeat("é", MaxText+1), table[0], table[1], "| 1 | A | 1x1 |"), []Problem{
 			{Line: 2, Severity: Error, Message: "the Week 1 Day 1 title is 201 characters; the limit is 200"}}},
 		{"every error is reported", doc("# Week 1", "## Day 1", table[0], table[1], "| 1 | A | nope |", "| 2 | | 3x5 |", "# Week 2"), []Problem{
-			{Line: 5, Severity: Error, Message: `A: unparseable prescription "nope" (write it like "3 × 8–10" or "2 × 30–45 s")`},
+			{Line: 5, Severity: Error, Message: `A: unparseable prescription "nope" (write it like "3 × 8–10", "2 × 30–45 s" or "1 × 30–45 min")`},
 			{Line: 6, Severity: Error, Message: "empty exercise name"},
 			{Line: 7, Severity: Error, Message: "Week 2 has no days"},
 		}},

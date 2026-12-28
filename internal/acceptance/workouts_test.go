@@ -2537,3 +2537,36 @@ func TestA87_ACorrectionOfOnlyTheDistanceSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestA88_ASetLastsUpTo12Hours(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program has a ride
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+
+	// When they record it as one set of three hours
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Done(1, hewntest.Holds(1, 10_800)).Build())
+
+	// Then it reads back in seconds
+	want := []setOut{{Position: 1, Side: "none", Value: 10_800, Unit: "seconds"}}
+	if diff := cmp.Diff(want, getWorkout(t, aaron, rec.ID).Performances[0].Sets); diff != "" {
+		t.Errorf("sets (-want +got):\n%s", diff)
+	}
+
+	// And one of thirteen hours is refused with the limit, in the preview and the commit, and nothing is stored
+	before := srv.RowCounts(t)
+	args := hewntest.Workout().Session(1, 1).Done(1, hewntest.Holds(1, 46_800)).Build()
+	for step, res := range map[string]hewntest.Result{
+		"preview": aaron.Preview(t, "record_workout", args),
+		"commit":  aaron.Call(t, "record_workout", args),
+	} {
+		if !res.IsError || !containsAll(res.Text, "invalid_input: performances[0].sets[0].value: seconds run from 0 to 43200, not 46800",
+			"Next: give the seconds the set lasted, at most 43200") {
+			t.Errorf("%s = %+v, want invalid_input with the 43200 limit", step, res)
+		}
+	}
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}

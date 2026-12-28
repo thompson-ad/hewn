@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1327,5 +1328,68 @@ func TestA86_AnImportsResolutionNamesAMovementTheImportCreates(t *testing.T) {
 				t.Errorf("second import = %+v, want both names already aliases", again.Record)
 			}
 		})
+	}
+}
+
+func TestA88_AProgramPrescribesTimeInMinutes(t *testing.T) {
+	t.Parallel()
+	// Given a user with a program whose cardio is written in minutes and in seconds
+	aaron := hewntest.Start(t).User(t, "Aaron")
+
+	// When they import it
+	aaron.ImportProgram(t, map[string]any{"markdown": hewntest.Program().Week(1).
+		Day(1, "Easy").Slot("Outdoor Ride", "1 × 45 min").Slot("Rowing", "1 × 30–45 min").
+		Day(2, "Long").Slot("Outdoor Ride", "1 × 90 min").Slot("Rowing", "10 × 30 s").Markdown()})
+
+	// Then each prescription reads back as sets of seconds
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"week": 1}, &view)
+	if view.WeekDetail == nil {
+		t.Fatalf("get_program = %+v, want Week 1 in detail", view)
+	}
+	got := []string{}
+	for _, s := range view.WeekDetail.Sessions {
+		for _, sl := range s.Slots {
+			p := sl.Prescription
+			got = append(got, fmt.Sprintf("%s: %d × %d–%d %s", sl.DocumentName, p.Sets, p.Min, p.Max, p.Unit))
+		}
+	}
+	want := []string{
+		"Outdoor Ride: 1 × 2700–2700 seconds", "Rowing: 1 × 1800–2700 seconds",
+		"Outdoor Ride: 1 × 5400–5400 seconds", "Rowing: 10 × 30–30 seconds",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("prescriptions (-want +got):\n%s", diff)
+	}
+}
+
+func TestA88_APrescriptionThatIsNotMinutesOrIsOver12HoursIsRefused(t *testing.T) {
+	t.Parallel()
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	before := srv.RowCounts(t)
+
+	for prescription, want := range map[string]string{
+		"1 × 800 min": "Outdoor Ride: seconds must be between 1 and 43200 (720 min), got 800 min",
+		"1 × 45 m":    `Outdoor Ride: unparseable prescription "1 × 45 m" (write it like "3 × 8–10", "2 × 30–45 s" or "1 × 30–45 min")`,
+	} {
+		// Given a program with a ride over 12 hours, or in a bare m, which could mean metres
+		md := hewntest.Program().Week(1).Day(1, "").Slot("Pull Up", "3 × 5").Slot("Outdoor Ride", prescription).Markdown()
+		args := map[string]any{"markdown": md}
+
+		// When they preview or commit it
+		for step, res := range map[string]hewntest.Result{
+			"preview": aaron.Preview(t, "import_program", args),
+			"commit":  aaron.Call(t, "import_program", args),
+		} {
+			// Then it is refused at its line, saying what will work
+			if !res.IsError || !containsAll(res.Text, "invalid_input: markdown:", "line "+itoa(lineOf(md, prescription))+": "+want) {
+				t.Errorf("%s of %s = %+v, want %q at its line", step, prescription, res, want)
+			}
+		}
+	}
+	// And nothing was stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("row counts changed (-before +after):\n%s", diff)
 	}
 }
