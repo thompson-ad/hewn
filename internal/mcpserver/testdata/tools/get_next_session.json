@@ -274,7 +274,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "gym": {
-                        "description": "where it was done; machine loads differ between gyms",
+                        "description": "wherever the workout was done, in the user's words: a gym, a road, a park, home; machine loads differ between gyms",
                         "type": "string"
                       },
                       "movement": {

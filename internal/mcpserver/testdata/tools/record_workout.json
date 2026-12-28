@@ -35,7 +35,7 @@
         ]
       },
       "gym": {
-        "description": "where it was done, as the user names the gym",
+        "description": "wherever the workout was done, in the user's words: a gym, a road, a park, home",
         "type": "string"
       },
       "idempotency_key": {
@@ -379,7 +379,7 @@
             "type": "string"
           },
           "gym": {
-            "description": "where it was done",
+            "description": "wherever the workout was done, in the user's words: a gym, a road, a park, home",
             "type": "string"
           },
           "id": {

@@ -298,7 +298,7 @@ type listRecentWorkoutsOut struct {
 type recentWorkout struct {
 	ID           string                 `json:"id" jsonschema:"the workout's id"`
 	PerformedOn  string                 `json:"performed_on" jsonschema:"the local date it was done"`
-	Gym          string                 `json:"gym" jsonschema:"where it was done"`
+	Gym          string                 `json:"gym" jsonschema:"wherever the workout was done, in the user's words: a gym, a road, a park, home"`
 	ProgramID    *string                `json:"program_id" jsonschema:"the program the session belongs to; null for a one-off workout"`
 	Session      *training.SessionOut   `json:"session" jsonschema:"the session it answers; null for a one-off workout"`
 	Notes        *string                `json:"notes" jsonschema:"the workout's note; null when none"`
