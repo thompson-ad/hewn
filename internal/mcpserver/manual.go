@@ -30,7 +30,7 @@ const manualURI = "hewn://manual"
 
 var edition = regexp.MustCompile(`\((v[0-9]+)\)$`)
 
-// versionOf is the version of a manual whose text is text: "v3.b513cbc3".
+// versionOf is the version of a manual whose text is text: "v3.7ce81168".
 // It panics if the title has no edition, which would be a bad build.
 func versionOf(text string) string {
 	title, _, _ := strings.Cut(text, "\n")

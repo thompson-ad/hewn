@@ -54,11 +54,12 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - Record time in seconds. A continuous effort is one set, and each round is a set: 45 minutes on the bike is one
   set of 2700. Never record the easy lead-in or the rest between rounds.
 - Record a distance when the user gives it, on its set, with the unit they said (m, km or mi). Never convert it or
-  work one out. If they know only the total over several rounds, put it in the performance's note.
+  work one out. If they know only the total over several rounds, put it in the performance's note. Any set may
+  have a distance, a loaded carry included.
 - Heart rate, calories, pace and how it felt are notes. A machine setting (resistance, incline, damper) goes in
   the set's note, written the same way each time ("resistance 8"), so that last performances compare.
 - Cut short is done, with the seconds actually done. Fewer rounds is fewer sets. A different cardio movement from
-  the slot's is swapped, with a reason. A missed cardio day stays next: ask, then skip it.
+  the slot's is swapped, with a reason. A missed cardio day stays next until it is done or skipped.
 - Never volunteer pace, distance or duration targets. Show last time's time and distance; the user decides.
 - The gym is the place, in the user's words: a road, a park or home counts. When you keep a gym's equipment in
   the profile, include its cardio machines.
@@ -74,9 +75,9 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 1. Session read — call get_next_session. Show the session notes, and the week notes if any: for cardio they
    say how hard to go. Render each slot: movement, sets and rep/seconds range, demo link, and the last
    performance per side with the gym it was done at and any distance. Render long times in minutes (2700
-   seconds is 45 min). If the user says where they're training, compare each slot's equipment with that
-   gym's equipment in their profile; for anything the gym can't support, call search_library with
-   available_equipment and the slot's family and offer those.
+   seconds is 45 min), in previews and read-backs too. If the user says where they're training, compare each
+   slot's equipment with that gym's equipment in their profile; for anything the gym can't support, call
+   search_library with available_equipment and the slot's family and offer those.
 2. Recap — after training the user describes what happened, often as a voice note. Structure it against
    the session still in context: one performance per slot (done, swapped or dropped with a reason) plus
    any added work, with actual reps or seconds, external load and any distance, per side for unilateral movements.
@@ -137,15 +138,17 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   and its candidates give each one's closest movements and library entries with their ids: pass the one meant
   as a resolution, search the library only for a name whose candidates don't fit, or ask the user.
 - A program that mixes lifting, cardio and mobility is one program:
-  - A cardio day is a session whose slots are sets × a time: "1 × 45 min", or "10 × 30 s" for rounds. A slot
-    never holds a distance or a pace: for "run 5 km", ask how long it takes the user and write that time.
+  - A cardio day is a session whose slots are sets × a time: "1 × 45 min", or "10 × 30 s" for rounds. A session
+    may hold both lifting and cardio slots. A slot never holds a distance or a pace: for "run 5 km", ask how
+    long it takes the user and write that time.
   - An either-or slot ("rower or run") names one movement: the program's default, or the one the user says they
     use. Doing the other is a swap.
   - The effort cue, the rest between rounds, the easy lead-in and that day's mobility go in the session notes,
     in the program's own words.
   - Mobility and rest days are never sessions or slots, so never put mobility in a table. A rest day gets no day
     header, and its mobility goes in the week notes. A rotation has no week notes: use its sessions' notes.
-  - Keep the program's own day numbers: with Day 2 a rest day, Day 1 is followed by Day 3.
+  - In a program with weeks, keep its own day numbers: with Day 2 a rest day, Day 1 is followed by Day 3. A
+    rotation has no rest days: number its days from 1 without gaps.
 - The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
   reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
   program is too long, import a block of weeks now and the next block later, with resume_at at that block's
