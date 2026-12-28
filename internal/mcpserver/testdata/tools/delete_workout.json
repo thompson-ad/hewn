@@ -154,7 +154,7 @@
             "type": "string"
           },
           "gym": {
-            "description": "where it was done",
+            "description": "wherever the workout was done, in the user's words: a gym, a road, a park, home",
             "type": "string"
           },
           "id": {

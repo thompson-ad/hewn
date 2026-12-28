@@ -252,7 +252,7 @@ type Bodyweight struct {
 type WorkoutIn struct {
 	Session      *SessionRef     `json:"session,omitzero" jsonschema:"the session of the active program this workout answers, by ordinal or by week and day; omit for a one-off workout that answers no session"`
 	PerformedOn  string          `json:"performed_on,omitzero" jsonschema:"the local date it was done, YYYY-MM-DD; defaults to today in the profile's timezone (in update_workout, to the workout's own date); never in the future"`
-	Gym          string          `json:"gym" jsonschema:"where it was done, as the user names the gym"`
+	Gym          string          `json:"gym" jsonschema:"wherever the workout was done, in the user's words: a gym, a road, a park, home"`
 	Notes        string          `json:"notes,omitzero" jsonschema:"anything about the workout as a whole"`
 	Bodyweight   *BodyweightIn   `json:"bodyweight,omitzero" jsonschema:"the user's bodyweight, if they mentioned it"`
 	Performances []PerformanceIn `json:"performances" jsonschema:"one per slot of the session, in any order, plus any added work"`
@@ -265,7 +265,7 @@ type WorkoutOut struct {
 	ProgramID    *string          `json:"program_id" jsonschema:"the program the session belongs to; null for a one-off workout"`
 	Session      *SessionOut      `json:"session" jsonschema:"the session this workout answers; null for a one-off workout"`
 	PerformedOn  string           `json:"performed_on" jsonschema:"the local date it was done"`
-	Gym          string           `json:"gym" jsonschema:"where it was done"`
+	Gym          string           `json:"gym" jsonschema:"wherever the workout was done, in the user's words: a gym, a road, a park, home"`
 	Notes        *string          `json:"notes" jsonschema:"the workout's note; null when none"`
 	Bodyweight   *Bodyweight      `json:"bodyweight" jsonschema:"the bodyweight recorded with it; null when none"`
 	Performances []PerformanceOut `json:"performances" jsonschema:"what was done, in the order given"`
@@ -286,7 +286,7 @@ type MovementName struct {
 type PastPerformance struct {
 	WorkoutID   string            `json:"workout_id" jsonschema:"the workout it belongs to"`
 	PerformedOn string            `json:"performed_on" jsonschema:"the local date it was done"`
-	Gym         string            `json:"gym" jsonschema:"where it was done; machine loads differ between gyms"`
+	Gym         string            `json:"gym" jsonschema:"wherever the workout was done, in the user's words: a gym, a road, a park, home; machine loads differ between gyms"`
 	ProgramID   *string           `json:"program_id" jsonschema:"the program of the session the workout answered; null for a one-off workout"`
 	Session     *SessionOut       `json:"session" jsonschema:"the session the workout answered; null for a one-off workout"`
 	Status      PerformanceStatus `json:"status" jsonschema:"done as prescribed, swapped in for another slot's movement, or added"`
