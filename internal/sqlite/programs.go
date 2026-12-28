@@ -96,7 +96,7 @@ func (tx *Tx) PreviousPrograms(userID string) ([]Program, error) {
 // subquery for the last date alone would let SQLite walk every workout the
 // user has by date, one-offs included, for each session (finding 12 of
 // docs/stress-test-2026-10-24.md).
-const programSessionsQuery = `SELECT s.ordinal, s.week, s.day, s.title,
+const programSessionsQuery = `SELECT s.ordinal, s.week, s.day, s.title, s.notes,
 		(SELECT count(*) FROM slots sl WHERE sl.program_id = s.program_id AND sl.ordinal = s.ordinal),
 		count(w.id), max(w.performed_on),
 		EXISTS (SELECT 1 FROM session_skips k WHERE k.program_id = s.program_id AND k.ordinal = s.ordinal)
@@ -117,15 +117,15 @@ func (tx *Tx) ProgramSessions(userID, programID string) ([]ProgramSession, error
 	var out []ProgramSession
 	for rows.Next() {
 		var (
-			s           ProgramSession
-			week, day   sql.NullInt64
-			title, last sql.NullString
+			s                  ProgramSession
+			week, day          sql.NullInt64
+			title, notes, last sql.NullString
 		)
-		if err := rows.Scan(&s.Ordinal, &week, &day, &title, &s.SlotCount, &s.Workouts, &last, &s.Skipped); err != nil {
+		if err := rows.Scan(&s.Ordinal, &week, &day, &title, &notes, &s.SlotCount, &s.Workouts, &last, &s.Skipped); err != nil {
 			return nil, err
 		}
 		s.Week, s.Day, s.Title = nullInt(week), nullInt(day), nullString(title)
-		s.LastPerformedOn = last.String
+		s.Notes, s.LastPerformedOn = notes.String, last.String
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -266,8 +266,8 @@ func (tx *Tx) SaveImport(userID string, imp training.ProgramImport, now string) 
 		if s.Week > 0 {
 			week, day = s.Week, s.Day
 		}
-		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sessions (program_id, ordinal, week, day, title) VALUES (?, ?, ?, ?, ?)`,
-			saved.ProgramID, s.Ordinal, week, day, nullable(s.Title)); err != nil {
+		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO sessions (program_id, ordinal, week, day, title, notes) VALUES (?, ?, ?, ?, ?, ?)`,
+			saved.ProgramID, s.Ordinal, week, day, nullable(s.Title), nullable(s.Notes)); err != nil {
 			return SavedImport{}, fmt.Errorf("insert session: %w", err)
 		}
 		for _, sl := range s.Slots {

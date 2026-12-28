@@ -105,7 +105,7 @@ func TestPlanImportFreshUser(t *testing.T) {
 func TestPlanImportRotation(t *testing.T) {
 	t.Parallel()
 	d := DraftProgram{Title: "Freestyle", Repeats: true, Sessions: []DraftSession{
-		{Ordinal: 1, Day: 1, Title: "Push", Slots: []DraftSlot{{Position: 1, Name: "Pull Up", Line: 3, Prescription: Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}}}},
+		{Ordinal: 1, Day: 1, Title: "Push", Notes: "Slow lowering.", Slots: []DraftSlot{{Position: 1, Name: "Pull Up", Line: 3, Prescription: Prescription{Sets: 3, Min: 5, Max: 8, Unit: Reps}}}},
 		{Ordinal: 2, Day: 3, Slots: []DraftSlot{{Position: 1, Name: "Side Plank", Line: 7, Prescription: Prescription{Sets: 2, Min: 30, Max: 45, Unit: Reps}}}},
 	}}
 	imp := plan(t, ImportRequest{Draft: d, Source: "src", ResumeAt: &SessionRef{Ordinal: 2}}, Movements{}, nil)
@@ -128,6 +128,9 @@ func TestPlanImportRotation(t *testing.T) {
 		if s.Week != 0 || s.Day != 0 {
 			t.Errorf("session %d is labelled Week %d Day %d", s.Ordinal, s.Week, s.Day)
 		}
+	}
+	if imp.Sessions[0].Notes != "Slow lowering." || imp.Sessions[1].Notes != "" {
+		t.Errorf("session notes = %q and %q, want the first's own and none", imp.Sessions[0].Notes, imp.Sessions[1].Notes)
 	}
 	if len(imp.Effects) == 0 || imp.Effects[0] != `Imports "Freestyle": a rotation of 2 sessions, 2 slots` {
 		t.Errorf("effects = %q", imp.Effects)

@@ -15,6 +15,8 @@
 //	| 1 | Pull Up    | 3 × 5–8     | …    |
 //	| 2 | Side Plank | 2 × 30–45 s | …    |
 //
+//	Session notes: any other text under the day header, before or after its tables.
+//
 // A document with no week header is a rotation: its days, in day order,
 // repeat (design §5.2).
 package programdoc
@@ -80,6 +82,7 @@ type Session struct {
 	Week    int // 0 in a rotation
 	Day     int
 	Title   string // the header's remainder; "" if none
+	Notes   string // the text under the header; "" if none
 	Line    int
 	Slots   []Slot
 }
@@ -132,6 +135,7 @@ func HasErrors(problems []Problem) bool {
 var (
 	weekHeader   = regexp.MustCompile(`(?i)^#{1,3}\s*week\s+0*(\d+)\b(.*)$`)
 	dayHeader    = regexp.MustCompile(`(?i)^#{1,4}\s*day\s+0*(\d+)\b\s*[—–:-]?\s*(.*)$`)
+	divider      = regexp.MustCompile(`^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$`)
 	h1           = regexp.MustCompile(`^#\s+(.*)$`)
 	link         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	htmlTag      = regexp.MustCompile(`(?i)</?(?:a|b|i|u|em|strong|span|br|font|sup|sub|small|mark|p|div)` + htmlAttrs + `\s*/?>`)
@@ -216,6 +220,11 @@ func cleanName(cell string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// cleanNote is a line of notes without the emphasis that wraps it.
+func cleanNote(line string) string {
+	return strings.TrimSpace(strings.Trim(line, "_*"))
+}
+
 // headerTitle is a header's remainder without a leading separator.
 func headerTitle(rest string) string {
 	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(rest), "—–:-"))
@@ -230,6 +239,7 @@ type week struct {
 type day struct {
 	Session
 	sawRow  bool
+	notes   []string // its text so far, a line each; joined once, in document
 	ignored []string // why each of its tables was ignored
 }
 
@@ -290,11 +300,16 @@ func Parse(src string) (Document, []Problem) {
 			if m := h1.FindStringSubmatch(line); m != nil && p.title == "" {
 				p.title = strings.TrimSpace(m[1])
 			}
-			if line != "" && p.week != nil && p.day == nil {
-				note := strings.TrimSpace(strings.Trim(line, "_*"))
-				if note != "" {
-					p.week.Notes = strings.TrimPrefix(p.week.Notes+"\n"+note, "\n")
+			note := cleanNote(line)
+			switch {
+			case note == "":
+			case p.day != nil:
+				// A divider between days is not something the program says about one.
+				if !divider.MatchString(line) {
+					p.day.notes = append(p.day.notes, note)
 				}
+			case p.week != nil:
+				p.week.Notes = strings.TrimPrefix(p.week.Notes+"\n"+note, "\n")
 			}
 		}
 	}
@@ -536,6 +551,7 @@ func (p *parser) document() (Document, []Problem) {
 			} else if !d.sawRow {
 				p.errorf(d.Line, "%s has no exercises", d.label())
 			}
+			d.Notes = strings.Join(d.notes, "\n")
 			if len(d.Slots) > 0 {
 				doc.Sessions = append(doc.Sessions, d.Session)
 			}

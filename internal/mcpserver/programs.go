@@ -17,6 +17,7 @@ func (s *server) addProgramTools() {
 		description: "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. " +
 			`The markdown has "# Week N" headers, optional week notes, "## Day N — Title" headers, and for each day a table with ` +
 			`Exercise and "Sets × Reps" columns, with prescriptions like "3 × 8–10", "2 × 30–45 s" or "1 × 30–45 min". ` +
+			"Text under a day header, before or after its table, is kept as the session's notes. " +
 			"Without week headers, the days form a rotation that repeats in day order and never completes. " +
 			"The whole document travels in this one call, up to 1,000,000 bytes. Link-only columns such as demo links are not needed, " +
 			"since each movement's demo comes from the library, and a long program can be imported a block of weeks at a time, " +
@@ -163,7 +164,7 @@ func draftOf(doc programdoc.Document) training.DraftProgram {
 		d.Weeks = append(d.Weeks, training.DraftWeek{Number: w.Number, Title: w.Title, Notes: w.Notes})
 	}
 	for _, s := range doc.Sessions {
-		ds := training.DraftSession{Ordinal: s.Ordinal, Week: s.Week, Day: s.Day, Title: s.Title}
+		ds := training.DraftSession{Ordinal: s.Ordinal, Week: s.Week, Day: s.Day, Title: s.Title, Notes: s.Notes}
 		for _, sl := range s.Slots {
 			p := sl.Prescription
 			ds.Slots = append(ds.Slots, training.DraftSlot{Position: sl.Position, Name: sl.Name, Line: sl.Line,
@@ -266,6 +267,7 @@ type weekDetailOfDay struct {
 	Ordinal int                    `json:"ordinal" jsonschema:"the session's position in program order"`
 	Day     int                    `json:"day" jsonschema:"the day within the week"`
 	Title   *string                `json:"title" jsonschema:"the day's title; null when none"`
+	Notes   *string                `json:"notes" jsonschema:"the session's notes from the program; null when none"`
 	Status  training.SessionStatus `json:"status" jsonschema:"completed, skipped, before_resume, or pending"`
 	Slots   []slotOut              `json:"slots" jsonschema:"the session's slots in order"`
 }
@@ -390,7 +392,7 @@ func weekDetail(tx *sqlite.Tx, userID string, p sqlite.Program, week int, weeks 
 		if ps.Week == nil || *ps.Week != week {
 			continue
 		}
-		day := weekDetailOfDay{Ordinal: ps.Ordinal, Day: *ps.Day, Title: ps.Title,
+		day := weekDetailOfDay{Ordinal: ps.Ordinal, Day: *ps.Day, Title: ps.Title, Notes: orNull(ps.Notes),
 			Status: active.Status(ps.Ordinal), Slots: []slotOut{}}
 		for _, sl := range slots {
 			if sl.Ordinal == ps.Ordinal {

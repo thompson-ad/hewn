@@ -30,13 +30,14 @@ type DraftWeek struct {
 	Notes  string // "" if none
 }
 
-// DraftSession is a session as written: ordinal, labels and slots. A
+// DraftSession is a session as written: ordinal, labels, notes and slots. A
 // rotation's has week 0, and its day only orders it.
 type DraftSession struct {
 	Ordinal int
 	Week    int
 	Day     int
 	Title   string // "" if none
+	Notes   string // "" if none
 	Slots   []DraftSlot
 }
 
@@ -121,6 +122,7 @@ type PlannedSession struct {
 	Week    int
 	Day     int
 	Title   string
+	Notes   string // "" if none
 	Slots   []PlannedSlot
 }
 
@@ -314,7 +316,7 @@ func PlanImport(req ImportRequest, ms Movements, active *ActiveProgram, lib *Lib
 	// Sessions, the resume point, and position.
 	states := make([]SessionState, len(req.Draft.Sessions))
 	for i, s := range req.Draft.Sessions {
-		ps := PlannedSession{Ordinal: s.Ordinal, Week: s.Week, Day: s.Day, Title: s.Title}
+		ps := PlannedSession{Ordinal: s.Ordinal, Week: s.Week, Day: s.Day, Title: s.Title, Notes: s.Notes}
 		if req.Draft.Repeats {
 			ps.Day = 0
 		}

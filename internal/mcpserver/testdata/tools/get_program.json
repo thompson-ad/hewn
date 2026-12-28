@@ -239,6 +239,13 @@
                   "description": "the day within the week",
                   "type": "integer"
                 },
+                "notes": {
+                  "description": "the session's notes from the program; null when none",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
                 "ordinal": {
                   "description": "the session's position in program order",
                   "type": "integer"
@@ -444,6 +451,7 @@
                 "ordinal",
                 "day",
                 "title",
+                "notes",
                 "status",
                 "slots"
               ],

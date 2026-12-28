@@ -45,6 +45,7 @@ type sessionRead struct {
 		Week           *int    `json:"week"`
 		Day            *int    `json:"day"`
 		Title          *string `json:"title"`
+		Notes          *string `json:"notes"`
 		WeekTitle      *string `json:"week_title"`
 		WeekNotes      *string `json:"week_notes"`
 		Completed      bool    `json:"completed"`

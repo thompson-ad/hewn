@@ -117,7 +117,7 @@ CREATE TABLE sessions (
   ordinal    INTEGER NOT NULL CHECK (ordinal > 0),   -- 1..N in program order: the identity
   week       INTEGER CHECK (week > 0),               -- labels; NULL only for programs without weeks (roadmap step 6)
   day        INTEGER CHECK (day > 0),
-  title      TEXT,
+  title      TEXT, notes TEXT,
   PRIMARY KEY (program_id, ordinal),
   UNIQUE (program_id, week, day),                    -- NULLs are distinct, so unlabelled sessions don't collide
   CHECK ((week IS NULL) = (day IS NULL)),

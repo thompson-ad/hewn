@@ -123,6 +123,11 @@ func TestFixtureFacts(t *testing.T) {
 			t.Errorf("Week %d notes = %q", w.Number, w.Notes)
 		}
 	}
+	for _, s := range doc.Sessions {
+		if s.Notes != "" {
+			t.Errorf("Week %d Day %d notes = %q, want none", s.Week, s.Day, s.Notes)
+		}
+	}
 	s3 := doc.Sessions[2]
 	if s3.Ordinal != 3 || s3.Week != 1 || s3.Day != 3 {
 		t.Fatalf("ordinal 3 is Week %d Day %d", s3.Week, s3.Day)
