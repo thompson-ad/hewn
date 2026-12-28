@@ -553,18 +553,30 @@ type SkipPlan struct {
 	Skip      bool     // true adds the skip; false removes it
 	Reason    string   // "" when none; only with Skip
 	Repeats   bool     // a rotation's skip, which counts for one pass
-	SkippedOn string   // a rotation's skip: today, the date its pass is walked by
+	SkippedOn string   // a rotation's skip: the date its pass is walked by (skipDate)
 	SkipIDs   []string // a rotation's unskip: the skips it removes
 	Record    SkipRecord
 	Effects   []string
 	Position  Position // afterwards
 }
 
+// skipDate is the date a rotation's skip made today takes: today, or the
+// date of the rotation's latest event when that is later, as it can be once
+// the profile's timezone has moved west. An earlier date would put the skip
+// in a pass already walked (decision 0070).
+func (a ActiveProgram) skipDate(today string) string {
+	date := today
+	for _, e := range a.Events {
+		date = max(date, e.Date)
+	}
+	return date
+}
+
 // PlanSkip decides a skip_session (design §5.6) at now, in the profile's
 // timezone: only in the active program; a session with a workout, one
 // before the resume point, or one already skipped cannot be skipped; only a
 // skipped session can be unskipped. In a rotation all of that is for the
-// current pass, and a skip is dated today, so it counts for that pass only.
+// current pass, and a skip is dated (skipDate) to count for that pass only.
 // The effects name the next session only when it changes (decision 0034).
 // Error fields are the tool's input names.
 func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string, now time.Time, timezone string) (SkipPlan, *Error) {
@@ -610,7 +622,7 @@ func PlanSkip(active *ActiveProgram, ref SessionRef, skipped bool, reason string
 			p.Effects[0] += " (" + reason + ")"
 		}
 		if active.Repeats {
-			p.SkippedOn = Today(now, timezone)
+			p.SkippedOn = active.skipDate(Today(now, timezone))
 			after.Events = append(after.Events, RotationEvent{Ordinal: s.Ordinal, Date: p.SkippedOn, CreatedAt: Timestamp(now), ID: plannedID, Skip: true})
 		}
 	} else {

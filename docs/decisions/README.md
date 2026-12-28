@@ -91,3 +91,5 @@ Add a record whenever a decision changes a shape: a type, a table, a tool contra
 | [0066](0066-the-library-adds-beginner-staples-without-demos.md) | The library adds the beginner staples a commercial gym starts with, without demo videos |
 | [0067](0067-a-name-finds-the-movement-the-same-write-creates.md) | A name finds the movement the same write creates, wherever it comes in the write, before the library |
 | [0068](0068-the-landing-page-leaves-where-to-click-to-each-host.md) | The landing page says what Hewn needs and leaves where to click to each host's guide |
+| [0069](0069-hewn-tracks-cardio-and-carries-mobility-as-text.md) | Hewn tracks cardio as movements and sessions, distance is a result on a set, and mobility is text |
+| [0070](0070-a-rotations-skip-is-never-dated-before-its-latest-event.md) | A rotation's skip is dated today, or the date of the rotation's latest event when that is later |
