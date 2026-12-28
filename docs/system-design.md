@@ -817,7 +817,7 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
                          last_performances: PastPerformance[]}]} | null,
       bodyweight: {value, unit, measured_on} | null, profile: Profile, manual: {version, text} }
     ```
-  - `manual.version` is the title's edition and the first 8 hex digits of the text's SHA-256 (`v2.` and 8 hex digits), so it changes whenever the text does. When `known_manual_version` is that version, `manual.text` is `""`; the field is still there. Any other value, `"v2"` included, returns the text (decision 0053).
+  - `manual.version` is the title's edition and the first 8 hex digits of the text's SHA-256 (`v3.` and 8 hex digits), so it changes whenever the text does. When `known_manual_version` is that version, `manual.text` is `""`; the field is still there. Any other value, `"v3"` included, returns the text (decision 0053).
   - `last_performances` holds the slot movement's history across any program and one-offs (`session: null`), newest first, at most `history` entries; a swapped-in entry names the movement it replaced and why. No target or suggestion fields anywhere.
   - `session.notes` is the text under the session's day header (§5.2), null when there is none or when the program was imported before session notes were kept. A rotation's session has it too.
   - A rotation is never `program_complete`. Its session's `completed` is for the current pass.
@@ -836,14 +836,14 @@ type Committed<T> = { mode: "committed", record: T, effects: string[], warnings:
 
 ---
 
-## 8. The manual (`internal/mcpserver/manual.md`, embedded; v2)
+## 8. The manual (`internal/mcpserver/manual.md`, embedded; v3)
 
 Final copy. It is the server's `instructions`, the resource `hewn://manual`, and part of `get_next_session` until the caller names its version (§7.4). The behavioural rules live here and nowhere else: tool descriptions describe (decision 0015), and roadmap step 7 ships this text as the plugin skill on both platforms.
 
 **The first 2,048 bytes stand alone** (A53). On 2026-10-23 Claude Code was seen cutting the server instructions at 2,048 characters; v1 lost everything after "Record unilateral movements per side (sep…", the program format included. `get_next_session` returns the full text, even with no active program, and so does the resource `hewn://manual`. So the manual opens with the line that names both, then the confirm-before-every-write rule, the rule that one yes covers several previews shown together, the never-advise rule, what a commit adds, the rule for a write whose result was lost and the correction rule, and the guidance that only matters for a program or an off-plan workout comes after. A test keeps that line, the whole confirm rule, the several-previews rule (decision 0065) and the whole lost-write rule (a keyed write sent again exactly, the read-back for one without a key, and an error that says nothing was changed) inside the first 2,048 bytes (decision 0058). The recap rules that follow are in every session read's `manual.text`, which a recap against a session always has.
 
 ```markdown
-# Hewn — manual for agents (v2)
+# Hewn — manual for agents (v3)
 
 Some hosts cut these instructions short. The full manual is the resource hewn://manual, and every
 get_next_session result holds it as manual.text: read it there before you import or build a program, or
@@ -893,6 +893,21 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   again. A correction or delete sent with expected_updated_at is refused if the workout changed since you
   fetched it: fetch it again and preview again.
 
+## Cardio
+- Hewn tracks cardio: a cardio day is a session, and a ride, a run or a row is a movement. Nutrition is still out,
+  and so is anything measured in none of reps, time or distance.
+- Record time in seconds. A continuous effort is one set, and each round is a set: 45 minutes on the bike is one
+  set of 2700. Never record the easy lead-in or the rest between rounds.
+- Record a distance when the user gives it, on its set, with the unit they said (m, km or mi). Never convert it or
+  work one out. If they know only the total over several rounds, put it in the performance's note.
+- Heart rate, calories, pace and how it felt are notes. A machine setting (resistance, incline, damper) goes in
+  the set's note, written the same way each time ("resistance 8"), so that last performances compare.
+- Cut short is done, with the seconds actually done. Fewer rounds is fewer sets. A different cardio movement from
+  the slot's is swapped, with a reason. A missed cardio day stays next: ask, then skip it.
+- Never volunteer pace, distance or duration targets. Show last time's time and distance; the user decides.
+- The gym is the place, in the user's words: a road, a park or home counts. When you keep a gym's equipment in
+  the profile, include its cardio machines.
+
 ## First use
 - If the profile body is empty and its timezone is UTC, the user is probably new. Say in a sentence or two what
   Hewn does: they ask you for the next session before training and tell you how it went after, and you record it
@@ -901,13 +916,15 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
   tomorrow during an evening in the Americas.
 
 ## The two moments
-1. Session read — call get_next_session. Render each slot: movement, sets and rep/seconds range, demo
-   link, and the last performance per side with the gym it was done at. If the user says where they're
-   training, compare each slot's equipment with that gym's equipment in their profile; for anything the
-   gym can't support, call search_library with available_equipment and the slot's family and offer those.
+1. Session read — call get_next_session. Show the session notes, and the week notes if any: for cardio they
+   say how hard to go. Render each slot: movement, sets and rep/seconds range, demo link, and the last
+   performance per side with the gym it was done at and any distance. Render long times in minutes (2700
+   seconds is 45 min). If the user says where they're training, compare each slot's equipment with that
+   gym's equipment in their profile; for anything the gym can't support, call search_library with
+   available_equipment and the slot's family and offer those.
 2. Recap — after training the user describes what happened, often as a voice note. Structure it against
    the session still in context: one performance per slot (done, swapped or dropped with a reason) plus
-   any added work, with actual reps or seconds and external load, per side for unilateral movements.
+   any added work, with actual reps or seconds, external load and any distance, per side for unilateral movements.
    If anything is ambiguous, ask before showing a record. Then preview, show, confirm, write, read back.
    When a preview creates a movement, its effect names any of the user's movements in the same library family;
    if the user's words could mean one of those, ask which, and preview again with its id if so.
@@ -940,27 +957,40 @@ interface: render everything yourself. Hewn returns facts. It never suggests loa
 - A skip counts for the current pass only. Ask first, as always.
 
 ## Building a program or a one-off
-- Only when the user asks, and only for strength or hypertrophy. Losing weight or toning up are fine reasons for
-  one. Hewn doesn't build or track running, conditioning or other goals: say so plainly, and help with them in
-  chat without Hewn if the user wants.
+- Only when the user asks, and only for strength, hypertrophy or cardio. Losing weight or toning up are fine
+  reasons for one. Hewn doesn't build or track other goals, such as nutrition: say so plainly, and help with them
+  in chat without Hewn if the user wants.
 - Use library movements only. Find them with search_library (movement_pattern, family, uses_equipment, and
   available_equipment from the gym in the profile) and write each name exactly as the library does. The
   import preview's unlinked list must be empty before you show it.
 - Respect the profile: each gym's equipment, injuries and standing rules. Read each entry's caution_tags.
 - Prescribe sets × a rep or seconds range; the entry's rep_range_fit is a guide. Never loads.
+- Cardio is a library name and a time in the slot, with an effort cue ("conversational", "near all-out") in the
+  session notes. Never a pace, distance or heart-rate target.
 - Build a rotation (no week headers) unless the user asks for a number of weeks.
 - A one-off: build it in chat with each movement's last performance where there is one (get_progression),
   and after training log the recap as a one-off.
 
 ## Formats
 - Programs: convert any document (PDF, spreadsheet, CSV, notes) into Hewn program markdown, then call
-  preview_write for import_program: "# Week N", optional week notes, "## Day N — Title", then a table with
-  Exercise and "Sets × Reps" columns. Prescriptions look like "3 × 8–10" or "2 × 30–45 s". Without week
-  headers, the days form a rotation in day order. Keep exercise names exactly as written. Leave out
-  link-only columns such as demo videos: each movement's demo link comes from the library. The preview
-  lists names that would become unlinked movements, and its candidates give each one's closest movements
-  and library entries with their ids: pass the one meant as a resolution, search the library only for a
-  name whose candidates don't fit, or ask the user.
+  preview_write for import_program: "# Week N", optional week notes, "## Day N — Title", optional session
+  notes, then a table with Exercise and "Sets × Reps" columns. Prescriptions look like "3 × 8–10",
+  "2 × 30–45 s" or "1 × 30–45 min". Session notes are the plain text under a day header, before or after its
+  table; Hewn shows them whenever that session is read. Without week headers, the days form a rotation in day
+  order. Keep exercise names exactly as written. Leave out link-only columns such as demo videos: each
+  movement's demo link comes from the library. The preview lists names that would become unlinked movements,
+  and its candidates give each one's closest movements and library entries with their ids: pass the one meant
+  as a resolution, search the library only for a name whose candidates don't fit, or ask the user.
+- A program that mixes lifting, cardio and mobility is one program:
+  - A cardio day is a session whose slots are sets × a time: "1 × 45 min", or "10 × 30 s" for rounds. A slot
+    never holds a distance or a pace: for "run 5 km", ask how long it takes the user and write that time.
+  - An either-or slot ("rower or run") names one movement: the program's default, or the one the user says they
+    use. Doing the other is a swap.
+  - The effort cue, the rest between rounds, the easy lead-in and that day's mobility go in the session notes,
+    in the program's own words.
+  - Mobility and rest days are never sessions or slots, so never put mobility in a table. A rest day gets no day
+    header, and its mobility goes in the week notes. A rotation has no week notes: use its sessions' notes.
+  - Keep the program's own day numbers: with Day 2 a rest day, Day 1 is followed by Day 3.
 - The whole program goes into one tool call, twice (the preview, then the import), so it must fit in one
   reply. Thirty weeks of three sessions is about 35 KB without link columns and twice that with them. If a
   program is too long, import a block of weeks now and the next block later, with resume_at at that block's
@@ -1276,7 +1306,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A50 | §6 | Rotation position follows §5.4's example step by step. A rotation is never `program_complete`; a backdated workout lands in its date's pass; `resume_at` counts in pass 1 only; a second workout against a session done this pass warns that it is a repeat; deleting a workout recomputes the position; a correction that finishes the pass says it starts the next. |
 | A51 | §5.6, §6 | In a rotation a skip counts for the current pass only, and the session is next again in the following pass. A session done or skipped this pass can't be skipped (`conflict`); `skipped: false` removes this pass's skip. That holds when the profile's timezone has moved west and today is the day before the pass's last workout. Skips in a weekly program are unchanged. |
 | A52 | §5.7 | Keeping a session, end to end: with a weekly program active, a one-day rotation's import plan names it under `replaces`; a workout against Session 1 leaves Session 1 next in pass 2; re-importing with a second day appended and a workout against Session 2 leaves both workouts in history. |
-| A53 | §8 | The manual is `v2`, its version `v2.` and a hash (A72), and its first 2,048 bytes hold the line pointing to the full text in the resource `hewn://manual` and in `get_next_session`, the confirm-before-every-write rule, the rule that one yes covers several previews only when they were shown together (decision 0065), and the whole lost-write rule: a write sent with a key is sent again as exactly the call sent, `program_id` included; one sent without a key is checked first (`list_recent_workouts`, `get_program`, `list_movements`); one whose error says nothing was changed did not land. |
+| A53 | §8 | The manual is `v3`, its version `v3.` and a hash (A72), and its first 2,048 bytes hold the line pointing to the full text in the resource `hewn://manual` and in `get_next_session`, the confirm-before-every-write rule, the rule that one yes covers several previews only when they were shown together (decision 0065), and the whole lost-write rule: a write sent with a key is sent again as exactly the call sent, `program_id` included; one sent without a key is checked first (`list_recent_workouts`, `get_program`, `list_movements`); one whose error says nothing was changed did not land. |
 | A54 | §5.8 | `search_library` with `available_equipment` keeps the bench press and the hip thrust for a gym with a bench and drops them without one, and drops every barbell squat without a rack. The bench press lists `barbell`, `bench` and `rack`; the goblet squat lists `dumbbell`. |
 | A55 | §5.3 | A recap with no performances (`[]` or `null`), a correction that empties a one-off, more than 50 performances, or a performance with more than 50 sets is `invalid_input` naming the field, in the preview and the commit; nothing is stored. |
 | A56 | §5.3 | A date more than a year back, a load over 500 kg (1100 lb) and a bodyweight outside 30–300 kg (66–660 lb) each warn in the preview and the commit, and the workout is stored as given. |
@@ -1295,7 +1325,7 @@ The shape is **double-loop TDD** (brain: `essentialist-2#double-loop-tdd`). For 
 | A69 | §7.1 | An account that has made its burst of calls is refused, `rate_limited: too many calls from this account (more than 3 at once, or 2 a second) Next: wait a few seconds, then retry` (the test server's burst and rate) for a read and a preview, with `Nothing was changed.` before `Next:` for a write; nothing is stored, the request line is coded `rate_limited`, `tools/list` still answers, and another account isn't limited. After waiting, its calls answer again. |
 | A70 | §10.2 | A write whose client gives up while it waits for the writer is logged at info as `request cancelled by the client` with its tool and request id, its request line is coded `cancelled`, nothing is logged at ERROR, and nothing is stored. |
 | A71 | §5.5, §7.2 | `list_movements` returns the first 50 movements in name order without a limit or with 0, and the first 100 with `limit: 100`; `total` counts every match, a query's too, not the page. A limit outside 1–100 is `invalid_input`. A query with no letters or digits (`"💪"`, `"?!"`, spaces) is `invalid_input: query: … has no letters or digits to match Next: give a word from the name, or omit query` in `list_movements` and `search_library`; an empty query is none. |
-| A72 | §8 | The server advertises resources, and lists one, `hewn://manual`, as `text/markdown`, with the manual's size and its version in the description. Reading it gives the manual word for word with `ttlMs` 3,600,000 and `cacheScope` public. `get_next_session`'s `manual.version` is `v2.` and the first 8 hex digits of the text's SHA-256; with that version as `known_manual_version`, `manual.text` is `""` and still present, and with any other (`"v2"`) it is the full text. The manual's opening names the resource, `get_next_session` and `known_manual_version`. |
+| A72 | §8 | The server advertises resources, and lists one, `hewn://manual`, as `text/markdown`, with the manual's size and its version in the description. Reading it gives the manual word for word with `ttlMs` 3,600,000 and `cacheScope` public. `get_next_session`'s `manual.version` is `v3.` and the first 8 hex digits of the text's SHA-256; with that version as `known_manual_version`, `manual.text` is `""` and still present, and with any other (`"v3"`) it is the full text. The manual's opening names the resource, `get_next_session` and `known_manual_version`. |
 | A73 | §7.1, §10.2 | `tools/list`, `resources/list` and a 2026-07-28 `server/discover` carry `ttlMs` 3,600,000 and `cacheScope` public. A call to `log_workout` is JSON-RPC −32602 `unknown tool "log_workout"; Hewn's tools are …`, every served tool in name order, and a 100-character name is cut to 40. A body over 2 MB is 413, `application/json`, with `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"the request is over 2 MB. A program document may be 1,000,000 bytes: …"}}`; nothing is stored, and the next call answers. |
 | A74 | §7.2 | Every tool error carries `_meta["me.hewn/error"]` with its code, its field when it has one, `retryable`, and `changed: false` exactly when the text says nothing was changed: a read's rules (`not_found` on `workout_id`) and schema refusals, a write's rules and schema refusals, a refused write's preview, `preview_write`'s refusal of its own `tool`, `forbidden` on a read and on a write, a panic (`internal`, retryable, no `changed`), `busy` (retryable, unchanged), and `rate_limited` on a read and a write (retryable). A call that succeeds has none. |
 | A75 | §7.2 | The errors an agent meets most end with a hint naming what will work: reps and seconds out of range, a slot the session doesn't have, a date that isn't one (`performed_on` with today's date as the example, and in a correction the workout's own date as what leaving it out keeps, `since`), a `resume_at` the document doesn't have (its first and last sessions), unskipping a session that isn't skipped, `give exactly one of …` for a progression and a movement ref, and a future date, whose hint names the profile's timezone and `update_profile` rather than an earlier date. |
