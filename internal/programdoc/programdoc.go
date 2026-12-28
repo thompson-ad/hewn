@@ -234,6 +234,7 @@ type week struct {
 	Week
 	days   map[int]*day
 	sawDay bool
+	notes  []string // its text so far, a line each; joined once, in document
 }
 
 type day struct {
@@ -309,7 +310,7 @@ func Parse(src string) (Document, []Problem) {
 					p.day.notes = append(p.day.notes, note)
 				}
 			case p.week != nil:
-				p.week.Notes = strings.TrimPrefix(p.week.Notes+"\n"+note, "\n")
+				p.week.notes = append(p.week.notes, note)
 			}
 		}
 	}
@@ -575,6 +576,7 @@ func (p *parser) document() (Document, []Problem) {
 		}
 	}
 	for _, w := range p.weeks {
+		w.Notes = strings.Join(w.notes, "\n")
 		doc.Weeks = append(doc.Weeks, w.Week)
 		if !w.sawDay {
 			p.errorf(w.Line, "Week %d has no days", w.Number)
