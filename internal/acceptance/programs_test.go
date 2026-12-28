@@ -138,8 +138,9 @@ type programView struct {
 	WeekDetail *struct {
 		Week     int `json:"week"`
 		Sessions []struct {
-			Ordinal int    `json:"ordinal"`
-			Status  string `json:"status"`
+			Ordinal int     `json:"ordinal"`
+			Notes   *string `json:"notes"`
+			Status  string  `json:"status"`
 			Slots   []struct {
 				Position     int           `json:"position"`
 				DocumentName string        `json:"document_name"`
@@ -1391,5 +1392,90 @@ func TestA88_APrescriptionThatIsNotMinutesOrIsOver12HoursIsRefused(t *testing.T)
 	// And nothing was stored
 	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
 		t.Errorf("row counts changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA89_TextUnderADayHeaderIsTheSessionsNotes(t *testing.T) {
+	t.Parallel()
+	// Given a program with text before and after a day's table, and a day with none
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	md := `# Week 1
+_Two easy days._
+
+## Day 1 — Easy ride
+_Conversational pace. 5 min easy first._
+
+| Exercise | Sets × Reps |
+|---|---|
+| Outdoor Ride | 1 × 45 min |
+
+### Mobility
+Hips and ankles, 10 min.
+
+---
+
+## Day 2 — Pull
+| Exercise | Sets × Reps |
+|---|---|
+| Pull Up | 3 × 5–8 |
+`
+
+	// When they import it
+	aaron.ImportProgram(t, map[string]any{"markdown": md})
+
+	// Then the session read returns both parts beside the week's notes
+	const notes = "Conversational pace. 5 min easy first.\n### Mobility\nHips and ankles, 10 min."
+	var ride sessionRead
+	aaron.Decode(t, "get_next_session", nil, &ride)
+	if ride.Session == nil || deref(ride.Session.Notes) != notes || deref(ride.Session.WeekNotes) != "Two easy days." {
+		t.Errorf("Day 1 = %+v, want notes %q beside the week's", ride.Session, notes)
+	}
+	// And a session without text has null notes
+	var pull sessionRead
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"week": 1, "day": 2}}, &pull)
+	if pull.Session == nil || pull.Session.Notes != nil || deref(pull.Session.WeekNotes) != "Two easy days." {
+		t.Errorf("Day 2 = %+v, want null notes beside the week's", pull.Session)
+	}
+	// And the week view returns the same, and the document is byte for byte what was submitted
+	var view programView
+	aaron.Decode(t, "get_program", map[string]any{"week": 1, "include_source_document": true}, &view)
+	if view.WeekDetail == nil || len(view.WeekDetail.Sessions) != 2 {
+		t.Fatalf("get_program = %+v, want Week 1's two sessions in detail", view)
+	}
+	if ss := view.WeekDetail.Sessions; deref(ss[0].Notes) != notes || ss[1].Notes != nil {
+		t.Errorf("week view notes = %s and %s, want %q and null", deref(ss[0].Notes), deref(ss[1].Notes), notes)
+	}
+	if view.SourceDocument == nil || *view.SourceDocument != md {
+		t.Errorf("source_document = %q, want %q", deref(view.SourceDocument), md)
+	}
+}
+
+func TestA89_ARotationsSessionHasNotes(t *testing.T) {
+	t.Parallel()
+	// Given a rotation whose first day has text under its header
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, map[string]any{"markdown": `# Freestyle
+## Day 1 — Rounds
+Near all-out. Easy pedalling between rounds.
+| Exercise | Sets × Reps |
+|---|---|
+| Outdoor Ride | 10 × 30 s |
+## Day 2 — Pull
+| Exercise | Sets × Reps |
+|---|---|
+| Pull Up | 3 × 5–8 |
+`})
+
+	// When they read each session
+	var rounds, pull sessionRead
+	aaron.Decode(t, "get_next_session", nil, &rounds)
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"ordinal": 2}}, &pull)
+
+	// Then the first has its notes, and the second has none
+	if s := rounds.Session; s == nil || deref(s.Notes) != "Near all-out. Easy pedalling between rounds." || s.WeekNotes != nil {
+		t.Errorf("session 1 = %+v, want its notes and no week notes", s)
+	}
+	if s := pull.Session; s == nil || s.Notes != nil {
+		t.Errorf("session 2 = %+v, want null notes", s)
 	}
 }

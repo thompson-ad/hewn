@@ -55,6 +55,7 @@ func ChooseSession(active *ActiveProgram, ref *SessionRef) (ReadStatus, *Session
 // SessionDetail is a session as the session read returns it (design §7.4).
 type SessionDetail struct {
 	SessionOut
+	Notes          *string    `json:"notes" jsonschema:"the session's notes from the program; null when none"`
 	WeekTitle      *string    `json:"week_title" jsonschema:"the week's title; null when the session has no week"`
 	WeekNotes      *string    `json:"week_notes" jsonschema:"the week's notes from the program; null when none"`
 	Completed      bool       `json:"completed" jsonschema:"the session is completed: it has a workout, is skipped, or is before the resume point; in a rotation, in the current pass"`
@@ -72,16 +73,17 @@ type SlotRead struct {
 	LastPerformances []PastPerformance `json:"last_performances" jsonschema:"the movement's latest performances in any program, newest first; empty when it has none"`
 }
 
-// ReadSession assembles a session for the session read: its labels, its
-// week's title and notes (week is nil for a session without one), whether
-// it is completed (status, which in a rotation is the current pass's) and
-// how often, and each slot with its movement's
-// history. history holds each movement's last performances by movement id,
-// newest first, already cut to the length asked for. It returns no target
-// and no suggestion: the user decides what to lift (UX §2).
+// ReadSession assembles a session for the session read: its labels and
+// notes, its week's title and notes (week is nil for a session without one),
+// whether it is completed (status, which in a rotation is the current
+// pass's) and how often, and each slot with its movement's history. history
+// holds each movement's last performances by movement id, newest first,
+// already cut to the length asked for. It returns no target and no
+// suggestion: the user decides what to lift (UX §2).
 func ReadSession(s SessionState, status SessionStatus, week *DraftWeek, slots []Slot, history map[string][]PastPerformance, lib *Library) SessionDetail {
 	d := SessionDetail{
 		SessionOut:     s.SessionOut,
+		Notes:          optional(s.Notes),
 		Completed:      status != StatusPending,
 		TimesCompleted: s.Workouts,
 		Slots:          []SlotRead{},

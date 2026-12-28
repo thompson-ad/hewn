@@ -162,8 +162,8 @@ func TestParseStructure(t *testing.T) {
 		table[0], table[1],
 		"| 1 | Pull Up | 3 × 5–8 |", // 9
 		"| 2 | [Side Plank](https://x) | 2 × 30–45 s |",
-		"Superset 1 and 2; tempo 3-1-1.", // stays in the source only
-		"## Day 2",                       // 12
+		"Superset 1 and 2; tempo 3-1-1.",
+		"## Day 2", // 12
 		table[0], table[1],
 		"| 1 | Deadlift | 3x5 |", // 15
 		"### Week 02: Build",     // 16
@@ -183,7 +183,7 @@ func TestParseStructure(t *testing.T) {
 			{Number: 2, Title: "Build", Line: 16},
 		},
 		Sessions: []Session{
-			{Ordinal: 1, Week: 1, Day: 1, Title: "Push", Line: 6, Slots: []Slot{
+			{Ordinal: 1, Week: 1, Day: 1, Title: "Push", Notes: "Superset 1 and 2; tempo 3-1-1.", Line: 6, Slots: []Slot{
 				{Position: 1, Name: "Pull Up", Prescription: Prescription{3, 5, 8, Reps}, Line: 9},
 				{Position: 2, Name: "Side Plank", Prescription: Prescription{2, 30, 45, Seconds}, Line: 10},
 			}},
@@ -234,6 +234,61 @@ func TestParseRotation(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Parse (-want +got):\n%s", diff)
+	}
+}
+
+// Text under a day header is that session's notes (design §5.2), cleaned as
+// week notes are, up to the next week or day header.
+func TestParseSessionNotes(t *testing.T) {
+	t.Parallel()
+	ride := []string{"| Exercise | Sets × Reps |", "|---|---|", "| Outdoor Ride | 1 × 45 min |"}
+	tests := []struct {
+		name          string
+		before, after []string // the lines around the day's table
+		want          string
+	}{
+		{"no text", nil, nil, ""},
+		{"blank lines", []string{"", "  "}, []string{""}, ""},
+		{"before the table", []string{"_Conversational pace._"}, nil, "Conversational pace."},
+		{"after the table", nil, []string{"**Rest 2 min.**"}, "Rest 2 min."},
+		{"both sides, in order", []string{"Easy.", "", "5 min lead-in."}, []string{"Stretch."}, "Easy.\n5 min lead-in.\nStretch."},
+		{"a sub-heading stays", nil, []string{"### Mobility", "Hips, 10 min."}, "### Mobility\nHips, 10 min."},
+		{"an H1 that is no week header stays", nil, []string{"# Finisher", "Walk."}, "# Finisher\nWalk."},
+		{"a lone divider", nil, []string{"", "---", ""}, ""},
+		{"every kind of divider", []string{"***", "* * *", "___"}, []string{"- - -", "-----"}, ""},
+		{"a divider between lines", []string{"Easy.", "---", "Nose breathing."}, nil, "Easy.\nNose breathing."},
+		{"a dash with words is no divider", nil, []string{"- Hips", "--- cool down"}, "- Hips\n--- cool down"},
+		{"an ignored table stays out", []string{"Easy."}, []string{"", "| Zone | Feel |", "|---|---|", "| 2 | chatty |", "", "Stretch."}, "Easy.\nStretch."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			day := append(append(append([]string{"## Day 1"}, tt.before...), ride...), tt.after...)
+			next := append([]string{"## Day 2"}, ride...)
+			for kind, lines := range map[string][]string{
+				"weekly":   append(append(append([]string{"# Title", "# Week 1", "Week text."}, day...), next...), append([]string{"# Week 2", "More."}, day...)...),
+				"rotation": append(append([]string{"# Title", "Intro."}, day...), next...),
+			} {
+				got, problems := Parse(doc(lines...))
+				if HasErrors(problems) {
+					t.Fatalf("%s: problems: %v", kind, problems)
+				}
+				want := []string{tt.want, ""}
+				if kind == "weekly" {
+					want = append(want, tt.want)
+					if got.Weeks[0].Notes != "Week text." || got.Weeks[1].Notes != "More." {
+						t.Errorf("weeks = %+v, want their own notes only", got.Weeks)
+					}
+				}
+				var notes []string
+				for _, s := range got.Sessions {
+					notes = append(notes, s.Notes)
+				}
+				if diff := cmp.Diff(want, notes); diff != "" {
+					t.Errorf("%s: session notes (-want +got):\n%s", kind, diff)
+				}
+			}
+		})
 	}
 }
 

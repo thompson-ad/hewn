@@ -127,9 +127,9 @@ func TestReadSession(t *testing.T) {
 	}{
 		{
 			name:  "pending, with history on one slot",
-			state: SessionState{SessionOut: Labelled(2, 1, 2, "Pull")},
+			state: SessionState{SessionOut: Labelled(2, 1, 2, "Pull"), Notes: "Slow lowering."},
 			week:  week, resume: 1,
-			want: SessionDetail{SessionOut: Labelled(2, 1, 2, "Pull"), WeekTitle: new("Week 1"), WeekNotes: new("Rest well."),
+			want: SessionDetail{SessionOut: Labelled(2, 1, 2, "Pull"), Notes: new("Slow lowering."), WeekTitle: new("Week 1"), WeekNotes: new("Rest well."),
 				Slots: []SlotRead{
 					{Position: 1, DocumentName: "Pull Ups", Prescription: slots[0].Prescription, Movement: pullUp.Brief(lib), LastPerformances: []PastPerformance{past}},
 					{Position: 2, DocumentName: "Odd Hold", Prescription: slots[1].Prescription, Movement: hold.Brief(lib), LastPerformances: []PastPerformance{}},
@@ -155,9 +155,9 @@ func TestReadSession(t *testing.T) {
 		},
 		{
 			name:   "a rotation's session done in an earlier pass, not this one",
-			state:  SessionState{SessionOut: Unlabelled(2, "Pull"), Workouts: 1},
+			state:  SessionState{SessionOut: Unlabelled(2, "Pull"), Workouts: 1, Notes: "Slow lowering."},
 			status: StatusPending,
-			want:   SessionDetail{SessionOut: Unlabelled(2, "Pull"), TimesCompleted: 1},
+			want:   SessionDetail{SessionOut: Unlabelled(2, "Pull"), Notes: new("Slow lowering."), TimesCompleted: 1},
 		},
 		{
 			name:   "a session without a week",

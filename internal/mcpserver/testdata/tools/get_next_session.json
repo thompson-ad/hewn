@@ -248,6 +248,13 @@
               "integer"
             ]
           },
+          "notes": {
+            "description": "the session's notes from the program; null when none",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "ordinal": {
             "description": "the session's position in program order, from 1",
             "type": "integer"
@@ -726,6 +733,7 @@
           "week",
           "day",
           "title",
+          "notes",
           "week_title",
           "week_notes",
           "completed",
