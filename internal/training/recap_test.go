@@ -665,6 +665,8 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 
 	swapUnit := recap(with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Plank"}, Reason: EquipmentBusy, Sets: []SetIn{{Value: 60}}}))
 
+	swapUnitNoSets := recap(with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Plank"}}))
+
 	lbLoads := recap(day1())
 	lbLoads.In.Performances[0].Sets[1].LoadUnit = LB
 	lbLoads.In.Performances[0].Sets[2].LoadUnit = LB
@@ -737,6 +739,7 @@ func TestPlanWorkoutWarnings(t *testing.T) {
 		{"a skipped session", skipped, []string{"Week 1 Day 1 is marked skipped; the workout is recorded against it all the same and the skip stays"}},
 		{"a session before the resume point", beforeResume, []string{"Week 1 Day 1 is before the resume point, so it already counted as complete; this workout is a repeat"}},
 		{"a swapped-in movement counting another unit", swapUnit, []string{"slot 1 Pull Up prescribes reps, but Plank counts seconds"}},
+		{"the same with no sets: it is about the movement named", swapUnitNoSets, []string{"slot 1 Pull Up prescribes reps, but Plank counts seconds"}},
 		{"loads in another unit than the profile's", lbLoads, []string{"Pull Up has loads in lb, but the profile's units are kg"}},
 		{"a date a year ago to the day", dated("2025-10-12"), nil},
 		{"a date more than a year ago", dated("2025-10-11"), []string{"the workout is dated 2025-10-11, more than a year before today (2026-10-12); the date may be a mistake"}},

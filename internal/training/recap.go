@@ -786,7 +786,7 @@ func (p *recapPlanner) performance(i int, in PerformanceIn) (StoredPerformance, 
 	switch in.Status {
 	case Done, Swapped, Dropped:
 		if in.Slot == 0 {
-			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("%s performance needs the slot it answers", article(in.Status))).
+			return StoredPerformance{}, none, Invalid("slot", fmt.Sprintf("a %s performance needs the slot it answers", in.Status)).
 				WithHint("give slot: the slot's position in the session")
 		}
 		if in.Slot < 1 || in.Slot > len(p.slots) {
@@ -1078,14 +1078,6 @@ func reasoned(s string, r Reason) string {
 		return s
 	}
 	return fmt.Sprintf("%s (%s)", s, r)
-}
-
-// article is "a done", "a swapped", "a dropped" or "an added".
-func article(s PerformanceStatus) string {
-	if s == Added {
-		return "an " + string(s)
-	}
-	return "a " + string(s)
 }
 
 func reasonList() string {

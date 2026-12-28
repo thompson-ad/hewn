@@ -180,9 +180,6 @@ func performanceChange(old, p StoredPerformance) []string {
 	if a, b := performanceState(old), performanceState(p); a != b {
 		out = append(out, a+" → "+b)
 	}
-	if !sameMovement(old, p) && p.unrecorded() {
-		out = append(out, setsNotRecorded)
-	}
 	if sameMovement(old, p) {
 		for i := range max(len(old.Sets), len(p.Sets)) {
 			switch {
@@ -194,6 +191,8 @@ func performanceChange(old, p StoredPerformance) []string {
 				out = append(out, setChange(i+1, old.Sets[i], p.Sets[i])...)
 			}
 		}
+	} else if p.unrecorded() {
+		out = append(out, setsNotRecorded)
 	}
 	if c := noteChange(old.Notes, p.Notes); c != "" {
 		out = append(out, c)

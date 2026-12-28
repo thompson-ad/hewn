@@ -38,7 +38,7 @@ const (
 
 // withSets leaves out, in a query over performances p, those with no sets:
 // work done without its numbers (decision 0073).
-const withSets = ` AND EXISTS (SELECT 1 FROM sets s WHERE s.performance_id = p.id)`
+const withSets = ` AND EXISTS (SELECT 1 FROM sets st WHERE st.performance_id = p.id)`
 
 // PastPerformances loads the user's performances of the given movements
 // done on or after since ("" for all), newest first: by the workout's date,
