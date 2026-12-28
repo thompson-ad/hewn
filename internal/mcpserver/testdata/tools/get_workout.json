@@ -354,6 +354,26 @@
               "items": {
                 "additionalProperties": false,
                 "properties": {
+                  "distance": {
+                    "description": "how far the set went, in distance_unit, as it was given; null when not recorded",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "distance_unit": {
+                    "description": "the distance's unit; null when there is no distance",
+                    "enum": [
+                      "m",
+                      "km",
+                      "mi",
+                      null
+                    ],
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
                   "load": {
                     "description": "external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); null when not recorded, 0 unloaded, negative assisted",
                     "type": [
@@ -413,6 +433,8 @@
                   "unit",
                   "load",
                   "load_unit",
+                  "distance",
+                  "distance_unit",
                   "notes"
                 ],
                 "type": "object"

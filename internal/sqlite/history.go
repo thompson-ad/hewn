@@ -108,7 +108,7 @@ func (tx *Tx) setsOf(userID string, performanceIDs []string) (map[string][]train
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT s.performance_id, s.position, s.side, s.value, s.unit, s.load, s.load_unit, s.notes
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT s.performance_id, s.position, s.side, s.value, s.unit, s.load, s.load_unit, s.distance, s.distance_unit, s.notes
 		FROM sets s JOIN performances p ON p.id = s.performance_id JOIN workouts w ON w.id = p.workout_id
 		WHERE w.user_id = ? AND s.performance_id IN (SELECT value FROM json_each(?))
 		ORDER BY s.performance_id, s.position`, userID, string(ids))
@@ -118,12 +118,12 @@ func (tx *Tx) setsOf(userID string, performanceIDs []string) (map[string][]train
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var (
-			pid, side, unit string
-			s               training.SetOut
-			load            sql.NullFloat64
-			loadUnit, notes sql.NullString
+			pid, side, unit               string
+			s                             training.SetOut
+			load, distance                sql.NullFloat64
+			loadUnit, distanceUnit, notes sql.NullString
 		)
-		if err := rows.Scan(&pid, &s.Position, &side, &s.Value, &unit, &load, &loadUnit, &notes); err != nil {
+		if err := rows.Scan(&pid, &s.Position, &side, &s.Value, &unit, &load, &loadUnit, &distance, &distanceUnit, &notes); err != nil {
 			return nil, err
 		}
 		s.Side, s.Unit, s.Notes = training.Side(side), training.MeasureUnit(unit), nullString(notes)
@@ -132,6 +132,12 @@ func (tx *Tx) setsOf(userID string, performanceIDs []string) (map[string][]train
 		}
 		if loadUnit.Valid {
 			s.LoadUnit = new(training.LoadUnit(loadUnit.String))
+		}
+		if distance.Valid {
+			s.Distance = new(distance.Float64)
+		}
+		if distanceUnit.Valid {
+			s.DistanceUnit = new(training.DistanceUnit(distanceUnit.String))
 		}
 		out[pid] = append(out[pid], s)
 	}

@@ -218,16 +218,19 @@ func sameMovement(a, b StoredPerformance) bool {
 }
 
 // setChange says how set n changes: only its reps or seconds, only its load,
-// or the whole set, then its note.
+// only its distance, or the whole set, then its note.
 func setChange(n int, a, b SetOut) []string {
 	var out []string
-	sameLoad := loadText(a) == loadText(b)
+	var parts [][2]string // each of the value, load and distance that differs, before and after
+	for _, text := range []func(SetOut) string{valueText, loadText, distanceText} {
+		if before, after := text(a), text(b); before != after {
+			parts = append(parts, [2]string{before, after})
+		}
+	}
 	switch {
-	case a.Side == b.Side && a.Value == b.Value && sameLoad:
-	case a.Side == b.Side && sameLoad:
-		out = append(out, fmt.Sprintf("set %d %s → %s", n, valueText(a), valueText(b)))
-	case a.Side == b.Side && a.Value == b.Value:
-		out = append(out, fmt.Sprintf("set %d %s → %s", n, loadText(a), loadText(b)))
+	case a.Side == b.Side && len(parts) == 0:
+	case a.Side == b.Side && len(parts) == 1:
+		out = append(out, fmt.Sprintf("set %d %s → %s", n, parts[0][0], parts[0][1]))
 	default:
 		out = append(out, fmt.Sprintf("set %d %s → %s", n, setText(a), setText(b)))
 	}
@@ -237,7 +240,8 @@ func setChange(n int, a, b SetOut) []string {
 	return out
 }
 
-// setText is a set as people say it: "8 at 80 kg", "left 40 s", "12".
+// setText is a set as people say it: "8 at 80 kg", "left 40 s", "12",
+// "2700 s over 18.4 km".
 func setText(s SetOut) string {
 	text := valueText(s)
 	if s.Side == Left || s.Side == Right {
@@ -245,6 +249,9 @@ func setText(s SetOut) string {
 	}
 	if s.Load != nil {
 		text += " at " + loadText(s)
+	}
+	if s.Distance != nil {
+		text += " over " + distanceText(s)
 	}
 	return text
 }
@@ -261,6 +268,13 @@ func loadText(s SetOut) string {
 		return "no load"
 	}
 	return number(*s.Load) + " " + string(*s.LoadUnit)
+}
+
+func distanceText(s SetOut) string {
+	if s.Distance == nil || s.DistanceUnit == nil {
+		return "no distance"
+	}
+	return number(*s.Distance) + " " + string(*s.DistanceUnit)
 }
 
 // noteChange is "note added", "note removed" or "note changed"; "" when it is the same.

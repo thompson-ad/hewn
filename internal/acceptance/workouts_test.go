@@ -15,13 +15,15 @@ import (
 )
 
 type setOut struct {
-	Position int      `json:"position"`
-	Side     string   `json:"side"`
-	Value    float64  `json:"value"`
-	Unit     string   `json:"unit"`
-	Load     *float64 `json:"load"`
-	LoadUnit *string  `json:"load_unit"`
-	Notes    *string  `json:"notes"`
+	Position     int      `json:"position"`
+	Side         string   `json:"side"`
+	Value        float64  `json:"value"`
+	Unit         string   `json:"unit"`
+	Load         *float64 `json:"load"`
+	LoadUnit     *string  `json:"load_unit"`
+	Distance     *float64 `json:"distance"`
+	DistanceUnit *string  `json:"distance_unit"`
+	Notes        *string  `json:"notes"`
 }
 
 type performanceOut struct {
@@ -2374,5 +2376,164 @@ func TestA85_ACorrectionNamesTheMovementItCreates(t *testing.T) {
 	ps := getWorkout(t, aaron, rec.ID).Performances
 	if len(ps) != 3 || ps[1].Movement.ID != sled.ID || ps[2].Movement.ID != sled.ID {
 		t.Errorf("performances = %+v, want the last two of %s", ps, sled.ID)
+	}
+}
+
+// cardioProgram has a ride in Day 1 and rounds, then a lift, in Day 2.
+func cardioProgram() map[string]any {
+	return map[string]any{"markdown": hewntest.Program().Week(1).
+		Day(1, "Ride").Slot("Outdoor Ride", "1 × 2700 s").
+		Day(2, "Rounds").Slot("Rowing", "10 × 30 s").Slot("Pull Up", "2 × 5").Markdown()}
+}
+
+// distances is each set's distance as people say it, "" where both fields are null.
+func distances(t *testing.T, sets []setOut) []string {
+	t.Helper()
+	out := []string{}
+	for _, s := range sets {
+		if (s.Distance == nil) != (s.DistanceUnit == nil) {
+			t.Fatalf("set %d has a distance %v with unit %v", s.Position, s.Distance, s.DistanceUnit)
+		}
+		if s.Distance == nil {
+			out = append(out, "")
+			continue
+		}
+		out = append(out, itoaf(*s.Distance)+" "+*s.DistanceUnit)
+	}
+	return out
+}
+
+func TestA87_ASetRecordsHowFarItWent(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program has a 45-minute ride
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+
+	// When they record it as one set of 2,700 s that went 18.4 km
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 1).Gym("River road").
+		Done(1, hewntest.Holds(1, 2700).With("distance", 18.4).With("distance_unit", "km")).Build())
+
+	// Then the echo, the workout, the progression and the session read all have the time and the distance
+	var prog progression
+	aaron.Decode(t, "get_progression", map[string]any{"name": "Outdoor Ride"}, &prog)
+	var read sessionRead
+	aaron.Decode(t, "get_next_session", map[string]any{"session": map[string]any{"week": 1, "day": 1}}, &read)
+	if len(prog.Performances) != 1 || read.Session == nil || len(read.Session.Slots) != 1 || len(read.Session.Slots[0].LastPerformances) != 1 {
+		t.Fatalf("progression %+v, session read %+v; want the ride in both", prog.Performances, read.Session)
+	}
+	want := []setOut{{Position: 1, Side: "none", Value: 2700, Unit: "seconds", Distance: new(18.4), DistanceUnit: new("km")}}
+	for where, got := range map[string][]setOut{
+		"record_workout":    committedWorkout(t, rec).Record.Performances[0].Sets,
+		"get_workout":       getWorkout(t, aaron, rec.ID).Performances[0].Sets,
+		"get_progression":   prog.Performances[0].Sets,
+		"last_performances": read.Session.Slots[0].LastPerformances[0].Sets,
+	} {
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", where, diff)
+		}
+	}
+}
+
+func TestA87_EachRoundKeepsItsOwnDistanceAndRepsMayHaveOne(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program has ten rounds on the rower, then pull-ups
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+
+	// When they record ten rounds, each with its own metres, and a distance on one of two sets of reps
+	rounds := hewntest.Holds(10, 30).With("distance_unit", "m")
+	want := []string{}
+	for i := range rounds {
+		rounds[i]["distance"] = 150 + float64(i)/2
+		want = append(want, itoaf(150+float64(i)/2)+" m")
+	}
+	reps := hewntest.Holds(2, 5).Null("distance")
+	reps[0]["distance"], reps[0]["distance_unit"] = 0.25, "mi"
+	rec := aaron.RecordWorkout(t, hewntest.Workout().Session(1, 2).Done(1, rounds).Done(2, reps).Build())
+
+	// Then each round keeps its own, and the reps read back with one distance and one set of nulls
+	ps := getWorkout(t, aaron, rec.ID).Performances
+	if diff := cmp.Diff(want, distances(t, ps[0].Sets)); diff != "" {
+		t.Errorf("rounds (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"0.25 mi", ""}, distances(t, ps[1].Sets)); diff != "" {
+		t.Errorf("reps (-want +got):\n%s", diff)
+	}
+	// And the nulls are explicit
+	got := aaron.Call(t, "get_workout", map[string]any{"workout_id": rec.ID})
+	for _, null := range []string{`"distance":null`, `"distance_unit":null`} {
+		if !strings.Contains(string(got.Structured), null) {
+			t.Errorf("get_workout has no %s: %s", null, got.Structured)
+		}
+	}
+}
+
+func TestA87_ADistanceThatCannotBeIsRefused(t *testing.T) {
+	t.Parallel()
+	// Given a user whose program has a ride
+	srv := hewntest.Start(t)
+	aaron := srv.User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+	before := srv.RowCounts(t)
+
+	for name, tc := range map[string]struct {
+		distance, unit any // nil leaves it out
+		field          string
+	}{
+		"no unit":        {18.4, nil, "distance_unit"},
+		"no distance":    {nil, "km", "distance_unit"},
+		"unknown unit":   {18.4, "furlong", "distance_unit"},
+		"negative":       {-1, "km", "distance"},
+		"over the bound": {1000.5, "km", "distance"},
+	} {
+		// When they preview or record it
+		args := hewntest.Workout().Session(1, 1).
+			Done(1, hewntest.Holds(1, 2700).With("distance", tc.distance).With("distance_unit", tc.unit)).Build()
+		for how, res := range map[string]hewntest.Result{
+			"preview": aaron.Preview(t, "record_workout", args),
+			"commit":  aaron.Call(t, "record_workout", args),
+		} {
+			// Then it is refused, naming the field and what will work
+			if want := "performances[0].sets[0]." + tc.field + ": "; !res.IsError || !strings.HasPrefix(res.Text, "invalid_input: ") ||
+				!strings.Contains(res.Text, want) || !strings.Contains(res.Text, " Next: ") {
+				t.Errorf("%s, %s: %s\nwant invalid_input on %s with a hint", name, how, res.Text, want)
+			}
+		}
+	}
+	// And nothing is stored
+	if diff := cmp.Diff(before, srv.RowCounts(t)); diff != "" {
+		t.Errorf("rows changed (-before +after):\n%s", diff)
+	}
+}
+
+func TestA87_ACorrectionOfOnlyTheDistanceSaysSo(t *testing.T) {
+	t.Parallel()
+	// Given a ride recorded without its distance
+	aaron := hewntest.Start(t).User(t, "Aaron")
+	aaron.ImportProgram(t, cardioProgram())
+	ride := func(sets hewntest.SetList) map[string]any {
+		return hewntest.Workout().Session(1, 1).Done(1, sets).Build()
+	}
+	plain := hewntest.Holds(1, 2700)
+	rec := aaron.RecordWorkout(t, ride(plain))
+
+	for _, step := range []struct {
+		sets         hewntest.SetList
+		effect, want string
+	}{
+		{plain.With("distance", 18.4).With("distance_unit", "km"), "no distance → 18.4 km", "18.4 km"},
+		{plain.With("distance", 11.4).With("distance_unit", "mi"), "18.4 km → 11.4 mi", "11.4 mi"},
+		{plain, "11.4 mi → no distance", ""},
+	} {
+		// When they correct only the distance
+		c := committedWorkout(t, aaron.UpdateWorkout(t, rec.ID, ride(step.sets)))
+
+		// Then the effects name it and nothing else, and it is what is stored
+		if want := "Changes slot 1 Outdoor Ride: set 1 " + step.effect; len(c.Effects) != 2 || c.Effects[1] != want {
+			t.Errorf("effects = %q, want the update and %q", c.Effects, want)
+		}
+		if diff := cmp.Diff([]string{step.want}, distances(t, getWorkout(t, aaron, rec.ID).Performances[0].Sets)); diff != "" {
+			t.Errorf("after %s (-want +got):\n%s", step.effect, diff)
+		}
 	}
 }

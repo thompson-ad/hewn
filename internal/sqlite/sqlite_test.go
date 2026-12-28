@@ -139,7 +139,7 @@ func TestNullableColumns(t *testing.T) {
 		"workouts":     {"program_id", "ordinal", "notes"},
 		"sessions":     {"week", "day", "title"},
 		"performances": {"slot_position", "movement_id", "prescribed_movement_id", "reason", "notes"},
-		"sets":         {"load", "load_unit", "notes"},
+		"sets":         {"load", "load_unit", "distance", "distance_unit", "notes"},
 		"movements":    {"library_id", "merged_into"},
 	}
 	for table, cols := range nullable {

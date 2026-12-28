@@ -66,6 +66,10 @@ const (
 	MaxSeconds = 7200
 )
 
+// maxDistance is the longest distance a set may have, in each unit: 1,000 km,
+// the mile bound rounded (design §5.5).
+var maxDistance = map[DistanceUnit]float64{Metres: 1_000_000, Kilometres: 1000, Miles: 620}
+
 // Slot is a prescribed movement in a session, with the user's movement it
 // points at.
 type Slot struct {
@@ -998,6 +1002,12 @@ func normaliseSet(in SetIn, m Movement, units LoadUnit) (SetOut, *Error) {
 		}
 		out.Load, out.LoadUnit = new(*in.Load), new(lu)
 	}
+	if err := checkDistance(in.Distance, in.DistanceUnit); err != nil {
+		return SetOut{}, err
+	}
+	if in.Distance != nil {
+		out.Distance, out.DistanceUnit = new(*in.Distance), new(in.DistanceUnit)
+	}
 
 	notes, err := note(in.Notes)
 	if err != nil {
@@ -1005,6 +1015,33 @@ func normaliseSet(in SetIn, m Movement, units LoadUnit) (SetOut, *Error) {
 	}
 	out.Notes = optional(notes)
 	return out, nil
+}
+
+// checkDistance checks how far a set went (design §5.5 step 5): a distance
+// and its unit come together or not at all, since no unit can be assumed. A
+// nil distance is one not recorded.
+func checkDistance(distance *float64, unit DistanceUnit) *Error {
+	if distance == nil {
+		if unit != "" {
+			return Invalid("distance_unit", "a distance_unit needs a distance").
+				WithHint("omit distance_unit when the distance isn't known, or give the distance")
+		}
+		return nil
+	}
+	if unit == "" {
+		return Invalid("distance_unit", "a distance needs its unit").
+			WithHint("give distance_unit as m, km or mi; there is no default")
+	}
+	limit, ok := maxDistance[unit]
+	if !ok {
+		return Invalid("distance_unit", fmt.Sprintf("%s is not m, km or mi", quoteShort(string(unit)))).
+			WithHint("give the distance in m, km or mi")
+	}
+	if *distance < 0 || *distance > limit {
+		return Invalid("distance", fmt.Sprintf("a distance in %s runs from 0 to %s, not %s", unit, number(limit), number(*distance))).
+			WithHint(fmt.Sprintf("give how far this one set went, at most %s %s, and check its unit", number(limit), unit))
+	}
+	return nil
 }
 
 // note trims a note and checks its length; "" means none. The caller sets

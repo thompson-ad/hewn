@@ -399,6 +399,32 @@ func TestNormaliseSet(t *testing.T) {
 		{"a load unit without a load", SetIn{Value: 10, LoadUnit: KG}, pullUp, KG, SetOut{},
 			"invalid_input: load_unit: a load_unit needs a load Next: omit load_unit when the load isn't known, or give the load"},
 		{"an unknown load unit", SetIn{Value: 10, Load: new(float64(5)), LoadUnit: "stone"}, pullUp, KG, SetOut{}, `invalid_input: load_unit: "stone" is not kg or lb`},
+		{"a distance in km", SetIn{Value: 2700, Distance: new(18.4), DistanceUnit: Kilometres}, plank, KG,
+			SetOut{Side: None, Value: 2700, Unit: Seconds, Distance: new(18.4), DistanceUnit: new(Kilometres)}, ""},
+		{"a distance on reps, with a load", SetIn{Value: 1, Load: new(float64(40)), Distance: new(float64(20)), DistanceUnit: Metres}, pullUp, KG,
+			SetOut{Side: None, Value: 1, Unit: Reps, Load: new(float64(40)), LoadUnit: &kg, Distance: new(float64(20)), DistanceUnit: new(Metres)}, ""},
+		{"a distance of zero", SetIn{Value: 30, Distance: new(float64(0)), DistanceUnit: Metres}, plank, KG,
+			SetOut{Side: None, Value: 30, Unit: Seconds, Distance: new(float64(0)), DistanceUnit: new(Metres)}, ""},
+		{"the longest distance in m", SetIn{Value: 30, Distance: new(float64(1_000_000)), DistanceUnit: Metres}, plank, KG,
+			SetOut{Side: None, Value: 30, Unit: Seconds, Distance: new(float64(1_000_000)), DistanceUnit: new(Metres)}, ""},
+		{"the longest distance in km", SetIn{Value: 30, Distance: new(float64(1000)), DistanceUnit: Kilometres}, plank, KG,
+			SetOut{Side: None, Value: 30, Unit: Seconds, Distance: new(float64(1000)), DistanceUnit: new(Kilometres)}, ""},
+		{"the longest distance in mi", SetIn{Value: 30, Distance: new(float64(620)), DistanceUnit: Miles}, plank, KG,
+			SetOut{Side: None, Value: 30, Unit: Seconds, Distance: new(float64(620)), DistanceUnit: new(Miles)}, ""},
+		{"too far in m", SetIn{Value: 30, Distance: new(float64(1_000_001)), DistanceUnit: Metres}, plank, KG, SetOut{},
+			"invalid_input: distance: a distance in m runs from 0 to 1000000, not 1000001 Next: give how far this one set went, at most 1000000 m, and check its unit"},
+		{"too far in km", SetIn{Value: 30, Distance: new(1000.1), DistanceUnit: Kilometres}, plank, KG, SetOut{},
+			"invalid_input: distance: a distance in km runs from 0 to 1000, not 1000.1 Next: give how far this one set went, at most 1000 km, and check its unit"},
+		{"too far in mi", SetIn{Value: 30, Distance: new(620.1), DistanceUnit: Miles}, plank, KG, SetOut{},
+			"invalid_input: distance: a distance in mi runs from 0 to 620, not 620.1 Next: give how far this one set went, at most 620 mi, and check its unit"},
+		{"a negative distance", SetIn{Value: 30, Distance: new(float64(-1)), DistanceUnit: Kilometres}, plank, KG, SetOut{},
+			"invalid_input: distance: a distance in km runs from 0 to 1000, not -1 Next: give how far this one set went, at most 1000 km, and check its unit"},
+		{"a distance without a unit", SetIn{Value: 30, Distance: new(18.4)}, plank, KG, SetOut{},
+			"invalid_input: distance_unit: a distance needs its unit Next: give distance_unit as m, km or mi; there is no default"},
+		{"a distance unit without a distance", SetIn{Value: 30, DistanceUnit: Kilometres}, plank, KG, SetOut{},
+			"invalid_input: distance_unit: a distance_unit needs a distance Next: omit distance_unit when the distance isn't known, or give the distance"},
+		{"an unknown distance unit", SetIn{Value: 30, Distance: new(float64(5)), DistanceUnit: "yd"}, plank, KG, SetOut{},
+			`invalid_input: distance_unit: "yd" is not m, km or mi Next: give the distance in m, km or mi`},
 		{"a note too long", SetIn{Value: 10, Notes: strings.Repeat("x", MaxNote+1)}, pullUp, KG, SetOut{},
 			"invalid_input: notes: the note is 2001 characters; the limit is 2000 Next: keep each note to 2000 characters; the workout, each performance and each set have a note of their own"},
 	}
@@ -983,6 +1009,11 @@ func TestPlanWorkoutUpdateEffects(t *testing.T) {
 	withPlank := func() WorkoutIn {
 		return plus(PerformanceIn{Status: Added, Movement: &MovementRef{Name: "Plank"}, Reason: Preference, Sets: []SetIn{{Value: 60}}})
 	}
+	withDistance := func(distance float64, unit DistanceUnit) WorkoutIn {
+		in := day1()
+		in.Performances[2].Sets[0].Distance, in.Performances[2].Sets[0].DistanceUnit = &distance, unit
+		return in
+	}
 	swapped := func() WorkoutIn {
 		return with(0, PerformanceIn{Slot: 1, Status: Swapped, Movement: &MovementRef{Name: "Chin Up"}, Reason: EquipmentBusy, Sets: tenReps})
 	}
@@ -1011,6 +1042,21 @@ func TestPlanWorkoutUpdateEffects(t *testing.T) {
 			[]string{"Changes slot 3 Side Plank: set 2 no load → 5 kg"}},
 		{"a load in another unit", day1(), nil, func(in *WorkoutIn) { in.Performances[3].Sets[0].LoadUnit = LB },
 			[]string{"Changes slot 4 Hip Adduction Machine: set 1 50 kg → 50 lb"}},
+		{"a distance where there was none", day1(), nil, func(in *WorkoutIn) {
+			in.Performances[2].Sets[1].Distance, in.Performances[2].Sets[1].DistanceUnit = new(18.4), Kilometres
+		}, []string{"Changes slot 3 Side Plank: set 2 no distance → 18.4 km"}},
+		{"a distance changed", withDistance(18.4, Kilometres), nil, func(in *WorkoutIn) { *in = withDistance(19, Kilometres) },
+			[]string{"Changes slot 3 Side Plank: set 1 18.4 km → 19 km"}},
+		{"a distance in another unit", withDistance(18.4, Kilometres), nil, func(in *WorkoutIn) { *in = withDistance(18.4, Miles) },
+			[]string{"Changes slot 3 Side Plank: set 1 18.4 km → 18.4 mi"}},
+		{"a distance removed", withDistance(18.4, Kilometres), nil, func(*WorkoutIn) {},
+			[]string{"Changes slot 3 Side Plank: set 1 18.4 km → no distance"}},
+		{"a distance and the time", withDistance(18.4, Kilometres), nil, func(in *WorkoutIn) {
+			*in = withDistance(19, Kilometres)
+			in.Performances[2].Sets[0].Value = 45
+		}, []string{"Changes slot 3 Side Plank: set 1 left 40 s over 18.4 km → left 45 s over 19 km"}},
+		{"the same distance", withDistance(18.4, Kilometres), nil, func(in *WorkoutIn) { *in = withDistance(18.4, Kilometres) },
+			[]string{"Changes nothing: the recap matches the stored workout"}},
 		{"held for longer", day1(), nil, func(in *WorkoutIn) { in.Performances[2].Sets[0].Value = 45 },
 			[]string{"Changes slot 3 Side Plank: set 1 40 s → 45 s"}},
 		{"sides the other way round", day1(), nil, func(in *WorkoutIn) {
@@ -1085,21 +1131,24 @@ func TestPlanWorkoutUpdateNoteEffects(t *testing.T) {
 // FuzzNormaliseSet: any set either normalises within the bounds or is an
 // invalid_input about one of its own fields, and never panics.
 func FuzzNormaliseSet(f *testing.F) {
-	f.Add(8.0, "", "", true, 80.0, "", 0)
-	f.Add(7.5, "reps", "left", false, 0.0, "kg", 1)
-	f.Add(45.0, "seconds", "right", true, -20.0, "lb", 2)
-	f.Add(-1.0, "metres", "both", false, 0.0, "stone", 3)
-	f.Add(math.MaxFloat64, "", "none", true, math.Inf(1), "", 2)
+	f.Add(8.0, "", "", true, 80.0, "", 0, false, 0.0, "")
+	f.Add(7.5, "reps", "left", false, 0.0, "kg", 1, true, 18.4, "km")
+	f.Add(45.0, "seconds", "right", true, -20.0, "lb", 2, true, 620.5, "mi")
+	f.Add(-1.0, "metres", "both", false, 0.0, "stone", 3, false, 0.0, "m")
+	f.Add(math.MaxFloat64, "", "none", true, math.Inf(1), "", 2, true, -1.0, "yd")
 	movements := []Movement{pullUp, splitSquat, sidePlank, curlAlt}
-	f.Fuzz(func(t *testing.T, value float64, unit, side string, hasLoad bool, l float64, loadUnit string, mi int) {
+	f.Fuzz(func(t *testing.T, value float64, unit, side string, hasLoad bool, l float64, loadUnit string, mi int, hasDistance bool, d float64, distanceUnit string) {
 		m := movements[(mi%len(movements)+len(movements))%len(movements)]
-		in := SetIn{Value: value, Unit: MeasureUnit(unit), Side: Side(side), LoadUnit: LoadUnit(loadUnit)}
+		in := SetIn{Value: value, Unit: MeasureUnit(unit), Side: Side(side), LoadUnit: LoadUnit(loadUnit), DistanceUnit: DistanceUnit(distanceUnit)}
 		if hasLoad {
 			in.Load = &l
 		}
+		if hasDistance {
+			in.Distance = &d
+		}
 		out, err := normaliseSet(in, m, KG)
 		if err != nil {
-			if err.Code != CodeInvalidInput || !strings.Contains("unit value side load_unit notes", err.Field) || err.Field == "" {
+			if err.Code != CodeInvalidInput || !strings.Contains("unit value side load_unit distance distance_unit notes", err.Field) || err.Field == "" {
 				t.Fatalf("error %v has an unexpected code or field", err)
 			}
 			return
@@ -1113,6 +1162,10 @@ func FuzzNormaliseSet(f *testing.F) {
 		}
 		if (out.Load == nil) != (out.LoadUnit == nil) || (out.LoadUnit != nil && *out.LoadUnit != KG && *out.LoadUnit != LB) {
 			t.Fatalf("load %v with unit %v", out.Load, out.LoadUnit)
+		}
+		if (out.Distance == nil) != (out.DistanceUnit == nil) ||
+			(out.Distance != nil && (*out.Distance != d || d < 0 || !slices.Contains(DistanceUnits, *out.DistanceUnit) || d > maxDistance[*out.DistanceUnit])) {
+			t.Fatalf("distance %v with unit %v", out.Distance, out.DistanceUnit)
 		}
 	})
 }
