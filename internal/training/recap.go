@@ -60,10 +60,12 @@ func (l Load) kg() float64 {
 	return l.Value
 }
 
-// Bounds on a set's value (design §5.5).
+// Bounds on a set's value (design §5.5). MaxSeconds is the ceiling a
+// prescription has too, programdoc.MaxSeconds: a test in mcpserver holds them
+// equal.
 const (
 	MaxReps    = 1000
-	MaxSeconds = 7200
+	MaxSeconds = 43_200 // 12 hours
 )
 
 // maxDistance is the longest distance a set may have, in each unit: 1,000 km,

@@ -16,7 +16,7 @@ func (s *server) addProgramTools() {
 		title: "Import a program",
 		description: "Imports a training program written in Hewn program markdown and makes it the active program, replacing any other. " +
 			`The markdown has "# Week N" headers, optional week notes, "## Day N — Title" headers, and for each day a table with ` +
-			`Exercise and "Sets × Reps" columns, with prescriptions like "3 × 8–10" or "2 × 30–45 s". ` +
+			`Exercise and "Sets × Reps" columns, with prescriptions like "3 × 8–10", "2 × 30–45 s" or "1 × 30–45 min". ` +
 			"Without week headers, the days form a rotation that repeats in day order and never completes. " +
 			"The whole document travels in this one call, up to 1,000,000 bytes. Link-only columns such as demo links are not needed, " +
 			"since each movement's demo comes from the library, and a long program can be imported a block of weeks at a time, " +

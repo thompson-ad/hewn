@@ -191,7 +191,7 @@ var Sides = []Side{Left, Right, None}
 // SetIn is one set as a recap gives it.
 type SetIn struct {
 	Side         Side         `json:"side,omitzero" jsonschema:"left or right for a unilateral movement (required there); none or omitted otherwise"`
-	Value        float64      `json:"value" jsonschema:"reps or seconds actually done: whole reps 0–1000, or seconds 0–7200"`
+	Value        float64      `json:"value" jsonschema:"reps or seconds actually done: whole reps 0–1000, or seconds 0–43,200 (12 hours)"`
 	Unit         MeasureUnit  `json:"unit,omitzero" jsonschema:"what value counts; defaults to the movement's rep_unit and must equal it"`
 	Load         *float64     `json:"load,omitzero" jsonschema:"external load: the weight the working limb or limbs move (one dumbbell or kettlebell when each arm moves its own, as in a press or curl; every dumbbell or kettlebell together when the legs or hips move them, as in a lunge, squat or RDL; a barbell with its bar and plates; a plate-loaded machine's plates); omitted or null when not recorded, 0 unloaded, negative assisted"`
 	LoadUnit     LoadUnit     `json:"load_unit,omitzero" jsonschema:"the load's unit; defaults to the profile's units; only with a load"`

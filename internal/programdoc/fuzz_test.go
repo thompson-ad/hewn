@@ -16,7 +16,7 @@ var errorSeeds = []string{
 	"# Week 1\n## Day 1\n| # | Exercise | Sets × Reps |\n|---|---|---|\n| 1 | Pull Up | 3 sets of 8 |\n",
 	"# Week 1\n## Day 1\n| # | Exercise | Sets × Reps |\n|---|---|---|\n| 1 | ** | 3 × 8 |\n",
 	"# Week 1\n## Day 1\n| # | Exercise | Sets × Reps |\n|---|---|---|\n| 1 |\n",
-	"# Week 1\n## Day 1\n| # | Exercise | Sets × Reps |\n|---|---|---|\n| 1 | A | 21 × 8 |\n| 2 | B | 2 × 201 |\n| 3 | C | 2 × 3601 s |\n| 4 | D | 3 × 10–8 |\n",
+	"# Week 1\n## Day 1\n| # | Exercise | Sets × Reps |\n|---|---|---|\n| 1 | A | 21 × 8 |\n| 2 | B | 2 × 201 |\n| 3 | C | 2 × 43201 s |\n| 4 | D | 3 × 10–8 |\n| 5 | E | 1 × 800 min |\n",
 	"# Week 1\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n# Week 01\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"# Week 1\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n# Week 2\nRest week.\n",
 	"# Week 1\n## Day 1\nRest.\n## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
@@ -24,7 +24,7 @@ var errorSeeds = []string{
 	"# Week 0\n## Day 0\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"# Week 99999999999999999999\n## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"# Index\n| Week | Day 1 |\n|---|---|\n| 01 | Bench |\n# Week 1\n## Day 1\n| Demo | Notes |\n|---|---|\n\n| Exercise |\n",
-	"# Week 1\r\n## Day 1 — Push\r\n| Exercise | Sets |\r\n|--|--|\r\n| [A](http://x) | 2 × 30–45 s |\r\n",
+	"# Week 1\r\n## Day 1 — Push\r\n| Exercise | Sets |\r\n|--|--|\r\n| [A](http://x) | 2 × 30–45 s |\r\n| Ride | 1 × 30–45 min |\r\n",
 	"## Day 1\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n## Day 1\n| Exercise | Sets |\n|--|--|\n| B | 1x1 |\n",
 	"## Day 1\nRest.\n## Day 2\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
 	"## Day 0\n| Exercise | Sets |\n|--|--|\n| A | 1x1 |\n",
@@ -40,7 +40,8 @@ var errorSeeds = []string{
 
 var prescriptionSeeds = []string{
 	"3 × 5–8", "2 × 30–45 s", "3x10", "4*6—8", "2 × 30 sec", "3 × 8–10 each side", "3 × 8/arm", "03 × 05",
-	"", "3 sets of 8", "0 × 8", "21 × 8", "3 × 0", "3 × 8–201", "2 × 3601 s", "3 × 10–8", "99999999999999999999 × 8",
+	"", "3 sets of 8", "0 × 8", "21 × 8", "3 × 0", "3 × 8–201", "2 × 43201 s", "3 × 10–8", "99999999999999999999 × 8",
+	"1 × 45 min", "1 × 30–45 minutes", "1 × 720 mins", "1 × 721 min", "1 × 45 m", "1 × 307445734561825861 min",
 }
 
 func FuzzParse(f *testing.F) {

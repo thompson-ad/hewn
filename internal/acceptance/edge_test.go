@@ -523,9 +523,9 @@ func TestA75_AnErrorSaysWhatWillWork(t *testing.T) {
 		{"reps out of range", "record_workout", hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(1, 1001, 0)).Done(2, hewntest.Holds(2, 30).PerSide()).Build(),
 			"invalid_input: performances[0].sets[0].value: reps are whole numbers from 0 to 1000, not 1001. Nothing was changed. " +
 				"Next: give the reps done in the set, a whole number; a part rep goes in the set's notes"},
-		{"seconds out of range", "record_workout", hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 5, 0)).Done(2, hewntest.Holds(1, 8000).PerSide()).Build(),
-			"invalid_input: performances[1].sets[0].value: seconds run from 0 to 7200, not 8000. Nothing was changed. " +
-				"Next: give the seconds the set lasted, at most 7200"},
+		{"seconds out of range", "record_workout", hewntest.Workout().Session(1, 1).Done(1, hewntest.Sets(3, 5, 0)).Done(2, hewntest.Holds(1, 46_800).PerSide()).Build(),
+			"invalid_input: performances[1].sets[0].value: seconds run from 0 to 43200, not 46800. Nothing was changed. " +
+				"Next: give the seconds the set lasted, at most 43200"},
 		{"a slot the session doesn't have", "record_workout", day1().Done(9, hewntest.Sets(1, 5, 0)).Build(),
 			"invalid_input: performances[2].slot: there is no slot 9: the session has slots 1–2. Nothing was changed. " +
 				"Next: give the slot's position as get_next_session lists it; an added performance has no slot"},

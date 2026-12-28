@@ -33,12 +33,14 @@ import (
 // MaxBytes is the largest document Parse accepts.
 const MaxBytes = 1_000_000
 
-// The bounds a prescription and a header number must respect.
+// The bounds a prescription and a header number must respect. MaxSeconds is
+// the ceiling a recorded set has too, training.MaxSeconds: neither package
+// imports the other, so a test in mcpserver holds them equal.
 const (
 	MaxSets    = 20
 	MaxReps    = 200
-	MaxSeconds = 3600
-	maxNumber  = 1000 // week and day numbers
+	MaxSeconds = 43_200 // 12 hours
+	maxNumber  = 1000   // week and day numbers
 )
 
 // MaxText is the longest exercise name, week title or day title, in
@@ -133,43 +135,58 @@ var (
 	h1           = regexp.MustCompile(`^#\s+(.*)$`)
 	link         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	htmlTag      = regexp.MustCompile(`(?i)</?(?:a|b|i|u|em|strong|span|br|font|sup|sub|small|mark|p|div)` + htmlAttrs + `\s*/?>`)
-	prescription = regexp.MustCompile(`^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`)
+	prescription = regexp.MustCompile(`^(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\s*(s|sec|secs|second|seconds|min|mins|minute|minutes)?\.?\s*(?:(?:each|per)\s+(?:side|leg|arm)|/\s*(?:side|leg|arm))?$`)
 )
 
 // htmlAttrs is a tag's attributes, each name=value with the value quoted or
 // bare: "<a lot of weight>" has words, not attributes, so it is no tag.
 const htmlAttrs = `(?:\s+[a-z_:][-a-z0-9_:.]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=` + "`" + `]+))*`
 
-// ParsePrescription reads a cell like "3 × 8–10" or "2 × 30–45 s".
+// ParsePrescription reads a cell like "3 × 8–10", "2 × 30–45 s" or
+// "1 × 30–45 min". Minutes become seconds here, so nothing downstream sees
+// them. A bare m is no suffix: it could mean metres.
 func ParsePrescription(cell string) (Prescription, error) {
 	m := prescription.FindStringSubmatch(strings.TrimSpace(strings.ToLower(cell)))
 	if m == nil {
 		return Prescription{}, fmt.Errorf("unparseable prescription %q", cell)
 	}
 	p := Prescription{Unit: Reps}
+	scale, maxValue := 1, MaxReps
+	limit, written := strconv.Itoa(MaxReps), "" // for the errors: the bound, and the unit after a value
 	if m[4] != "" {
-		p.Unit = Seconds
+		p.Unit, maxValue, limit = Seconds, MaxSeconds, strconv.Itoa(MaxSeconds)
+		if strings.HasPrefix(m[4], "min") {
+			scale, written = 60, " min"
+			limit = fmt.Sprintf("%d (%d min)", MaxSeconds, MaxSeconds/60)
+		}
 	}
-	maxValue := MaxReps
-	if p.Unit == Seconds {
-		maxValue = MaxSeconds
+	// Values are held to the bound as written, 720 min for 43,200 s, so a long
+	// run of digits can't overflow into the range when it is converted.
+	value := func(s string) (int, error) {
+		n, ok := bounded(s, maxValue/scale)
+		if !ok {
+			return 0, fmt.Errorf("%s must be between 1 and %s, got %s%s", p.Unit, limit, digits(s), written)
+		}
+		return n, nil
 	}
 	var ok bool
 	if p.Sets, ok = bounded(m[1], MaxSets); !ok {
 		return Prescription{}, fmt.Errorf("sets must be between 1 and %d, got %s", MaxSets, digits(m[1]))
 	}
-	if p.Min, ok = bounded(m[2], maxValue); !ok {
-		return Prescription{}, fmt.Errorf("%s must be between 1 and %d, got %s", p.Unit, maxValue, digits(m[2]))
+	var err error
+	if p.Min, err = value(m[2]); err != nil {
+		return Prescription{}, err
 	}
 	p.Max = p.Min
 	if m[3] != "" {
-		if p.Max, ok = bounded(m[3], maxValue); !ok {
-			return Prescription{}, fmt.Errorf("%s must be between 1 and %d, got %s", p.Unit, maxValue, digits(m[3]))
+		if p.Max, err = value(m[3]); err != nil {
+			return Prescription{}, err
 		}
 	}
 	if p.Max < p.Min {
-		return Prescription{}, fmt.Errorf("the range %d–%d runs backwards", p.Min, p.Max)
+		return Prescription{}, fmt.Errorf("the range %s–%s runs backwards", digits(m[2]), digits(m[3]))
 	}
+	p.Min, p.Max = p.Min*scale, p.Max*scale
 	return p, nil
 }
 
@@ -401,7 +418,7 @@ func (p *parser) table(rows []string, first int) {
 		pr, err := ParsePrescription(cell(c, doseCol))
 		if err != nil {
 			if strings.HasPrefix(err.Error(), "unparseable") {
-				p.errorf(line, "%s: %v (write it like \"3 × 8–10\" or \"2 × 30–45 s\")", name, err)
+				p.errorf(line, "%s: %v (write it like \"3 × 8–10\", \"2 × 30–45 s\" or \"1 × 30–45 min\")", name, err)
 			} else {
 				p.errorf(line, "%s: %v", name, err)
 			}
